@@ -34,7 +34,7 @@ public sealed class SupervisorRuntimeOptions
     public string? GatewayBaseUrl { get; set; }
 
     /// <summary>The provider id declared in <c>models.json</c> and passed to <c>--provider</c>. Defaults to the image's id.</summary>
-    public string Provider { get; set; } = "forge-fleet";
+    public string Provider { get; set; } = "boundwright";
 
     /// <summary>The model id declared in <c>models.json</c> and passed to <c>--model</c>.</summary>
     public string? Model { get; set; }
@@ -53,7 +53,7 @@ public sealed class SupervisorRuntimeOptions
     public const string TransportProcess = "Process";
 
     /// <summary>
-    /// Pi runs in the agent container behind <c>forge-fleet-agent bridge</c>, which the Supervisor reaches over the
+    /// Pi runs in the agent container behind <c>boundwright-agent bridge</c>, which the Supervisor reaches over the
     /// Pod's loopback. A bridge that cannot be reached refuses the start. ADR-0045.
     /// </summary>
     public const string TransportBridge = "Bridge";
@@ -71,14 +71,14 @@ public sealed class SupervisorRuntimeOptions
     /// path, or the Supervisor's own temp directory, is refused rather than handed across the bridge as a path Pi
     /// cannot open. ADR-0045.
     /// </summary>
-    public string AgentDirectoryPath { get; set; } = "/var/run/forge-fleet/agent";
+    public string AgentDirectoryPath { get; set; } = "/var/run/boundwright/agent";
 
     /// <summary>
     /// The mount point of the shared attempt volume in the Supervisor container. The per-session directory is created
     /// beneath it, so the path this host writes to and the <see cref="AgentDirectoryPath"/> it sends in the frame are
     /// the same file under two mounts. Used only by <see cref="TransportBridge"/>. ADR-0045.
     /// </summary>
-    public string SharedVolumePath { get; set; } = "/var/run/forge-fleet/agent";
+    public string SharedVolumePath { get; set; } = "/var/run/boundwright/agent";
 
     /// <summary>Whether a session reaches Pi over the bridge instead of starting it as a child.</summary>
     public bool UsesBridge =>

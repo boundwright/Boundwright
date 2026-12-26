@@ -76,19 +76,19 @@ RUN set -eu; \
 
 FROM ${DOTNET_RUNTIME_IMAGE} AS runtime
 
-WORKDIR /opt/forge-fleet/supervisor
+WORKDIR /opt/boundwright/supervisor
 
 # Root-owned and 0755, so nothing that runs later can rewrite the binary. Non-root by uid, not by name, and the uid
 # (10001) matches the agent image's, so the two containers share a workspace volume without an ownership mismatch.
 #
 # One layer for both steps: they are the same lifecycle — place the binary and drop privileges — and splitting them
 # only adds a layer, since no instruction between them changes an input.
-COPY --from=build /app/Boundwright.Supervisor /opt/forge-fleet/supervisor/Boundwright.Supervisor
-COPY appsettings.json /opt/forge-fleet/supervisor/appsettings.json
+COPY --from=build /app/Boundwright.Supervisor /opt/boundwright/supervisor/Boundwright.Supervisor
+COPY appsettings.json /opt/boundwright/supervisor/appsettings.json
 RUN set -eu; \
-    chmod 0755 /opt/forge-fleet/supervisor/Boundwright.Supervisor; \
-    chmod 0644 /opt/forge-fleet/supervisor/appsettings.json; \
-    test -x /opt/forge-fleet/supervisor/Boundwright.Supervisor; \
+    chmod 0755 /opt/boundwright/supervisor/Boundwright.Supervisor; \
+    chmod 0644 /opt/boundwright/supervisor/appsettings.json; \
+    test -x /opt/boundwright/supervisor/Boundwright.Supervisor; \
     groupadd --gid 10001 agent 2>/dev/null || groupmod --gid 10001 "$(getent group 10001 | cut -d: -f1)"; \
     useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin agent 2>/dev/null \
         || usermod --uid 10001 --gid 10001 "$(getent passwd 10001 | cut -d: -f1)"; \
@@ -102,8 +102,8 @@ USER 10001:10001
 # Steering stays disabled: the extension it drives lives inside Pi's own image, and how the two containers reach each
 # other is the sidecar wiring #87 decides. A container that enabled it here would export a port and a key-file path for
 # a session that has no key.
-ENV DOTNET_CONTENTROOT=/opt/forge-fleet/supervisor \
+ENV DOTNET_CONTENTROOT=/opt/boundwright/supervisor \
     DOTNET_NOLOGO=1 \
     DOTNET_CLI_TELEMETRY_OPTOUT=1
 
-ENTRYPOINT ["/opt/forge-fleet/supervisor/Boundwright.Supervisor", "--contentRoot", "/opt/forge-fleet/supervisor"]
+ENTRYPOINT ["/opt/boundwright/supervisor/Boundwright.Supervisor", "--contentRoot", "/opt/boundwright/supervisor"]

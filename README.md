@@ -309,7 +309,7 @@ will not do, and a Python *project* still gets its own flavour image the way .NE
 own work — both are offline and need no cluster. It is pinned by version and per-architecture
 checksum, like `gh`, and the build fails if the resolved version drifts.
 
-The base also carries the `@forge-fleet/agent` app at `images/agent-pi/agent`: one Node package with two
+The base also carries the `@boundwright/agent` app at `images/agent-pi/agent`: one Node package with two
 process roles. The **bridge** starts Pi as its child and exposes the adapter's JSONL protocol on the Pod's
 loopback, so a sidecar Supervisor with a separate PID namespace can drive it
 ([ADR-0045](docs/adr/0045-lease-owner-and-supervisor-transport.md)); the **steering extension** is the module
@@ -386,7 +386,7 @@ of these are required — there is no default endpoint or model:
 | `PI_MODEL`                            | Model id. Required only when generating.                                           |
 | `PI_CONTEXT_WINDOW`                   | Context window in tokens. Optional; unset leaves Pi's default of 128000.           |
 | `PI_MAX_OUTPUT_TOKENS`                | Maximum output tokens. Optional; unset leaves Pi's default of 16384.               |
-| `PI_PROVIDER_ID`                      | Provider id written into the generated `models.json`. Defaults to `forge-fleet`.   |
+| `PI_PROVIDER_ID`                      | Provider id written into the generated `models.json`. Defaults to `boundwright`.   |
 | `PI_CODING_AGENT_DIR`                 | Use this config directory instead of generating one.                               |
 | `REPOSITORY_URL`, `REPOSITORY_BRANCH` | Clone into the workspace on first start; a second start reuses it.                 |
 | `GITHUB_TOKEN`                        | Installation token for `git` and `gh`. Never passed to Pi as its model credential. |

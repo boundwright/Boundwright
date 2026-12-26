@@ -239,7 +239,7 @@ public sealed class PiBridgeContractTests(BridgeFixture bridge) : IClassFixture<
         // the supervisor mount, which the cleanup removes after the failed start.
         var named = pi.AgentDirectory();
         Assert.Equal(agentRoot, Path.GetDirectoryName(named));
-        Assert.Matches(@"forge-fleet-pi-[0-9a-f]{32}$", Path.GetFileName(named));
+        Assert.Matches(@"boundwright-pi-[0-9a-f]{32}$", Path.GetFileName(named));
     }
 
     [Fact]
@@ -509,7 +509,7 @@ public sealed class PiBridgeContractTests(BridgeFixture bridge) : IClassFixture<
 
     private string SharedTemp()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"forge-fleet-shared-{Guid.NewGuid():N}");
+        var path = Path.Combine(Path.GetTempPath(), $"boundwright-shared-{Guid.NewGuid():N}");
         Directory.CreateDirectory(path);
         _created.Add(path);
         return path;

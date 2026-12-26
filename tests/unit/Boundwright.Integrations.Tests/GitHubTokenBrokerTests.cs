@@ -15,13 +15,13 @@ public sealed class GitHubTokenBrokerTests
         var handler = new FakeGitHubHandler();
         var broker = Broker(handler);
 
-        var repository = GitHubRepositoryReference.Parse("https://github.com/forge-fleet/forge-fleet");
+        var repository = GitHubRepositoryReference.Parse("https://github.com/boundwright/boundwright");
         Assert.NotNull(repository);
 
         await broker.MintAttemptTokenAsync(repository, CancellationToken.None);
 
         using var body = System.Text.Json.JsonDocument.Parse(Assert.Single(handler.RequestBodies));
-        Assert.Equal("forge-fleet", body.RootElement.GetProperty("repositories")[0].GetString());
+        Assert.Equal("boundwright", body.RootElement.GetProperty("repositories")[0].GetString());
 
         var permissions = body.RootElement.GetProperty("permissions");
         Assert.Equal("write", permissions.GetProperty("contents").GetString());

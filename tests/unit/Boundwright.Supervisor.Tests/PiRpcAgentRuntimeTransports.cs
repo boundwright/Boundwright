@@ -22,7 +22,7 @@ public sealed class PiRpcAgentRuntimeBridgeTests(BridgeFixture bridge) : PiRpcAg
         // In the Pod these are two mounts of one volume. Here both containers are processes on one filesystem, so the
         // shared volume and the agent-visible path are the same temp directory: the frame still names a path Pi can
         // open, which is the property the runtime has to get right. ADR-0045.
-        var shared = Path.Combine(Path.GetTempPath(), $"forge-fleet-shared-{Guid.NewGuid():N}");
+        var shared = Path.Combine(Path.GetTempPath(), $"boundwright-shared-{Guid.NewGuid():N}");
         Directory.CreateDirectory(shared);
         options.SharedVolumePath = shared;
         options.AgentDirectoryPath = shared;

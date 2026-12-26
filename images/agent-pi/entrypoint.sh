@@ -24,7 +24,7 @@
 #                     default (128000), which is wrong for any model with a larger window
 #   PI_MAX_OUTPUT_TOKENS
 #                     maximum output tokens; optional. Unset means Pi's own default (16384)
-#   PI_PROVIDER_ID    provider id written into models.json (default `forge-fleet`)
+#   PI_PROVIDER_ID    provider id written into models.json (default `boundwright`)
 #   PI_CODING_AGENT_DIR
 #                     a config directory to use instead of generating one (see "Config sources")
 #   REPOSITORY_URL    repository to clone into WORKSPACE_DIR (optional)
@@ -56,10 +56,10 @@
 #   docker run --rm -it -e PI_API_KEY -e PI_BASE_URL -e PI_MODEL ... agent-pi pi
 
 # shellcheck source=lib.sh
-. /usr/local/bin/forge-fleet-lib.sh
+. /usr/local/bin/boundwright-lib.sh
 
 workspace="${WORKSPACE_DIR:-/workspace}"
-provider_id="${PI_PROVIDER_ID:-forge-fleet}"
+provider_id="${PI_PROVIDER_ID:-boundwright}"
 
 [ -d "$workspace" ] || mkdir -p "$workspace"
 
@@ -80,7 +80,7 @@ else
     # 0700 directory under the container's temp filesystem: the agent directory holds the
     # credential file, so it must not be traversable by another user and must not survive the
     # container.
-    agent_dir="$(mktemp -d "${TMPDIR:-/tmp}/forge-fleet-pi-XXXXXX")"
+    agent_dir="$(mktemp -d "${TMPDIR:-/tmp}/boundwright-pi-XXXXXX")"
     chmod 700 "$agent_dir"
     generated_dir="$agent_dir"
     require_env PI_API_KEY PI_BASE_URL PI_MODEL

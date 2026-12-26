@@ -16,7 +16,7 @@
 services:
   postgres:
     image: postgres:18-alpine
-    container_name: forge-fleet-postgres
+    container_name: boundwright-postgres
     environment:
       POSTGRES_USER: forgefleet
       POSTGRES_DB: forgefleet
@@ -30,7 +30,7 @@ services:
     volumes:
       # PostgreSQL 18 moved its data directory; mounting /var/lib/postgresql (not .../data)
       # is the documented layout for the 18+ image and keeps pg_upgrade workable.
-      - forge-fleet-pgdata:/var/lib/postgresql
+      - boundwright-pgdata:/var/lib/postgresql
     healthcheck:
       # The Control Plane waits for this before running migrations.
       test: ["CMD-SHELL", "pg_isready -U forgefleet -d forgefleet"]
@@ -39,4 +39,4 @@ services:
       retries: 15
 
 volumes:
-  forge-fleet-pgdata:
+  boundwright-pgdata:

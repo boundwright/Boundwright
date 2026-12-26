@@ -94,8 +94,8 @@ public sealed class PrivateKeyGuardTests
             return;
         }
 
-        // These filesystems are case-insensitive, so "Forge-Fleet" names the same directory as
-        // "forge-fleet". An Ordinal comparison would read them as different and allow the key.
+        // These filesystems are case-insensitive, so "boundwright" names the same directory as
+        // "boundwright". An Ordinal comparison would read them as different and allow the key.
         using var key = new TemporaryPrivateKey(TestAppKey.CreatePem());
         var root = key.Directory.FullName;
         var variant = root.ToUpperInvariant();

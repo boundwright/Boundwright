@@ -50,7 +50,7 @@ public abstract class PiRpcAgentRuntimeTests : IAsyncLifetime
         {
             Assert.StartsWith("pi-", session.SessionId, StringComparison.Ordinal);
             Assert.Equal(
-                ["--mode", "rpc", "--no-session", "-na", "--no-approve", "--provider", "forge-fleet", "--model", Model],
+                ["--mode", "rpc", "--no-session", "-na", "--no-approve", "--provider", "boundwright", "--model", Model],
                 pi.Arguments());
             Assert.Equal(RealPath(pi.Workspace), RealPath(pi.WorkingDirectory()));
             Assert.DoesNotContain(AttemptToken, string.Join('\n', pi.Arguments()), StringComparison.Ordinal);
@@ -78,7 +78,7 @@ public abstract class PiRpcAgentRuntimeTests : IAsyncLifetime
             Assert.DoesNotContain("PI_API_KEY", models, StringComparison.Ordinal);
 
             using var document = JsonDocument.Parse(models);
-            var provider = document.RootElement.GetProperty("providers").GetProperty("forge-fleet");
+            var provider = document.RootElement.GetProperty("providers").GetProperty("boundwright");
             Assert.Equal(GatewayBaseUrl, provider.GetProperty("baseUrl").GetString());
             Assert.Equal(AttemptToken, provider.GetProperty("apiKey").GetString());
             Assert.Equal("openai-completions", provider.GetProperty("api").GetString());
@@ -512,7 +512,7 @@ public abstract class PiRpcAgentRuntimeTests : IAsyncLifetime
         var options = Options(pi);
         options.Steering.Enabled = true;
         options.Steering.Endpoint = extension.BaseUri.ToString();
-        options.Steering.ExtensionPath = Path.Combine(Path.GetTempPath(), $"forge-fleet-missing-{Guid.NewGuid():N}");
+        options.Steering.ExtensionPath = Path.Combine(Path.GetTempPath(), $"boundwright-missing-{Guid.NewGuid():N}");
         var runtime = CreateRuntime(options);
         var session = await runtime.StartAsync(AgentTaskFor(pi.Workspace, steerKey: key), CancellationToken.None);
 
@@ -1045,8 +1045,8 @@ public abstract class PiRpcAgentRuntimeTests : IAsyncLifetime
         var gateway = RequiredEnvironment("FORGEFLEET_PI_GATEWAY_BASE_URL");
         var model = RequiredEnvironment("FORGEFLEET_PI_MODEL");
         var attemptToken = RequiredEnvironment("FORGEFLEET_PI_ATTEMPT_TOKEN");
-        var provider = Environment.GetEnvironmentVariable("FORGEFLEET_PI_PROVIDER") ?? "forge-fleet";
-        var workspace = Path.Combine(Path.GetTempPath(), $"forge-fleet-real-pi-{Guid.NewGuid():N}");
+        var provider = Environment.GetEnvironmentVariable("FORGEFLEET_PI_PROVIDER") ?? "boundwright";
+        var workspace = Path.Combine(Path.GetTempPath(), $"boundwright-real-pi-{Guid.NewGuid():N}");
         Directory.CreateDirectory(workspace);
 
         var options = new SupervisorRuntimeOptions
@@ -1067,7 +1067,7 @@ public abstract class PiRpcAgentRuntimeTests : IAsyncLifetime
             TaskId = 2,
             AttemptId = "real-attempt",
             RequirementsRevision = 3,
-            RepositoryUrl = "https://github.com/forge-fleet/forge-fleet.git",
+            RepositoryUrl = "https://github.com/boundwright/boundwright.git",
             Branch = "task/94",
             Instruction = "Do not use any tools. Reply with exactly the word OK and nothing else.",
             AttemptToken = attemptToken,
@@ -1180,7 +1180,7 @@ public abstract class PiRpcAgentRuntimeTests : IAsyncLifetime
             Executable = pi.ExecutablePath,
             WorkspacePath = pi.Workspace,
             GatewayBaseUrl = GatewayBaseUrl,
-            Provider = "forge-fleet",
+            Provider = "boundwright",
             Model = Model,
             StartTimeout = TimeSpan.FromSeconds(5),
             ShutdownGrace = TimeSpan.FromMilliseconds(150),
@@ -1200,7 +1200,7 @@ public abstract class PiRpcAgentRuntimeTests : IAsyncLifetime
             TaskId = 2,
             AttemptId = "attempt-1",
             RequirementsRevision = 3,
-            RepositoryUrl = "https://github.com/forge-fleet/forge-fleet.git",
+            RepositoryUrl = "https://github.com/boundwright/boundwright.git",
             Branch = "task/94",
             Instruction = instruction,
             AttemptToken = token,

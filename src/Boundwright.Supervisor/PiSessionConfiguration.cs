@@ -11,7 +11,7 @@ namespace Boundwright.Supervisor;
 internal sealed class PiSessionConfiguration(SupervisorRuntimeOptions options)
 {
     public string ProviderId =>
-        string.IsNullOrWhiteSpace(options.Provider) ? "forge-fleet" : options.Provider;
+        string.IsNullOrWhiteSpace(options.Provider) ? "boundwright" : options.Provider;
 
     public string GatewayBaseUrl => options.GatewayBaseUrl!;
 

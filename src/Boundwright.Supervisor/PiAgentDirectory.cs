@@ -18,7 +18,7 @@ internal sealed class PiAgentDirectory(ILogger logger)
     /// </summary>
     public static string Create(string? root = null)
     {
-        var directory = Path.Combine(root ?? Path.GetTempPath(), $"forge-fleet-pi-{Guid.NewGuid():N}");
+        var directory = Path.Combine(root ?? Path.GetTempPath(), $"boundwright-pi-{Guid.NewGuid():N}");
         if (OperatingSystem.IsWindows())
         {
             Directory.CreateDirectory(directory);

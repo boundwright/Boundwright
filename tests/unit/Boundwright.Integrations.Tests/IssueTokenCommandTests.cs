@@ -45,9 +45,9 @@ public sealed class IssueTokenCommandTests
     {
         // The owner selects nothing: the installation already determines it. Keeping it would imply
         // a scope that does not exist. SPEC §18.1.
-        var request = IssueTokenCommand.Parse(["issue", "--repo", "forge-fleet/forge-fleet"]);
+        var request = IssueTokenCommand.Parse(["issue", "--repo", "boundwright/boundwright"]);
 
-        Assert.Equal(["forge-fleet"], request.Repositories);
+        Assert.Equal(["boundwright"], request.Repositories);
         Assert.Null(request.Permissions);
     }
 

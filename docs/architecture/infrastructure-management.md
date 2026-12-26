@@ -98,7 +98,7 @@ location. `infrastructure/local/` exists today (the Lima VM and the node egress 
 ### 3.1 Public product monorepo
 
 ```text
-forge-fleet/
+boundwright/
   src/
   tests/
   images/
@@ -135,7 +135,7 @@ private infrastructure addresses ([AGENTS.md rule 3](../../AGENTS.md)).
 ### 3.2 Private installation repository
 
 ```text
-forge-fleet-ops/
+boundwright-ops/
   clusters/macbook/
     root-app.yaml
     applications/
@@ -691,7 +691,7 @@ defer security for GitOps convenience.
   workflow trust and third-party redistribution terms for agent images
   ([SPEC §24](../../SPEC.md#24-open-source-and-licensing)).
 - Choose the final Kubernetes API group only after namespace/domain ownership is settled.
-- Define final repository protection and operator responsibilities. `forge-fleet-ops` is
+- Define final repository protection and operator responsibilities. `boundwright-ops` is
   recommended, not assumed to exist.
 - Reconcile the two namespace names the spec uses for the registry: `platform` in
   [§6.1](../../SPEC.md#61-what-runs-where) and `platform-registry` in

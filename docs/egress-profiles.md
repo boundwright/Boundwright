@@ -320,7 +320,7 @@ kind: AgentDefinition
 metadata:
   name: dotnet-developer
 spec:
-  image: ghcr.io/forge-fleet/agent-dotnet
+  image: ghcr.io/boundwright/agent-dotnet
   network:
     egressProfiles:
       - dotnet-developer
@@ -514,7 +514,7 @@ Suggested metrics include denied connection count, requests awaiting approval, a
 The public product repository contains the generic, reusable starter catalog and its tests:
 
 ```text
-forge-fleet/
+boundwright/
   deploy/crds/egressprofile.yaml
   deploy/egress-profiles/
     github.yaml
@@ -550,7 +550,7 @@ forge-fleet/
 The private operational repository may contain installation-specific restrictions and overrides:
 
 ```text
-forge-fleet-ops/
+boundwright-ops/
   policies/egress/
     global-restrictions.yaml
     custom-profiles.yaml

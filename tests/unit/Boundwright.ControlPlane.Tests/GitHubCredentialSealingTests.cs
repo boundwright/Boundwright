@@ -14,7 +14,7 @@ namespace Boundwright.ControlPlane.Tests;
 /// </summary>
 public sealed class GitHubCredentialSealingTests
 {
-    private const string RepositoryUrl = "https://github.com/forge-fleet/forge-fleet";
+    private const string RepositoryUrl = "https://github.com/boundwright/boundwright";
 
     private static readonly string Key = Convert.ToBase64String(Enumerable.Range(0, 32).Select(i => (byte)i).ToArray());
 
@@ -94,7 +94,7 @@ public sealed class GitHubCredentialSealingTests
         var broker = new FakeBroker();
         var service = Service(broker, Key);
 
-        var outcome = await service.MintAsync("git@github.com:forge-fleet/forge-fleet.git", CancellationToken.None);
+        var outcome = await service.MintAsync("git@github.com:boundwright/boundwright.git", CancellationToken.None);
 
         Assert.IsType<GitHubCredentialOutcome.Failed>(outcome);
         Assert.Equal(0, broker.MintCount);

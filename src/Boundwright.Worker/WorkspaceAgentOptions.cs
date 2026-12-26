@@ -31,7 +31,7 @@ public sealed partial class WorkspaceAgentOptions
     public string? Image { get; set; }
 
     /// <summary>The entrypoint the image documents. Empty keeps the image's own <c>ENTRYPOINT</c>.</summary>
-    public string Command { get; set; } = "/usr/local/bin/forge-fleet-entrypoint";
+    public string Command { get; set; } = "/usr/local/bin/boundwright-entrypoint";
 
     /// <summary>The workspace mount inside the agent container.</summary>
     public string WorkspacePath { get; set; } = "/workspace";

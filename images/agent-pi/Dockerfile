@@ -44,7 +44,7 @@ ARG FORGE_FLEET_AGENT_VERSION=1.0.0
 
 # The extension's directory in the image, derived from the package version so a pin drift is one value. Pi is given this
 # path with `-e`, and the Supervisor's default `Steering:ExtensionPath` names it.
-ARG FORGE_FLEET_AGENT_HOME=/opt/forge-fleet/agent
+ARG FORGE_FLEET_AGENT_HOME=/opt/boundwright/agent
 
 # gh CLI, pinned release with per-architecture checksums. The tarball is verified before it is
 # unpacked; an unsupported TARGETARCH fails the build rather than installing a wrong binary.
@@ -177,8 +177,8 @@ ENV HOME=/home/agent \
 
 # Owned by root, mode 0755: the agent executes the entrypoint but cannot rewrite it, so a command
 # the model runs cannot make itself run again with a different credential path on the next start.
-COPY --chmod=0755 entrypoint.sh /usr/local/bin/forge-fleet-entrypoint
-COPY --chmod=0755 lib.sh /usr/local/bin/forge-fleet-lib.sh
+COPY --chmod=0755 entrypoint.sh /usr/local/bin/boundwright-entrypoint
+COPY --chmod=0755 lib.sh /usr/local/bin/boundwright-lib.sh
 
 # verify-runtime LAUNCHER EXPECTED_PREFIX: the one runtime check every flavour shares.
 #
@@ -228,11 +228,11 @@ RUN set -eu; \
         echo "the agent app reports '${installed_agent}' but the Dockerfile pins '${FORGE_FLEET_AGENT_VERSION}'" >&2; \
         exit 1; \
     fi; \
-    node --check "${FORGE_FLEET_AGENT_HOME}/forge-fleet-agent.mjs"; \
-    ln -s "${FORGE_FLEET_AGENT_HOME}/forge-fleet-agent.mjs" /usr/local/bin/forge-fleet-agent; \
+    node --check "${FORGE_FLEET_AGENT_HOME}/boundwright-agent.mjs"; \
+    ln -s "${FORGE_FLEET_AGENT_HOME}/boundwright-agent.mjs" /usr/local/bin/boundwright-agent; \
     chmod -R a-w "${FORGE_FLEET_AGENT_HOME}"
 
 USER 10001:10001
 
-ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/forge-fleet-entrypoint"]
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/boundwright-entrypoint"]
 CMD ["pi"]

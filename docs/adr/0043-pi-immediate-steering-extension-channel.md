@@ -32,7 +32,7 @@ The repository evaluated the options named by the issue:
   authenticated call that the Supervisor can make per instruction.
 
 The issue's own instruction is to choose and record the decision. This ADR chooses a **first-party, pinned extension**
-shipped inside the `@forge-fleet/agent` package at [`images/agent-pi/agent`](../../images/agent-pi/agent) as
+shipped inside the `@boundwright/agent` package at [`images/agent-pi/agent`](../../images/agent-pi/agent) as
 `steer.mjs`. It is Apache-2.0, the repository's license, contains no copied third-party code, and therefore adds no
 redistribution notice. `agit` (MIT) and Steermate (Apache-2.0) remain compatible reference implementations; the image does not
 redistribute either.
@@ -47,7 +47,7 @@ loopback `http(s)` URL with an explicit port, requires a well-formed attempt ste
 file in the session's existing `0700` agent directory, and starts Pi with the package loaded by an explicit `-e`
 path. A missing package leaves the session queue-only before a key file or channel environment exists; the adapter
 does not probe a listener that Pi never loaded. The module is installed in the image at
-`/opt/forge-fleet/agent/steer.mjs` inside a root-owned package, and neither file nor directory is writable by the agent.
+`/opt/boundwright/agent/steer.mjs` inside a root-owned package, and neither file nor directory is writable by the agent.
 
 The extension receives three non-secret values in its environment: `FORGEFLEET_STEER_PORT`,
 `FORGEFLEET_STEER_KEY_FILE`, and `FORGEFLEET_STEER_KEY_HEADER` (from `Steering:KeyHeader`). It reads the key file
@@ -166,7 +166,7 @@ port 80 or 443. The extension is loaded with `-e` rather than discovered from a 
   well-formed key on each claim and does not repeat it on a re-claim. `CredentialRecordRenderingTests` and
   `WorkerLeaseRenderingTests` assert neither lease record prints it; `RuntimeCredentialRenderingTests` covers
   `AgentTask` and `AgentRunAssignment`.
-- `scripts/m0/verify-agent-image.sh` asserts the image's `@forge-fleet/agent` package version equals the Dockerfile
+- `scripts/m0/verify-agent-image.sh` asserts the image's `@boundwright/agent` package version equals the Dockerfile
   pin, `node --check` accepts every module in it (`steer.mjs` among them), every path is root-owned with no symlinks,
   and no file or directory is writable by uid 10001. It also keeps the existing no-secret scan, so the extension
   cannot carry a key into the image.

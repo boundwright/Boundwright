@@ -11,7 +11,7 @@ namespace Boundwright.Worker.Tests;
 /// </summary>
 public sealed class WorkspaceAgentJobTests
 {
-    private const string Image = "ghcr.io/forge-fleet/forge-fleet/agent-pi-dotnet@sha256:0000000000000000000000000000000000000000000000000000000000000000";
+    private const string Image = "ghcr.io/boundwright/boundwright/agent-pi-dotnet@sha256:0000000000000000000000000000000000000000000000000000000000000000";
 
     private static WorkspaceAgentOptions AgentEnabled() => new()
     {
@@ -104,7 +104,7 @@ public sealed class WorkspaceAgentJobTests
         Assert.False(WorkspaceAgentOptions.SatisfiesEnabledRequirements(new WorkspaceAgentOptions
         {
             Enabled = true,
-            Image = "ghcr.io/forge-fleet/forge-fleet/agent-pi:latest",
+            Image = "ghcr.io/boundwright/boundwright/agent-pi:latest",
         }));
         Assert.True(WorkspaceAgentOptions.SatisfiesEnabledRequirements(AgentEnabled()));
     }
@@ -129,7 +129,7 @@ public sealed class WorkspaceAgentJobTests
         var desired = new WorkspaceTemplate(Workspace(), new WorkspaceAgentOptions
         {
             Enabled = false,
-            Image = "ghcr.io/forge-fleet/forge-fleet/agent-pi:latest",
+            Image = "ghcr.io/boundwright/boundwright/agent-pi:latest",
         }).Render(7, "attempt-agent");
 
         Assert.Null(desired.Agent);

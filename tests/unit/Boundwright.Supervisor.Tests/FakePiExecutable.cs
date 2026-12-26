@@ -19,7 +19,7 @@ internal sealed class FakePiExecutable : IDisposable
   public FakePiExecutable(FakePiBehaviour? behaviour = null)
   {
     var options = behaviour ?? FakePiBehaviour.Default;
-    _root = Path.Combine(Path.GetTempPath(), $"forge-fleet-fake-pi-{Guid.NewGuid():N}");
+    _root = Path.Combine(Path.GetTempPath(), $"boundwright-fake-pi-{Guid.NewGuid():N}");
     _observationDirectory = Path.Combine(_root, "observation");
     Workspace = Path.Combine(_root, "workspace");
     Directory.CreateDirectory(_observationDirectory);

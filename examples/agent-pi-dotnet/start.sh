@@ -80,7 +80,7 @@ kube() { kubectl --context "$context" "$@"; }
 # The credential helper reads $GITHUB_TOKEN at call time, so only the variables are restored —
 # the secret itself is already in the container environment from the Secret.
 prepare_agent_env='
-    agent_dir="$(ls -d /tmp/forge-fleet-pi-* 2>/dev/null | head -1)"
+    agent_dir="$(ls -d /tmp/boundwright-pi-* 2>/dev/null | head -1)"
     if [ -n "$agent_dir" ]; then
         export PI_CODING_AGENT_DIR="$agent_dir"
     else
@@ -93,7 +93,7 @@ prepare_agent_env='
         export GIT_CONFIG_VALUE_0='"'"'!f() { echo "username=x-access-token"; echo "password=${GITHUB_TOKEN}"; }; f'"'"'
         export GIT_TERMINAL_PROMPT=0 GH_PROMPT_DISABLED=1
     fi
-' 
+'
 
 # render_pod FILE [sed-expression]: write the manifest with this instance's name, and optionally
 # with the command replaced. A Pod cannot be patched after creation — spec.containers[*].args is

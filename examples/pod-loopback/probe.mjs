@@ -37,7 +37,7 @@ const AgentDirectory = () => {
         return configured;
     }
 
-    const directory = mkdtempSync(join(tmpdir(), 'forge-fleet-probe-'));
+    const directory = mkdtempSync(join(tmpdir(), 'boundwright-probe-'));
     process.on('exit', () => {
         try {
             rmSync(directory, { recursive: true, force: true });

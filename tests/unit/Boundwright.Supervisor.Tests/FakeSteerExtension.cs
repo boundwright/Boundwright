@@ -161,9 +161,9 @@ internal sealed class FakeExtensionPackage : IDisposable
 {
     public FakeExtensionPackage()
     {
-        Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"forge-fleet-steer-package-{Guid.NewGuid():N}");
+        Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"boundwright-steer-package-{Guid.NewGuid():N}");
         Directory.CreateDirectory(Path);
-        File.WriteAllText(System.IO.Path.Combine(Path, "package.json"), """{"name":"@forge-fleet/pi-steer","version":"1.0.0"}""");
+        File.WriteAllText(System.IO.Path.Combine(Path, "package.json"), """{"name":"@boundwright/pi-steer","version":"1.0.0"}""");
     }
 
     public string Path { get; }

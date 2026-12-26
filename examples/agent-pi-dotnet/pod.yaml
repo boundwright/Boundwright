@@ -45,7 +45,7 @@ spec:
       imagePullPolicy: IfNotPresent
       # Through the entrypoint, so what is exercised is the image's own start-time contract:
       # config resolution, key scrubbing, git identity, and --no-approve.
-      command: ["/usr/local/bin/forge-fleet-entrypoint"]
+      command: ["/usr/local/bin/boundwright-entrypoint"]
       # Replaced by `start.sh once`; `sleep infinity` keeps the container alive so a shell or
       # Pi's TUI can be attached with `kubectl exec`.
       args: ["sleep", "infinity"]

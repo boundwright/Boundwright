@@ -154,7 +154,7 @@ out-of-memory kill but is not.
 `exec`s `pi`, so the TUI starts with the model already selected. Extra arguments go to `pi`:
 
 ```bash
-./start.sh chat --model forge-fleet/deepseek-v4.1-flash:cloud
+./start.sh chat --model boundwright/deepseek-v4.1-flash:cloud
 ./start.sh chat --list-models
 ```
 
@@ -174,7 +174,7 @@ that export is invisible to `exec`. `start.sh` finds the directory and sets the 
 
 ```console
 $ ./start.sh
-PI_CODING_AGENT_DIR=/tmp/forge-fleet-pi-a7UdOo
+PI_CODING_AGENT_DIR=/tmp/boundwright-pi-a7UdOo
 try: pi --print "Reply only: OK"
 agent@agent-pi-dotnet:/workspace$ pi --print "Reply only: OK"
 OK

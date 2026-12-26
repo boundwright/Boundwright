@@ -69,7 +69,7 @@ workspace:
     # Example, the documented agent image from examples/agent-pi-dotnet: a digest, never a tag.
     image: ""
     # The entrypoint the agent image documents.
-    command: /usr/local/bin/forge-fleet-entrypoint
+    command: /usr/local/bin/boundwright-entrypoint
     workspacePath: /workspace
     backoffLimit: 1
     runAsUser: 10001

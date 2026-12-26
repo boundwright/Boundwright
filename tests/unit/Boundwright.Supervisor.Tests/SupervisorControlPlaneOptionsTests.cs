@@ -67,7 +67,7 @@ public sealed class SupervisorControlPlaneTokenFileTests
     [Fact]
     public void ATokenFile_IsReadAndTrimmed_AndWinsOverTheEnvironmentValue()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"forge-fleet-token-{Guid.NewGuid():N}");
+        var path = Path.Combine(Path.GetTempPath(), $"boundwright-token-{Guid.NewGuid():N}");
         File.WriteAllText(path, "  from-the-file\n");
 
         try

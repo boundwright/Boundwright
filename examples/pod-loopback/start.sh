@@ -23,7 +23,7 @@ set -euo pipefail
 dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$dir/../.." && pwd)"
 image=forgefleet/agent-pi:local
-agent=forge-fleet-bridge-example
+agent=boundwright-bridge-example
 port="${BRIDGE_PORT:-43124}"
 mode="${1:-up}"
 state="${STATE_DIR:-$repo_root/artifacts/pod-loopback-agent}"
@@ -44,8 +44,8 @@ start_bridge() {
     docker run -d --name "$agent" \
         -e "FORGEFLEET_BRIDGE_PORT=$port" \
         -e FORGEFLEET_BRIDGE_SHUTDOWN_GRACE_MS=1000 \
-        -v "$state:/var/run/forge-fleet/agent" \
-        --entrypoint /usr/local/bin/forge-fleet-agent \
+        -v "$state:/var/run/boundwright/agent" \
+        --entrypoint /usr/local/bin/boundwright-agent \
         "$image" bridge >/dev/null
 
     for _ in $(seq 1 60); do
@@ -78,8 +78,8 @@ JSON
     # started Pi, Pi read the config the probe wrote across the boundary, and its records came back.
     docker run --rm --network "container:$agent" \
         -v "$dir/probe.mjs:/probe.mjs:ro" \
-        -v "$state:/var/run/forge-fleet/agent" \
-        -e PROBE_AGENT_DIR=/var/run/forge-fleet/agent/probe-agent \
+        -v "$state:/var/run/boundwright/agent" \
+        -e PROBE_AGENT_DIR=/var/run/boundwright/agent/probe-agent \
         --entrypoint node "$image" /probe.mjs "http://127.0.0.1:$port"
 }
 

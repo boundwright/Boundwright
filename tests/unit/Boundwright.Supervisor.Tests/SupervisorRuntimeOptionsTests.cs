@@ -21,7 +21,7 @@ public sealed class SupervisorRuntimeOptionsTests
         var options = SupervisorRuntimeOptions.Bind(Configured());
 
         Assert.Equal(SupervisorRuntimeOptions.FakeAdapter, options.Adapter);
-        Assert.Equal("forge-fleet", options.Provider);
+        Assert.Equal("boundwright", options.Provider);
         Assert.Equal("pi", options.Executable);
         Assert.Equal(TimeSpan.FromSeconds(30), options.StartTimeout);
         Assert.Equal(TimeSpan.FromSeconds(30), options.CommandTimeout);
@@ -154,8 +154,8 @@ public sealed class SupervisorRuntimeOptionsTests
 
         // The shipped defaults are absolute and are what an unconfigured bridge host uses.
         var defaults = SupervisorRuntimeOptions.Bind(Configured(("Supervisor:Runtime:Transport", "Bridge")));
-        Assert.Equal("/var/run/forge-fleet/agent", defaults.SharedVolumePath);
-        Assert.Equal("/var/run/forge-fleet/agent", defaults.AgentDirectoryPath);
+        Assert.Equal("/var/run/boundwright/agent", defaults.SharedVolumePath);
+        Assert.Equal("/var/run/boundwright/agent", defaults.AgentDirectoryPath);
 
         var options = SupervisorRuntimeOptions.Bind(Configured(
             ("Supervisor:Runtime:Transport", "Bridge"),

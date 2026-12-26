@@ -80,7 +80,7 @@ machine; it is not validated against that target. Measure before relying on it.
 ## 3. Repository structure
 
 ```text
-forge-fleet/
+boundwright/
 ├── infrastructure/
 │   └── local/
 │       └── lima.yaml

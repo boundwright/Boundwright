@@ -44,7 +44,7 @@ spec:
               value: {{ required "controlPlane.workerId is required" .Values.controlPlane.workerId | quote }}
             # The projected file, not the environment: the mount below writes it at this path.
             - name: Worker__ControlPlane__TokenFile
-              value: /var/run/forge-fleet/token/token
+              value: /var/run/boundwright/token/token
             - name: Worker__ControlPlane__PollInterval
               value: {{ .Values.controlPlane.pollInterval | quote }}
             - name: Worker__ControlPlane__HeartbeatInterval
@@ -123,7 +123,7 @@ spec:
             # Read-only and 0400: the Worker reads the token once at startup and never writes here, so the mount cannot
             # become a file an attacker rewrites to impersonate another worker.
             - name: token
-              mountPath: /var/run/forge-fleet/token
+              mountPath: /var/run/boundwright/token
               readOnly: true
       volumes:
         - name: token

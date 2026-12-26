@@ -25,7 +25,7 @@ public sealed record WorkspaceAgentSpec
     public required string Image { get; init; }
 
     /// <summary>The entrypoint the image documents. Empty means the image's own <c>ENTRYPOINT</c>.</summary>
-    public string Command { get; init; } = "/usr/local/bin/forge-fleet-entrypoint";
+    public string Command { get; init; } = "/usr/local/bin/boundwright-entrypoint";
 
     /// <summary>How many times the Job is retried before it is Failed. One retry absorbs a transient image pull.</summary>
     public int BackoffLimit { get; init; } = 1;

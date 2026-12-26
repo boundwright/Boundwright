@@ -5,7 +5,7 @@
       "id": "githubRepo",
       "type": "promptString",
       "description": "owner/name of the repository to mint a GitHub App token for. The owner must match the configured installation; only the name is sent to GitHub.",
-      "default": "forge-fleet/forge-fleet"
+      "default": "boundwright/boundwright"
     }
   ],
   "configurations": [

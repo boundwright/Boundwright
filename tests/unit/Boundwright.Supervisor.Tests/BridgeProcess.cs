@@ -5,7 +5,7 @@ using System.Net.Sockets;
 namespace Boundwright.Supervisor.Tests;
 
 /// <summary>
-/// Runs the real agent-side bridge (<c>images/agent-pi/agent/forge-fleet-agent.mjs</c>) on loopback for one test, so the
+/// Runs the real agent-side bridge (<c>images/agent-pi/agent/boundwright-agent.mjs</c>) on loopback for one test, so the
 /// adapter's protocol tests exercise the transport the sidecar Pod uses instead of a child process. The bridge is the
 /// same file the image installs; only Pi is scripted (<see cref="FakePiExecutable"/>). SPEC §16.7, ADR-0045.
 /// </summary>
@@ -40,7 +40,7 @@ public sealed class BridgeProcess : IAsyncDisposable
             ?? throw new InvalidOperationException(
                 "The agent-side bridge is Node content; install Node or set FORGEFLEET_NODE to run the bridge transport tests.");
 
-        var entry = Path.Combine(RepositoryRoot, "images", "agent-pi", "agent", "forge-fleet-agent.mjs");
+        var entry = Path.Combine(RepositoryRoot, "images", "agent-pi", "agent", "boundwright-agent.mjs");
         if (!File.Exists(entry))
         {
             throw new InvalidOperationException($"The bridge entry point '{entry}' was not found.");

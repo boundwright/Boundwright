@@ -62,7 +62,7 @@ public sealed class GitHubTokenClaimTests(PostgresFixture fixture)
             Json(new
             {
                 instruction = "Open a PR that adds a health endpoint",
-                repositoryUrl = "https://github.com/forge-fleet/forge-fleet",
+                repositoryUrl = "https://github.com/boundwright/boundwright",
                 branch = "main",
             }));
         Assert.Equal(HttpStatusCode.Created, taskResponse.StatusCode);

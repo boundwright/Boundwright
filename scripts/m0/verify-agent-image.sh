@@ -117,7 +117,7 @@ fi
 for path in /etc /home/agent/.pi /opt /usr/local/bin /var; do
     [ -e "$path" ] || continue
     hits="$(grep -rIliE "ollama|openai\.com|anthropic|gpt-oss|deepseek" "$path" 2>/dev/null \
-        | grep -v "^/usr/local/bin/forge-fleet-" || true)"
+        | grep -v "^/usr/local/bin/boundwright-" || true)"
     if [ -n "$hits" ]; then
         echo "provider reference under $path"
         found=$((found + 1))
@@ -172,11 +172,11 @@ WINDOW
 
 cat >"$workdir/cleanup.sh" <<'CLEANUP'
 # The entrypoint names its own temporary directory, so the check plants a sentinel and asserts every
-# other `/tmp/forge-fleet-pi-*` is gone. The sentinel proves the search looked in the right parent.
+# other `/tmp/boundwright-pi-*` is gone. The sentinel proves the search looked in the right parent.
 set -u
-sentinel="$(mktemp -d /tmp/forge-fleet-pi-sentinel-XXXXXX)"
-/usr/local/bin/forge-fleet-entrypoint true >/dev/null 2>&1 || true
-leftover="$(find /tmp -maxdepth 1 -type d -name 'forge-fleet-pi-*' -not -path "$sentinel" | wc -l)"
+sentinel="$(mktemp -d /tmp/boundwright-pi-sentinel-XXXXXX)"
+/usr/local/bin/boundwright-entrypoint true >/dev/null 2>&1 || true
+leftover="$(find /tmp -maxdepth 1 -type d -name 'boundwright-pi-*' -not -path "$sentinel" | wc -l)"
 if [ "$leftover" -eq 0 ]; then echo 'cleaned=yes'; else echo 'cleaned=no'; fi
 rmdir "$sentinel" 2>/dev/null || true
 exit 0
@@ -198,7 +198,7 @@ if grep -q do-not-touch "$PI_CODING_AGENT_DIR/settings.json"; then echo 'untouch
 INNER
 # No PI_API_KEY on purpose: a supplied directory carries its own credential. The inner output is
 # echoed, not discarded, because it is the evidence this probe exists to produce.
-/usr/local/bin/forge-fleet-entrypoint bash /tmp/inner.sh 2>/dev/null || echo 'inner-failed'
+/usr/local/bin/boundwright-entrypoint bash /tmp/inner.sh 2>/dev/null || echo 'inner-failed'
 
 after="$(stat -c '%a %s' /home/agent/.pi/agent/settings.json)"
 [ "$before" = "$after" ] && echo 'unchanged=yes' || echo 'unchanged=no'
@@ -218,7 +218,7 @@ printf '%s\n' '{"marker":"explicit"}' > "$dir/settings.json"
 cat > /tmp/inner.sh <<'INNER'
 printf 'dir=%s\n' "$PI_CODING_AGENT_DIR"
 INNER
-PI_CODING_AGENT_DIR="$dir" /usr/local/bin/forge-fleet-entrypoint bash /tmp/inner.sh 2>/dev/null || echo 'inner-failed'
+PI_CODING_AGENT_DIR="$dir" /usr/local/bin/boundwright-entrypoint bash /tmp/inner.sh 2>/dev/null || echo 'inner-failed'
 [ -f "$dir/settings.json" ] && echo 'survived=yes'
 exit 0
 EXPLICIT
@@ -285,7 +285,7 @@ JAVACACHES
 
 cat >"$workdir/steer-extension.sh" <<'STEEREXT'
 set -u
-root=/opt/forge-fleet/agent
+root=/opt/boundwright/agent
 for f in "$root"/*.mjs; do node --check "$f" || echo "syntax=failed: $f"; done
 echo 'syntax=ok'
 # The app carries two process roles that are both security-relevant: the bridge is Pi's parent and carries its session,
@@ -320,11 +320,11 @@ print(probe.getsockname()[1])
 probe.close()
 PY
 )"
-key_file="$(mktemp /tmp/forge-fleet-steer-key-XXXXXX)"
+key_file="$(mktemp /tmp/boundwright-steer-key-XXXXXX)"
 printf '%s' 'custom-header-probe' > "$key_file"
 chmod 600 "$key_file"
-cat > /tmp/forge-fleet-steer-harness.mjs <<'HARNESS'
-import forgeFleetSteer from "/opt/forge-fleet/agent/steer.mjs";
+cat > /tmp/boundwright-steer-harness.mjs <<'HARNESS'
+import forgeFleetSteer from "/opt/boundwright/agent/steer.mjs";
 forgeFleetSteer({ sendUserMessage: () => {}, on: () => {} });
 setInterval(() => {}, 1000);
 HARNESS
@@ -332,13 +332,13 @@ harness=''
 cleanup() {
     [ -n "$harness" ] && kill "$harness" 2>/dev/null || true
     [ -n "$harness" ] && wait "$harness" 2>/dev/null || true
-    rm -f "$key_file" /tmp/forge-fleet-steer-harness.mjs
+    rm -f "$key_file" /tmp/boundwright-steer-harness.mjs
 }
 trap cleanup EXIT
 FORGEFLEET_STEER_PORT="$port" \
 FORGEFLEET_STEER_KEY_FILE="$key_file" \
 FORGEFLEET_STEER_KEY_HEADER="$header" \
-    node /tmp/forge-fleet-steer-harness.mjs >/dev/null 2>&1 &
+    node /tmp/boundwright-steer-harness.mjs >/dev/null 2>&1 &
 harness=$!
 status=none
 i=0
@@ -370,7 +370,7 @@ set -u
 mkdir -p /tmp/shim
 printf '#!/bin/sh\nprintf "%%s\\n" "$@"\n' > /tmp/shim/pi
 chmod +x /tmp/shim/pi
-PATH="/tmp/shim:$PATH" /usr/local/bin/forge-fleet-entrypoint pi --print hi 2>/dev/null
+PATH="/tmp/shim:$PATH" /usr/local/bin/boundwright-entrypoint pi --print hi 2>/dev/null
 exit 0
 ARGV
 
@@ -378,13 +378,13 @@ cat >"$workdir/immutability.sh" <<'IMMUTABLE'
 # The entrypoint is root-owned 0755: as uid 10001 the agent can execute it and nothing more. A
 # writable entrypoint would let a command the model runs change how the next start behaves.
 set -u
-for f in /usr/local/bin/forge-fleet-entrypoint /usr/local/bin/forge-fleet-lib.sh /usr/local/bin/forge-fleet-agent; do
+for f in /usr/local/bin/boundwright-entrypoint /usr/local/bin/boundwright-lib.sh /usr/local/bin/boundwright-agent; do
     [ -w "$f" ] && echo "writable: $f"
     [ "$(stat -c '%U' "$f")" = root ] || echo "unexpected-owner: $f"
 done
 printf 'owner=%s mode=%s\n' \
-    "$(stat -c '%U' /usr/local/bin/forge-fleet-entrypoint)" \
-    "$(stat -c '%a' /usr/local/bin/forge-fleet-entrypoint)"
+    "$(stat -c '%U' /usr/local/bin/boundwright-entrypoint)" \
+    "$(stat -c '%a' /usr/local/bin/boundwright-entrypoint)"
 exit 0
 IMMUTABLE
 
@@ -427,10 +427,10 @@ rm -rf /tmp/seed
 
 mkdir -p /tmp/ws1
 REPOSITORY_URL=/tmp/origin.git WORKSPACE_DIR=/tmp/ws1 \
-    /usr/local/bin/forge-fleet-entrypoint true >/dev/null 2>&1 || echo 'first-run-failed'
+    /usr/local/bin/boundwright-entrypoint true >/dev/null 2>&1 || echo 'first-run-failed'
 echo 'uncommitted work' > /tmp/ws1/local.txt
 REPOSITORY_URL=/tmp/origin.git WORKSPACE_DIR=/tmp/ws1 \
-    /usr/local/bin/forge-fleet-entrypoint true >/dev/null 2>&1 || echo 'second-run-failed'
+    /usr/local/bin/boundwright-entrypoint true >/dev/null 2>&1 || echo 'second-run-failed'
 
 [ -f /tmp/ws1/README.md ] && echo 'cloned=yes'
 [ -f /tmp/ws1/local.txt ] && echo 'preserved=yes'
@@ -464,7 +464,7 @@ echo "== no agent image contains the Supervisor or a .NET SDK"
 # The .NET SDK check is only meaningful where no flavour added one; `agent-pi-dotnet` carries the SDK because a .NET
 # project needs it, not because the platform's own process needed compiling.
 for image in "$image_pi" "$image_dotnet" "$image_java"; do
-    if docker run --rm --entrypoint sh "$image" -c 'test -e /opt/forge-fleet/supervisor' >/dev/null 2>&1; then
+    if docker run --rm --entrypoint sh "$image" -c 'test -e /opt/boundwright/supervisor' >/dev/null 2>&1; then
         fail "${image##*/} carries the Supervisor binary"
     else
         pass "${image##*/} has no Supervisor binary"
@@ -485,11 +485,11 @@ else
 fi
 
 echo "== the agent app is installed at its pinned version"
-installed_agent="$(docker run --rm --entrypoint /usr/local/bin/forge-fleet-agent "$image_pi" version)"
+installed_agent="$(docker run --rm --entrypoint /usr/local/bin/boundwright-agent "$image_pi" version)"
 if [[ "$installed_agent" == "$agent_pin" ]]; then
-    pass "forge-fleet-agent reports ${agent_pin}"
+    pass "boundwright-agent reports ${agent_pin}"
 else
-    fail "forge-fleet-agent reports '${installed_agent}', the Dockerfile pins '${agent_pin}'"
+    fail "boundwright-agent reports '${installed_agent}', the Dockerfile pins '${agent_pin}'"
 fi
 steer_probe="$(run_probe steer-extension "$image_pi")"
 echo "$steer_probe" | sed 's/^/    /'
@@ -521,7 +521,7 @@ docker rm -f forgefleet-bridge-verify >/dev/null 2>&1 || true
 docker run -d --name forgefleet-bridge-verify \
     -e "FORGEFLEET_BRIDGE_PORT=$bridge_port" \
     -e FORGEFLEET_BRIDGE_SHUTDOWN_GRACE_MS=1000 \
-    --entrypoint /usr/local/bin/forge-fleet-agent "$image_pi" bridge >/dev/null
+    --entrypoint /usr/local/bin/boundwright-agent "$image_pi" bridge >/dev/null
 bridge_up=false
 for _ in $(seq 1 60); do
     if docker logs forgefleet-bridge-verify 2>&1 | grep -q "listening on 127.0.0.1:$bridge_port"; then

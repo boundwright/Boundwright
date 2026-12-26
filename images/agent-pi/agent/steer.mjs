@@ -1,4 +1,4 @@
-// Boundwright Pi steering extension — one role of the `@forge-fleet/agent` package.
+// Boundwright Pi steering extension — one role of the `@boundwright/agent` package.
 //
 // The Supervisor starts Pi with this package loaded by an explicit `-e` path and with three non-secret environment
 // values: the loopback HTTP port, the path to a 0600 file holding the attempt's steer key, and the header carrying
