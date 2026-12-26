@@ -88,7 +88,7 @@ public sealed class WorkerLoopTests
     }
 
     [Fact]
-    public async Task AHeldLease_IsExposedToTheControlSurface_AndTheLoopDoesNotConsumeItsCommands()
+    public async Task AHeldLease_IsExposedToTheControlSurface_AndTheLoopStillPullsUntilAssignedModeLands()
     {
         var leases = new FakeLeaseClient();
         leases.Enqueue(new LeaseAcquisition.Acquired(Lease()));
@@ -109,21 +109,26 @@ public sealed class WorkerLoopTests
             assignedRun: assigned);
 
         WorkerLease? observed = null;
+        var capabilityMatched = false;
         await RunUntilAsync(loop, () =>
         {
-            if (leases.Calls.Contains("heartbeat"))
+            if (commands.Acknowledgements.Count == 1 && assigned.Current is { } current)
             {
-                observed = assigned.Current;
+                observed = current;
+                capabilityMatched = assigned.MatchesCapability(ControlSurfaceCapability.For(Options(), current));
             }
 
             return observed is not null;
         });
 
-        // The Supervisor's control surface speaks for this lease; the Worker loop must not acknowledge the same
-        // command as merely received and take it away from the process that can apply it. SPEC §16.4, ADR-0045.
+        // The assignment is exposed with a capability, but until the Supervisor's assigned mode lands the Worker must
+        // keep the existing at-least-once command path. Leaving commands unpulled would strand every run on a host with
+        // no Supervisor. SPEC §16.4, ADR-0045.
         var held = Assert.IsType<WorkerLease>(observed);
         Assert.Equal(1, held.RunId);
-        Assert.Equal(0, commands.PullCount);
+        Assert.True(capabilityMatched);
+        Assert.True(commands.PullCount >= 1);
+        Assert.Single(commands.Acknowledgements);
 
         // Shutdown releases the lease and removes the surface's assignment, so a stopping Worker cannot speak for it.
         Assert.Null(assigned.Current);

@@ -8,15 +8,18 @@ namespace Boundwright.Worker;
 
 /// <summary>
 /// The in-cluster control surface an assigned Supervisor calls instead of holding a Control Plane credential. Each
-/// run-scoped call must present the <c>(runId, leaseId, leaseEpoch)</c> tuple; the Worker checks it against the lease
-/// it holds, then forwards the call with its own credential. A tuple the Worker does not hold is refused with a
-/// <c>409</c> that names the fence before any request leaves the cluster. SPEC §6.2, §11.3, ADR-0045.
+/// run-scoped call must present the <c>(runId, leaseId, leaseEpoch)</c> tuple and the per-run capability; the Worker
+/// checks both against the lease it holds, then forwards the call with its own credential. A caller without the
+/// capability is refused before the tuple is consulted, and a tuple the Worker does not hold is refused with a
+/// <c>409</c> that names the fence, before any request leaves the cluster. SPEC §6.2, §11.3, ADR-0045.
 /// </summary>
 /// <remarks>
 /// The route shape mirrors the Control Plane's worker routes so the Supervisor's existing clients can bind their base
 /// address to the Worker. The semantic <c>/v1/assigned-runs</c> aliases name the same operations without a worker id;
-/// the worker id in the mirrored path is deliberately not authoritative. Nothing here reads a caller's
-/// <c>Authorization</c> header, so a Supervisor that presents one is ignored rather than trusted.
+/// the worker id in the mirrored path is deliberately not authoritative. Every call also presents the per-run
+/// <c>X-Boundwright-Control-Capability</c> from the attempt Secret, because the tuple is identity rather than proof.
+/// Nothing here reads a caller's <c>Authorization</c> header, so a Supervisor that presents one is ignored rather than
+/// trusted.
 /// </remarks>
 public static class WorkerControlSurfaceEndpoints
 {
@@ -57,6 +60,11 @@ public static class WorkerControlSurfaceEndpoints
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
+        if (RefuseCapability(request, assigned) is { } capabilityRefusal)
+        {
+            return capabilityRefusal;
+        }
+
         var body = await ReadBodyAsync(request, cancellationToken);
         if (ReadFence(body) is not { } fence)
         {
@@ -81,6 +89,11 @@ public static class WorkerControlSurfaceEndpoints
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
+        if (RefuseCapability(request, assigned) is { } capabilityRefusal)
+        {
+            return capabilityRefusal;
+        }
+
         var body = await ReadBodyAsync(request, cancellationToken);
         if (ReadFence(body) is not { } fence)
         {
@@ -105,6 +118,11 @@ public static class WorkerControlSurfaceEndpoints
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
+        if (RefuseCapability(request, assigned) is { } capabilityRefusal)
+        {
+            return capabilityRefusal;
+        }
+
         if (!TryReadPositive(request.Query["leaseId"], out var leaseId)
             || !TryReadLong(request.Query["leaseEpoch"], out var leaseEpoch)
             || !TryReadLong(request.Query["afterSequence"], out var afterSequence))
@@ -143,6 +161,11 @@ public static class WorkerControlSurfaceEndpoints
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
+        if (RefuseCapability(request, assigned) is { } capabilityRefusal)
+        {
+            return capabilityRefusal;
+        }
+
         var body = await ReadBodyAsync(request, cancellationToken);
         if (ReadFence(body) is not { } fence)
         {
@@ -160,14 +183,39 @@ public static class WorkerControlSurfaceEndpoints
     }
 
     /// <summary>
-    /// The registration heartbeat the Supervisor already makes. It is not run-scoped, so it presents no tuple: the
-    /// Worker simply sends its own heartbeat with its own identity and returns the Control Plane's answer unchanged.
-    /// SPEC §19, ADR-0025.
+    /// The registration heartbeat the Supervisor already makes. It presents no tuple, but it still needs the current
+    /// assignment's capability: the Worker sends its own heartbeat with its own identity and returns the Control Plane's
+    /// answer unchanged. SPEC §19, ADR-0025.
     /// </summary>
     private static Task<IResult> HeartbeatAsync(
+        HttpRequest request,
+        IAssignedRunLease assigned,
         IWorkerControlPlaneForwarder forwarder,
         CancellationToken cancellationToken) =>
-        ForwardAsync(forwarder.HeartbeatAsync, cancellationToken);
+        RefuseCapability(request, assigned) is { } refusal
+            ? Task.FromResult(refusal)
+            : ForwardAsync(forwarder.HeartbeatAsync, cancellationToken);
+
+    /// <summary>
+    /// Refuses a call without the current assignment's capability before it can reach the Control Plane. The tuple is
+    /// not proof: every attempt namespace can reach the Service, and run/lease ids are database identities. The
+    /// capability is derived from the Worker's own credential and the held tuple, so only the assigned Supervisor can
+    /// use it to spend the Worker's credential. SPEC §6.2, §11.3, ADR-0045.
+    /// </summary>
+    private static IResult? RefuseCapability(HttpRequest request, IAssignedRunLease assigned)
+    {
+        var presented = request.Headers.TryGetValue(ControlSurfaceCapability.HeaderName, out var values)
+            ? values.FirstOrDefault()
+            : null;
+
+        return assigned.MatchesCapability(presented)
+            ? null
+            : Results.Problem(
+                title: "Control surface credential refused",
+                detail: "The request did not present the capability for the Worker's current assignment.",
+                statusCode: StatusCodes.Status401Unauthorized,
+                extensions: new Dictionary<string, object?> { ["reason"] = "ControlCapabilityRefused" });
+    }
 
     private static IResult? Refuse(
         long runId,

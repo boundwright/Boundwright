@@ -20,17 +20,19 @@ public sealed record WorkerLease(
     string? InstallationToken = null,
     DateTimeOffset? InstallationTokenExpiresAt = null,
     string? SteerKey = null,
-    DateTimeOffset? Deadline = null)
+    DateTimeOffset? Deadline = null,
+    string? ControlSurfaceToken = null)
 {
     /// <summary>
-    /// Never prints either credential, for the same reason <see cref="Leases.LeaseClaim"/> does not: a record's
-    /// generated <c>ToString()</c> renders every positional property, and a worker log line would publish a live
-    /// token. ADR-0039.
+    /// Never prints a credential, for the same reason <see cref="Leases.LeaseClaim"/> does not: a record's generated
+    /// <c>ToString()</c> renders every positional property, and a worker log line would publish a live token. The
+    /// Worker-derived control-surface capability is reported as presence only for the same reason. ADR-0039.
     /// </summary>
     public override string ToString() =>
         $"WorkerLease(leaseId={LeaseId}, runId={RunId}, epoch={LeaseEpoch}, expires={ExpiresAt:O}, " +
         $"deadline={(Deadline is null ? "absent" : Deadline.Value.ToString("O", System.Globalization.CultureInfo.InvariantCulture))}, taskId={TaskId}, requirementsRevision={RequirementsRevision}, " +
         $"attemptToken={(AttemptToken is null ? "none" : "present")}, " +
         $"installationToken={(InstallationToken is null ? "none" : "present")}, " +
-        $"steerKey={(SteerKey is null ? "none" : "present")})";
+        $"steerKey={(SteerKey is null ? "none" : "present")}, " +
+        $"controlSurfaceToken={(ControlSurfaceToken is null ? "none" : "present")})";
 }

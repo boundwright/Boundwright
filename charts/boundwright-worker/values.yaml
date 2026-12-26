@@ -17,6 +17,8 @@ image:
   tag: "local"
   pullPolicy: IfNotPresent
 
+# The Worker is a singleton: its held lease and control surface are process-local, so a Service must not route a
+# Supervisor to another replica. The deployment refuses any value other than 1 (ADR-0045).
 replicaCount: 1
 
 # The in-cluster control surface an assigned Supervisor calls instead of holding a Control Plane credential. The

@@ -161,6 +161,7 @@ public sealed class WorkspaceTemplate(WorkspaceOptions options, WorkspaceAgentOp
                     Name = secretName,
                     AttemptToken = lease.AttemptToken ?? string.Empty,
                     InstallationToken = lease.InstallationToken ?? string.Empty,
+                    ControlSurfaceCapability = lease.ControlSurfaceToken ?? string.Empty,
                 },
                 Agent = new WorkspaceAgentSpec
                 {

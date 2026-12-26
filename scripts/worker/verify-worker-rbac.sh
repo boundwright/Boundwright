@@ -7,8 +7,8 @@
 # out of the source, not restated here: a second copy in a script is the drift the gate exists to catch.
 #
 # The same rendered chart is also asserted for the control surface's exposure: a ClusterIP Service with no node port,
-# Kestrel bound to loopback and the Pod IP rather than 0.0.0.0, no host port, and ingress from attempt namespaces only
-# (ADR-0045).
+# Kestrel bound to loopback and the Pod IP rather than 0.0.0.0, no host port, ingress from attempt namespaces only, and
+# a failed render for a second replica because the held lease is process-local (ADR-0045).
 #
 # Two directions are asserted, and a third is the negative control that proves the comparison can fail:
 #
@@ -195,6 +195,15 @@ ruby -rjson -e '
   abort("the Worker NetworkPolicy admits no attempt namespace on the control port") unless worker_ingress
 ' "$workdir/manifest.json" && pass "the Worker binds loopback and the Pod IP, has no host port, and admits attempt namespaces" \
   || fail "the Worker control surface's binding or ingress is wider than an attempt namespace"
+
+echo "== 7. the Worker refuses more than one replica"
+# The lease and the control surface's assignment are process-local, so a second replica is a Worker that cannot answer
+# for the run the Service routes to it. The chart must fail the render rather than accept a value it cannot honour.
+if helm template "$release" "$chart" --set replicaCount=2 >"$workdir/two-replicas.txt" 2>&1; then
+  fail "the chart rendered two Worker replicas even though the held lease is process-local"
+else
+  pass "the chart refuses more than one Worker replica"
+fi
 
 echo
 if [[ "$failures" -eq 0 ]]; then

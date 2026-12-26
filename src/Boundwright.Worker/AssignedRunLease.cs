@@ -5,13 +5,14 @@ namespace Boundwright.Worker;
 
 /// <summary>
 /// The Worker's current assignment, held in memory because it is the Worker's own current lease rather than a
-/// request fact. The value is replaced by the loop and read by the control surface, so access is serialized; a
-/// request never writes here. SPEC §11.3, ADR-0045.
+/// request fact. The lease and the per-run capability the Supervisor must present are replaced together by the loop and
+/// read by the control surface, so access is serialized; a request never writes here. SPEC §11.3, ADR-0045.
 /// </summary>
 public sealed class AssignedRunLease : IAssignedRunLease
 {
     private readonly Lock gate = new();
     private WorkerLease? current;
+    private string? capability;
 
     public WorkerLease? Current
     {
@@ -24,13 +25,24 @@ public sealed class AssignedRunLease : IAssignedRunLease
         }
     }
 
-    public void Assign(WorkerLease lease)
+    public void Assign(WorkerLease lease, string capability)
     {
         ArgumentNullException.ThrowIfNull(lease);
+        ArgumentException.ThrowIfNullOrWhiteSpace(capability);
 
         lock (gate)
         {
             current = lease;
+            this.capability = capability;
+        }
+    }
+
+    public bool MatchesCapability(string? presented)
+    {
+        lock (gate)
+        {
+            return current is not null
+                && ControlSurfaceCapability.Matches(presented, capability ?? string.Empty);
         }
     }
 
@@ -43,6 +55,7 @@ public sealed class AssignedRunLease : IAssignedRunLease
             if (current is { } held && held.RunId == lease.RunId && held.LeaseId == lease.LeaseId)
             {
                 current = null;
+                capability = null;
             }
         }
     }

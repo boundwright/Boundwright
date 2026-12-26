@@ -12,17 +12,34 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Boundwright.Worker.Tests;
 
 /// <summary>
-/// Drives the control surface over real HTTP with a fake Control Plane. The request carries only the tuple, the Worker
-/// supplies the one credential the fake sees, and a stale epoch returns a fence before the fake records a call.
-/// SPEC §6.2, §11.3, ADR-0045.
+/// Drives the control surface over real HTTP with a fake Control Plane. The request carries the tuple and the assignment's
+/// capability, never a Control Plane credential; the Worker supplies the one credential the fake sees, and a stale epoch
+/// returns a fence before the fake records a call. SPEC §6.2, §11.3, ADR-0045.
 /// </summary>
 public sealed class WorkerControlSurfaceTests
 {
     private const string WorkerToken = "worker-secret";
     private const string AttemptedSupervisorToken = "supervisor-must-not-be-trusted";
+    private const string Capability = "surface-capability-for-this-lease";
 
     private static WorkerLease Lease(long runId = 1, long leaseId = 10, long epoch = 3) =>
         new(leaseId, runId, epoch, DateTimeOffset.UtcNow.AddMinutes(5));
+
+    private static AssignedRunLease Assigned() => Assigned(Lease());
+
+    private static AssignedRunLease Assigned(WorkerLease lease)
+    {
+        var assigned = new AssignedRunLease();
+        assigned.Assign(lease, Capability);
+        return assigned;
+    }
+
+    private static HttpRequestMessage Authorized(HttpMethod method, string path, HttpContent? content = null)
+    {
+        var request = new HttpRequestMessage(method, path) { Content = content };
+        request.Headers.TryAddWithoutValidation(ControlSurfaceCapability.HeaderName, Capability);
+        return request;
+    }
 
     [Fact]
     public async Task AStartedReport_IsForwardedWithTheTupleAndOnlyTheWorkersCredential()
@@ -31,14 +48,13 @@ public sealed class WorkerControlSurfaceTests
         {
             Body = """{"runId":1,"state":"Running"}""",
         };
-        var assigned = new AssignedRunLease();
-        assigned.Assign(Lease());
+        var assigned = Assigned();
         await using var surface = await StartAsync(controlPlane, assigned);
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/v1/workers/supervisor-a/runs/1/started")
-        {
-            Content = JsonContent("""{"leaseId":10,"leaseEpoch":3}"""),
-        };
+        using var request = Authorized(
+            HttpMethod.Post,
+            "/v1/workers/supervisor-a/runs/1/started",
+            JsonContent("""{"leaseId":10,"leaseEpoch":3}"""));
         // A Supervisor has no such credential to present. If it sends one anyway, the Worker must ignore it rather
         // than forwarding it or trusting it.
         request.Headers.TryAddWithoutValidation("Authorization", $"Bearer {AttemptedSupervisorToken}");
@@ -58,16 +74,17 @@ public sealed class WorkerControlSurfaceTests
     }
 
     [Fact]
-    public async Task ARequestWithoutACredential_CarriesItsTupleAndNeedsNothingElse()
+    public async Task ARequestWithoutAnAuthorizationHeader_UsesTheRunCapability()
     {
         var controlPlane = new RecordingHandler();
-        var assigned = new AssignedRunLease();
-        assigned.Assign(Lease());
+        var assigned = Assigned();
         await using var surface = await StartAsync(controlPlane, assigned);
 
-        using var response = await surface.Client.PostAsync(
-            "/v1/assigned-runs/1/started",
-            JsonContent("""{"leaseId":10,"leaseEpoch":3}"""));
+        using var response = await surface.Client.SendAsync(
+            Authorized(
+                HttpMethod.Post,
+                "/v1/assigned-runs/1/started",
+                JsonContent("""{"leaseId":10,"leaseEpoch":3}""")));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var forwarded = Assert.Single(controlPlane.Requests);
@@ -85,13 +102,14 @@ public sealed class WorkerControlSurfaceTests
             Body = problem,
             ContentType = "application/problem+json",
         };
-        var assigned = new AssignedRunLease();
-        assigned.Assign(Lease());
+        var assigned = Assigned();
         await using var surface = await StartAsync(controlPlane, assigned);
 
-        using var response = await surface.Client.PostAsync(
-            "/v1/assigned-runs/1/started",
-            JsonContent("""{"leaseId":10,"leaseEpoch":3}"""));
+        using var response = await surface.Client.SendAsync(
+            Authorized(
+                HttpMethod.Post,
+                "/v1/assigned-runs/1/started",
+                JsonContent("""{"leaseId":10,"leaseEpoch":3}""")));
 
         // The Worker does not translate a decision: the Supervisor's existing 409 mapping keeps working. SPEC §11.3.
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
@@ -103,13 +121,13 @@ public sealed class WorkerControlSurfaceTests
     public async Task AStaleEpoch_IsRefusedBeforeTheControlPlaneIsCalled()
     {
         var controlPlane = new RecordingHandler();
-        var assigned = new AssignedRunLease();
-        assigned.Assign(Lease(epoch: 3));
-        await using var surface = await StartAsync(controlPlane, assigned);
+        await using var surface = await StartAsync(controlPlane, Assigned(Lease(epoch: 3)));
 
-        using var response = await surface.Client.PostAsync(
-            "/v1/workers/supervisor-a/runs/1/started",
-            JsonContent("""{"leaseId":10,"leaseEpoch":2}"""));
+        using var response = await surface.Client.SendAsync(
+            Authorized(
+                HttpMethod.Post,
+                "/v1/workers/supervisor-a/runs/1/started",
+                JsonContent("""{"leaseId":10,"leaseEpoch":2}""")));
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         var body = JsonNode.Parse(await response.Content.ReadAsStringAsync())!.AsObject();
@@ -126,12 +144,13 @@ public sealed class WorkerControlSurfaceTests
     {
         const string batch = """{"runId":1,"nextSequence":4,"hasMore":false,"commands":[]}""";
         var controlPlane = new RecordingHandler { Body = batch };
-        var assigned = new AssignedRunLease();
-        assigned.Assign(Lease());
+        var assigned = Assigned();
         await using var surface = await StartAsync(controlPlane, assigned);
 
-        using var response = await surface.Client.GetAsync(
-            "/v1/workers/supervisor-a/runs/1/commands?leaseId=10&leaseEpoch=3&afterSequence=2&max=5");
+        using var response = await surface.Client.SendAsync(
+            Authorized(
+                HttpMethod.Get,
+                "/v1/workers/supervisor-a/runs/1/commands?leaseId=10&leaseEpoch=3&afterSequence=2&max=5"));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(batch, await response.Content.ReadAsStringAsync());
@@ -148,15 +167,16 @@ public sealed class WorkerControlSurfaceTests
     {
         const string answer = """{"commandId":7,"status":"Applied"}""";
         var controlPlane = new RecordingHandler { Body = answer };
-        var assigned = new AssignedRunLease();
-        assigned.Assign(Lease());
+        var assigned = Assigned();
         await using var surface = await StartAsync(controlPlane, assigned);
 
         const string acknowledgement =
             """{"leaseId":10,"leaseEpoch":3,"status":"Applied","result":"done","errorCode":null}""";
-        using var response = await surface.Client.PostAsync(
-            "/v1/assigned-runs/1/commands/7/acknowledgement",
-            JsonContent(acknowledgement));
+        using var response = await surface.Client.SendAsync(
+            Authorized(
+                HttpMethod.Post,
+                "/v1/assigned-runs/1/commands/7/acknowledgement",
+                JsonContent(acknowledgement)));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(answer, await response.Content.ReadAsStringAsync());
@@ -172,10 +192,10 @@ public sealed class WorkerControlSurfaceTests
     {
         const string state = """{"workerId":"worker-a","state":"Ready"}""";
         var controlPlane = new RecordingHandler { Body = state };
-        var assigned = new AssignedRunLease();
+        var assigned = Assigned();
         await using var surface = await StartAsync(controlPlane, assigned);
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/v1/workers/supervisor-a/heartbeat");
+        using var request = Authorized(HttpMethod.Post, "/v1/workers/supervisor-a/heartbeat");
         request.Headers.TryAddWithoutValidation("Authorization", $"Bearer {AttemptedSupervisorToken}");
         using var response = await surface.Client.SendAsync(request);
 
@@ -188,16 +208,53 @@ public sealed class WorkerControlSurfaceTests
     }
 
     [Fact]
-    public async Task ARequestBodyWithoutTheTuple_Is400_AndTheControlPlaneIsNotCalled()
+    public async Task ARequestWithoutTheAssignmentsCapability_IsRefusedBeforeTheControlPlaneIsCalled()
     {
         var controlPlane = new RecordingHandler();
-        var assigned = new AssignedRunLease();
-        assigned.Assign(Lease());
-        await using var surface = await StartAsync(controlPlane, assigned);
+        await using var surface = await StartAsync(controlPlane, Assigned());
 
         using var response = await surface.Client.PostAsync(
             "/v1/assigned-runs/1/started",
-            JsonContent("""{"leaseId":10}"""));
+            JsonContent("""{"leaseId":10,"leaseEpoch":3}"""));
+
+        // The tuple is identity, not proof. Every attempt namespace can reach the Service, so a caller that does not hold
+        // the capability cannot spend the Worker's Control Plane credential. SPEC §6.2, §11.3, ADR-0045.
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        var body = JsonNode.Parse(await response.Content.ReadAsStringAsync())!.AsObject();
+        Assert.Equal("ControlCapabilityRefused", body["reason"]!.GetValue<string>());
+        Assert.Empty(controlPlane.Requests);
+    }
+
+    [Fact]
+    public async Task ARequestWithAnotherAssignmentsCapability_IsRefused()
+    {
+        var controlPlane = new RecordingHandler();
+        await using var surface = await StartAsync(controlPlane, Assigned());
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/v1/assigned-runs/1/started")
+        {
+            Content = JsonContent("""{"leaseId":10,"leaseEpoch":3}"""),
+        };
+        request.Headers.TryAddWithoutValidation(ControlSurfaceCapability.HeaderName, "another-runs-capability");
+
+        using var response = await surface.Client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Empty(controlPlane.Requests);
+    }
+
+    [Fact]
+    public async Task ARequestBodyWithoutTheTuple_Is400_AndTheControlPlaneIsNotCalled()
+    {
+        var controlPlane = new RecordingHandler();
+        var assigned = Assigned();
+        await using var surface = await StartAsync(controlPlane, assigned);
+
+        using var response = await surface.Client.SendAsync(
+            Authorized(
+                HttpMethod.Post,
+                "/v1/assigned-runs/1/started",
+                JsonContent("""{"leaseId":10}""")));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Empty(controlPlane.Requests);

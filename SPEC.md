@@ -203,7 +203,7 @@ flowchart LR
 | 9   | Egress Gateway → GitHub and other allowlisted hosts | Domain ACL, CONNECT inspection, no direct IP          | Per-profile allowlist, audited                             |
 | 10  | Worker Controller → Checkpoint Job                  | Kubernetes Job creation, run-scoped credentials       | Runs only after all untrusted writers stop                 |
 | 11  | Checkpoint Job → GitHub                             | Separate scoped token                                 | Publishes only permitted content                           |
-| 12  | Agent Supervisor → Worker Controller                | In-cluster Service, `(runId, leaseId, leaseEpoch)` tuple | The Worker checks the fence and forwards with its own credential; no cloud credential is in `ws-per-attempt` |
+| 12  | Agent Supervisor → Worker Controller                | In-cluster Service; `(runId, leaseId, leaseEpoch)` tuple and per-run capability | The Worker checks the fence and capability, then forwards with its own credential; no cloud credential is in `ws-per-attempt` |
 
 Two rules the diagram encodes:
 

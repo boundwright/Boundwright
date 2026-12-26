@@ -81,7 +81,7 @@ flowchart LR
     OP["Operator / bot"] -->|"1 operator JWT"| CP["Control Plane"]
     CON["Console"] -->|"1 operator JWT"| CP
     WC["Worker"] -->|"2 worker JWT"| CP
-    SUP["Supervisor"] -->|"7 lease tuple, no cloud credential"| WC
+    SUP["Supervisor"] -->|"7 lease tuple + capability"| WC
     AGT["Agent (Pi)"] -->|"3 attempt token"| GW["LLM Gateway"]
     CP -->|"4 operator token"| GW
     CP -->|"5 App private key"| GH["GitHub App API"]
@@ -96,14 +96,15 @@ flowchart LR
 | 4   | Control Plane → LLM Gateway          | Bearer **operator token** (`LlmGateway:OperatorToken` on both sides)                                                      | Control Plane `LlmGateway:OperatorToken`; Gateway `LlmGateway:OperatorToken`                                                                                           | Long-lived local secret                                | Minting and revoking grants needs it; an unset value **disables minting entirely** rather than issuing to anyone ([GatewayEndpoints.cs](../../src/Boundwright.LlmGateway/GatewayEndpoints.cs)).                                                                                                                                            |
 | 5   | Control Plane → GitHub               | **App private key**, RS256 App JWT, then an installation token                                                            | `Integrations:GitHub:App:*`; the key is a **path**, never the key text                                                                                                 | App JWT ~9 min; installation token ≤ 60 min            | The key path is guarded to resolve outside the repository and any workspace ([ADR-0039](../adr/0039-installation-token-sealed-at-rest.md)).                                                                                                                                                                                               |
 | 6   | Agent → GitHub                       | **Installation token**, scoped to the run's repository, `contents:write` / `pull_requests:write` / `checks:read`          | Carried in the lease, then `GITHUB_TOKEN` for `git` and `gh` in the agent container                                                                                    | ≤ 60 min, revocable                                    | The Control Plane persists it **sealed** (AES-256-GCM) so any instance can revoke it, and no plaintext touches a column, event, audit row, or log. It is *not* the model credential: the attempt token is.                                                                                                                                |
-| 7   | Supervisor → Worker                  | **No credential**; the `(runId, leaseId, leaseEpoch)` tuple and the in-cluster Service only                                | Supervisor reads the Worker Service address; the Worker reads its own `Worker:ControlPlane` credential                                                               | The tuple is valid while the Worker holds that lease    | The Worker checks the tuple against the lease it holds before forwarding, so a stale epoch is refused before any request leaves the cluster. A caller-supplied `Authorization` header is ignored ([ADR-0045](../adr/0045-lease-owner-and-supervisor-transport.md)). |
+| 7   | Supervisor → Worker                  | **No Control Plane credential**; the `(runId, leaseId, leaseEpoch)` tuple plus a per-run capability derived by the Worker | Supervisor reads the Worker Service address and the capability from the attempt Secret; the Worker reads its own `Worker:ControlPlane` credential               | The tuple and capability are valid while the Worker holds that lease | The Worker checks the capability and tuple against the lease it holds before forwarding, so a stale epoch or an unassigned caller is refused before any request leaves the cluster. A caller-supplied `Authorization` header is ignored ([ADR-0045](../adr/0045-lease-owner-and-supervisor-transport.md)). |
 
 Two rules this table makes visible:
 
 - **No agent credential opens the Control Plane.** An agent holds the attempt token (arrow 3) and,
   once wired, the installation token (arrow 6). Neither authenticates to the Control Plane. The
-  Supervisor holds no Control Plane credential either: it presents a lease tuple to the Worker, which
-  makes the call with its own credential (arrow 7, [ADR-0045](../adr/0045-lease-owner-and-supervisor-transport.md)).
+  Supervisor holds no Control Plane credential either: it presents a lease tuple and a per-run capability
+  to the Worker, which makes the call with its own credential (arrow 7,
+  [ADR-0045](../adr/0045-lease-owner-and-supervisor-transport.md)).
 - **The upstream provider key appears on exactly one arrow that leaves its service** — none. It
   stays inside the Gateway (arrow 3 is the only path to the model).
 

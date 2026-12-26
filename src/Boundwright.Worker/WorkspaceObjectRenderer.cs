@@ -212,9 +212,9 @@ public static class WorkspaceObjectRenderer
     }
 
     /// <summary>
-    /// The purpose-built Secret carrying the attempt and installation tokens. The Job references these keys through
-    /// <c>valueFrom</c>, so no token appears in the PodSpec, an event, or a log (SPEC §17 SEC-06). It is deleted with the
-    /// Job and the namespace rather than outliving the attempt.
+    /// The purpose-built Secret carrying the attempt and installation tokens, plus the Supervisor's per-run control
+    /// capability. The Job references the agent keys through <c>valueFrom</c>, so no token appears in the PodSpec, an
+    /// event, or a log (SPEC §17 SEC-06). It is deleted with the Job and the namespace rather than outliving the attempt.
     /// </summary>
     public static V1Secret AgentSecret(WorkspaceDesiredState desired)
     {
@@ -240,6 +240,7 @@ public static class WorkspaceObjectRenderer
             {
                 [WorkspaceAgentEnvironment.AttemptTokenSecretKey] = secret.AttemptToken,
                 [WorkspaceAgentEnvironment.InstallationTokenSecretKey] = secret.InstallationToken,
+                [WorkspaceAgentEnvironment.ControlSurfaceCapabilitySecretKey] = secret.ControlSurfaceCapability,
             },
         };
     }

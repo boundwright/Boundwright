@@ -32,8 +32,9 @@ spec:
     - Ingress
     - Egress
   ingress:
-    # Only the attempt namespace's Supervisor. The label is the one every attempt namespace carries
-    # (`WorkspaceLabels`), so a platform pod or the cloud host has no matching rule and stays denied.
+    # Only attempt namespaces reach this Service. The label is the one every attempt namespace carries
+    # (`WorkspaceLabels`), so a platform pod or the cloud host has no matching rule and stays denied. The per-run
+    # capability the surface requires is what keeps one attempt from spending the Worker's credential for another.
     - from:
         - namespaceSelector:
             matchLabels:

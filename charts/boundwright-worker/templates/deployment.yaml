@@ -4,6 +4,14 @@ a projected Secret file: a file is not in /proc/<pid>/environ, cannot be inherit
 `docker inspect` (SPEC §17 SEC-06). The token's `sub` must equal `controlPlane.workerId`, or the Control Plane refuses
 every call as another identity (ADR-0003, ADR-0025).
 */ -}}
+{{- /*
+The Worker holds at most one lease, in process memory, and the control surface's Service must reach that process. More
+than one replica would let the Service route a Supervisor to a Worker that cannot answer for the run. Keep it a
+singleton until the tuple lookup is shared (ADR-0045).
+*/ -}}
+{{- if ne (int .Values.replicaCount) 1 -}}
+{{- fail "boundwright-worker is a singleton: replicaCount must be 1 because the held lease and control surface are process-local (ADR-0045)" -}}
+{{- end -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
