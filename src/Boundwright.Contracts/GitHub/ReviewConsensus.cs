@@ -12,8 +12,9 @@ namespace Boundwright.Contracts.GitHub;
 /// When <paramref name="submittedAfter"/> is supplied, a review submitted before that instant is ignored as well:
 /// that is how the loop excludes an approval the developer posted on its own pull request before the reviewer run
 /// existed. GitHub reports <c>submitted_at</c> to the second while the run start is sub-second, so the bound is
-/// truncated to the second; a review in the same second as the start is accepted. A review without a submission
-/// time cannot be bound to the reviewer and is ignored.
+/// truncated to the second and a review in that same second is rejected: without sub-second data it could have
+/// been posted before the start. A review after that second is accepted. A review without a submission time cannot
+/// be bound to the reviewer and is ignored.
 /// </remarks>
 public static class ReviewConsensus
 {
@@ -47,7 +48,7 @@ public static class ReviewConsensus
             }
 
             if (review.SubmittedAt is not { } submittedAt
-                || reviewBound is { } bound && submittedAt < bound)
+                || reviewBound is { } bound && submittedAt <= bound)
             {
                 // A verdict posted before this reviewer run cannot be its judgment. The developer holds write
                 // access on its own pull request, so an earlier approval must not satisfy consensus. SPEC §5 step 7.
@@ -82,8 +83,8 @@ public static class ReviewConsensus
 
     /// <summary>
     /// GitHub's <c>submitted_at</c> has second precision, so a sub-second run start is rounded down before the
-    /// comparison. Rounding down can only widen the accepted window within that one second, which is the
-    /// smallest interval the review timestamp can express. SPEC §5 step 7.
+    /// comparison. The comparison is inclusive, which rejects a review in the same second as the start: that review
+    /// could have preceded the run, and GitHub gives no finer ordering. SPEC §5 step 7.
     /// </summary>
     private static DateTimeOffset TruncateToSecond(DateTimeOffset value) =>
         new(value.UtcTicks - value.UtcTicks % TimeSpan.TicksPerSecond, TimeSpan.Zero);

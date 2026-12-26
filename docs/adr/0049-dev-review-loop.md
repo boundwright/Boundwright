@@ -38,9 +38,9 @@ run, reviewer, pull request, and SHA.
   reviewer run started, with `commit_id` equal to the currently observed head SHA, and the check state on that SHA
   must be `Success`. The reviewer-start bound prevents an approval posted by the developer's own write-capable
   attempt from satisfying consensus. GitHub reports `submitted_at` to the second, so the bound is truncated to the
-  second and a review in the same second as the start is accepted. A review submitted before the bound is ignored; a
-  decisive review on any other SHA returns `StaleVerdict` and is not inherited. A failed check with an approval
-  requests rework; a pending or unknown check waits.
+  second and a review in the same second is rejected: it could predate the start. A review at or before the bound is
+  ignored; a decisive review on any other SHA returns `StaleVerdict` and is not inherited. A failed check with an
+  approval requests rework; a pending or unknown check waits.
 - The review read returns GitHub's current pull-request head as well as its diff. The loop advances only when that
   head equals the observed head, so a force-push cannot pair a new diff with an old SHA or finish the task from a
   cached observation. If the heads differ, the pass waits for the observation refresh.

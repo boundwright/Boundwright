@@ -83,7 +83,7 @@ public sealed class ReviewConsensusTests
     }
 
     [Fact]
-    public void An_approval_in_the_same_second_as_the_reviewer_start_is_consensus()
+    public void An_approval_in_the_same_second_as_the_reviewer_start_is_not_consensus()
     {
         var decision = ReviewConsensus.Decide(
             [Review(PullRequestReviewState.Approved, Head)],
@@ -91,7 +91,7 @@ public sealed class ReviewConsensusTests
             PullRequestCheckState.Success,
             submittedAfter: DateTimeOffset.UnixEpoch.AddMilliseconds(900));
 
-        Assert.Equal(ReviewConsensusDecision.Approved, decision);
+        Assert.Equal(ReviewConsensusDecision.AwaitingVerdict, decision);
     }
 
     [Fact]
