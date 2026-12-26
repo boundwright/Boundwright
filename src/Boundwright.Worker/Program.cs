@@ -4,7 +4,7 @@ using Boundwright.Shared;
 using Boundwright.Worker;
 using Microsoft.Extensions.Options;
 
-var builder = Host.CreateApplicationBuilder(args);
+var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddLocalSettingsFile();
 
 var options = builder.Configuration
@@ -41,6 +41,12 @@ builder.Services.AddHttpClient<IWorkerClient, ControlPlaneWorkerClient>();
 builder.Services.AddHttpClient<ILeaseClient, ControlPlaneLeaseClient>();
 builder.Services.AddHttpClient<ICommandClient, ControlPlaneCommandClient>();
 builder.Services.AddHttpClient<IWorkspaceControlPlaneClient, ControlPlaneWorkspaceClient>();
+
+// The control surface an assigned Supervisor calls. Its forwarder is deliberately a single client with the Worker's
+// own credential: the Supervisor holds a tuple, never a token, and the Worker never trusts one it presents. SPEC §6.2,
+// ADR-0045.
+builder.Services.AddSingleton<IAssignedRunLease, AssignedRunLease>();
+builder.Services.AddHttpClient<IWorkerControlPlaneForwarder, WorkerControlPlaneForwarder>();
 
 // The workspace reconciler is the Worker's first cluster-touching behaviour: it creates the per-attempt
 // namespace, PVC, quota, and network policies from a fixed template and deletes them once the run is
@@ -89,8 +95,24 @@ builder.Services.AddHostedService(static sp =>
         sp.GetRequiredService<WorkerControlPlaneOptions>(),
         sp.GetRequiredService<TimeProvider>(),
         sp.GetRequiredService<ILogger<WorkerLoop>>(),
-        reconciler);
+        reconciler,
+        assignedRun: sp.GetRequiredService<IAssignedRunLease>());
 });
 
-var host = builder.Build();
-await host.RunAsync();
+var app = builder.Build();
+
+// The Worker's namespace Service and a loopback address are the only places this listens. The chart binds Kestrel to
+// loopback and the Pod IP (never 0.0.0.0) and publishes a ClusterIP Service with no node port; a local run binds
+// 127.0.0.1. The attempt namespace's policy is the only ingress the chart admits. SPEC §6.2, §17 SEC-03, ADR-0045.
+app.MapWorkerControlSurface();
+
+await app.RunAsync();
+return 0;
+
+public partial class Program
+{
+    /// <summary>Explicit ctor so the type is a class rather than a utility bag (S1118).</summary>
+    protected Program()
+    {
+    }
+}

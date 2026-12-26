@@ -19,6 +19,12 @@ image:
 
 replicaCount: 1
 
+# The in-cluster control surface an assigned Supervisor calls instead of holding a Control Plane credential. The
+# Deployment binds Kestrel to loopback and the Pod IP (never 0.0.0.0), the Service is ClusterIP only (never a node
+# port), and the attempt namespace's allow-policy is the only ingress admitted. SPEC §6.2, §17 SEC-03, ADR-0045.
+controlSurface:
+  port: 8081
+
 # How the Worker reaches the Control Plane. BaseUrl is required; the credential is the Subject of a bearer token whose
 # `sub` equals WorkerId, mounted as a file from the Secret below rather than exported as an environment variable
 # (SPEC §17 SEC-06, ADR-0003).
@@ -74,6 +80,11 @@ workspace:
     # developer's Mac, and it includes the /v1 path the provider protocol expects. It must agree with the peer above:
     # a hostname that the policy does not admit makes the first model call hang.
     baseUrl: http://boundwright-gateway.platform.svc.cluster.local:8080/v1
+  # The Worker's own control surface, which the attempt's allow-policy admits as a peer. The namespace defaults to the
+  # release namespace below; its port is `controlSurface.port`, so the Service and the policy cannot disagree. ADR-0045.
+  worker:
+    # Empty means the release namespace (`.Values.namespace`), which `make install` sets to `platform`.
+    namespace: ""
   dns:
     namespace: kube-system
     port: 53

@@ -19,6 +19,7 @@ public sealed class WorkspaceTemplateTests
         PvcSize = "10Gi",
         EgressProxy = new WorkspaceEgressProxyOptions { Namespace = "platform", Port = 3128, Url = "http://boundwright-egress.platform.svc.cluster.local:3128" },
         Gateway = new WorkspaceGatewayOptions { Namespace = "llm-gateway", Port = 8080, BaseUrl = "http://llm-gateway.llm-gateway.svc.cluster.local:8080/v1" },
+        Worker = new WorkspaceWorkerOptions { Namespace = "platform", Port = 8081 },
         Dns = new WorkspaceDnsOptions { Namespace = "kube-system", Port = 53 },
     };
 
@@ -85,7 +86,7 @@ public sealed class WorkspaceTemplateTests
             .ToList();
 
         Assert.Equal(
-            ["platform:TCP/3128", "llm-gateway:TCP/8080", "kube-system:UDP/53", "kube-system:TCP/53"],
+            ["platform:TCP/3128", "llm-gateway:TCP/8080", "platform:TCP/8081", "kube-system:UDP/53", "kube-system:TCP/53"],
             peers);
     }
 
@@ -100,6 +101,7 @@ public sealed class WorkspaceTemplateTests
             StorageClass = "local-path",
             EgressProxy = new WorkspaceEgressProxyOptions { Namespace = "platform", Port = 3128, Url = "http://boundwright-egress.platform.svc.cluster.local:3128" },
             Gateway = new WorkspaceGatewayOptions { Namespace = "gateway-b", Port = 9090, BaseUrl = "http://gateway-b.gateway-b.svc.cluster.local:9090/v1" },
+            Worker = new WorkspaceWorkerOptions { Namespace = "platform", Port = 8081 },
             Dns = new WorkspaceDnsOptions { Namespace = "kube-system", Port = 53 },
         }, new WorkspaceAgentOptions()).Render(1, "attempt-1");
 
@@ -210,6 +212,8 @@ public sealed class WorkspaceTemplateTests
         AssertPeerRefusedAtStartup(options => options.EgressProxy.Port = 0);
         AssertPeerRefusedAtStartup(options => options.Dns.Namespace = " ");
         AssertPeerRefusedAtStartup(options => options.Dns.Port = 65536);
+        AssertPeerRefusedAtStartup(options => options.Worker.Namespace = " ");
+        AssertPeerRefusedAtStartup(options => options.Worker.Port = 0);
 
         // A blank namespace is not the only value the renderer cannot use. A space, an upper-case letter, or a
         // value over the DNS-1123 limit would become an invalid matchLabels value the API server rejects at

@@ -43,6 +43,9 @@
         "Cidrs": ["192.168.65.254/32"],
         "BaseUrl": "http://host.docker.internal:5249/v1"
       },
+      // The Worker's control surface, which the assigned Supervisor calls instead of holding a Control Plane
+      // credential. The attempt's allow-policy admits this peer; the Worker Service is ClusterIP only. ADR-0045.
+      "Worker": { "Namespace": "platform", "Port": 8081 },
       "Dns": { "Namespace": "kube-system", "Port": 53 },
       // How long a stop waits for the Job and Pod to disappear before the lease is released.
       "StopTimeout": "00:00:30"

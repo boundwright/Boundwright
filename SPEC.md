@@ -173,6 +173,7 @@ flowchart LR
         AGT["Agent Pod"]
         K8S["Kubernetes API"]
         CKPT["Checkpoint Job"]
+        SUP2["Agent Supervisor"]
     end
 
     OWN -->|"1 HTTPS"| CP2
@@ -186,6 +187,7 @@ flowchart LR
     PXY2 -->|"9 allowlisted domains"| GH
     WC2 -->|"10 run-scoped"| CKPT
     CKPT -->|"11 scoped token"| GH
+    SUP2 -->|"12 lease tuple"| WC2
 ```
 
 | #   | Path                                                | Transport / auth                                      | Trust direction                                            |
@@ -201,10 +203,11 @@ flowchart LR
 | 9   | Egress Gateway → GitHub and other allowlisted hosts | Domain ACL, CONNECT inspection, no direct IP          | Per-profile allowlist, audited                             |
 | 10  | Worker Controller → Checkpoint Job                  | Kubernetes Job creation, run-scoped credentials       | Runs only after all untrusted writers stop                 |
 | 11  | Checkpoint Job → GitHub                             | Separate scoped token                                 | Publishes only permitted content                           |
+| 12  | Agent Supervisor → Worker Controller                | In-cluster Service, `(runId, leaseId, leaseEpoch)` tuple | The Worker checks the fence and forwards with its own credential; no cloud credential is in `ws-per-attempt` |
 
 Two rules the diagram encodes:
 
-- **Nothing in `ws-per-attempt` talks to the cloud host directly.** The agent reaches the LLM Gateway and nothing else in the cloud box; it cannot reach the Control API or PostgreSQL.
+- **Nothing in `ws-per-attempt` talks to the cloud host directly.** The agent reaches the LLM Gateway and nothing else in the cloud box; it cannot reach the Control API or PostgreSQL. The Supervisor reaches the Control Plane through the Worker's in-cluster control surface, so this rule needs no exception (ADR-0045).
 - **Every route out of the cluster passes the Egress Gateway**, except the worker's own control connection and the Gateway's own upstream call.
 
 ### 6.3. Components

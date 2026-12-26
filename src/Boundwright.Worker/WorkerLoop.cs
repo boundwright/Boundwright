@@ -37,7 +37,8 @@ public sealed class WorkerLoop(
     TimeProvider timeProvider,
     ILogger<WorkerLoop> logger,
     WorkspaceReconciler? workspaces = null,
-    IAgentCommandDispatcher? dispatcher = null) : BackgroundService
+    IAgentCommandDispatcher? dispatcher = null,
+    IAssignedRunLease? assignedRun = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -105,6 +106,13 @@ public sealed class WorkerLoop(
                     // even when the cursor goes back to zero. SPEC §16.4.
                     cursor = 0;
 
+                    if (held is not null)
+                    {
+                        // The control surface must be able to speak for the run as soon as the Worker owns it: the Job
+                        // that starts the Supervisor is rendered from this lease. SPEC §11.3, ADR-0045.
+                        assignedRun?.Assign(held);
+                    }
+
                     if (held is not null && workspaces is not null)
                     {
                         // Provision before treating the run as usable: a run whose namespace does not
@@ -121,6 +129,7 @@ public sealed class WorkerLoop(
                                 break;
                             }
 
+                            assignedRun?.Clear(held);
                             held = null;
                         }
                         else if (provision is ProvisionDecision.FailClosed)
@@ -129,6 +138,7 @@ public sealed class WorkerLoop(
                             if (await StopWorkspaceAsync(held, stoppingToken) is WorkspaceStopResult.Stopped)
                             {
                                 await ReleaseAsync(held);
+                                assignedRun?.Clear(held);
                                 held = null;
                             }
 
@@ -153,11 +163,13 @@ public sealed class WorkerLoop(
                         break;
                     }
 
+                    assignedRun?.Clear(previousHold);
                     held = null;
                     continue;
                 }
 
                 held = renewed;
+                assignedRun?.Assign(renewed);
 
                 if (workspaces is not null)
                 {
@@ -175,6 +187,7 @@ public sealed class WorkerLoop(
                             break;
                         }
 
+                        assignedRun?.Clear(held);
                         held = null;
                         continue;
                     }
@@ -185,11 +198,20 @@ public sealed class WorkerLoop(
                         if (await StopWorkspaceAsync(held, stoppingToken) is WorkspaceStopResult.Stopped)
                         {
                             await ReleaseAsync(held);
+                            assignedRun?.Clear(held);
                             held = null;
                         }
 
                         break;
                     }
+                }
+
+                if (assignedRun is not null)
+                {
+                    // An assigned Supervisor pulls and acknowledges this run's commands through the control surface.
+                    // Pulling here as well would acknowledge them as merely received and take them away from the
+                    // process that can apply them, so the loop only renews the lease it holds. SPEC §16.4, ADR-0045.
+                    continue;
                 }
 
                 var currentHold = held;
@@ -200,6 +222,11 @@ public sealed class WorkerLoop(
                     // Keep the current hold so shutdown can retry; a denied stop is not a released lease.
                     authorityDenied = true;
                     break;
+                }
+
+                if (nextHeld is null)
+                {
+                    assignedRun?.Clear(currentHold);
                 }
 
                 held = nextHeld;
@@ -213,6 +240,11 @@ public sealed class WorkerLoop(
         finally
         {
             await ShutdownAsync(held, authorityDenied);
+
+            if (held is not null)
+            {
+                assignedRun?.Clear(held);
+            }
         }
     }
 
