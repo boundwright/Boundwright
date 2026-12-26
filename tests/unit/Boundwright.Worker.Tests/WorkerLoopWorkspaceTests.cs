@@ -140,7 +140,7 @@ public sealed class WorkerLoopWorkspaceTests
 
         // The capability the Supervisor will present is the one the Worker recorded for the assignment and wrote to the
         // attempt Secret. It is derived, not a second ledger, and the agent container never receives it. SPEC §11.3.
-        var capability = Assert.Single(cluster.Applied).AgentSecret!.ControlSurfaceCapability;
+        var capability = Assert.Single(cluster.Applied).ControlSurfaceSecret!.Capability;
         Assert.Equal(64, capability.Length);
         Assert.Equal(
             capability,

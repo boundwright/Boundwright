@@ -46,7 +46,7 @@ sequenceDiagram
 
     WC->>CP: claim (worker JWT) → Pending → Starting
     CP-->>WC: lease + attempt token + installation token + steer key
-    WC->>WC: create namespace, Secret, Job (2 containers)
+    WC->>WC: create namespace, credential Secret, capability Secret, Job (2 containers)
     SUP->>WC: report started (runId, leaseId, epoch, capability)
     WC->>CP: POST …/started (worker JWT, leaseId, epoch)
     WC-->>SUP: 200 Running
@@ -79,7 +79,7 @@ The bridge is the adapter's transport, not Pi's protocol, so it belongs to the S
 
 ### The attempt credentials reach the containers as files, not environment variables
 
-The Worker creates one Secret per attempt and mounts it into both containers. The Supervisor reads the attempt token from its file when it writes `models.json`; the agent container reads the installation token the way its entrypoint expects it. This keeps [ADR-0039](0039-installation-token-sealed-at-rest.md)'s rule (never a literal in a Job spec, never in an image) and [ADR-0044](0044-supervisor-is-a-separate-image.md)'s rule (the Control Plane bearer token is a file, not an environment variable).
+The Worker creates a credential Secret per attempt for the attempt and installation tokens, and a **separate** capability Secret for the Supervisor's control-surface value. The Supervisor reads the attempt token when it writes `models.json` and reads the capability only from its own Secret; the agent container reads the installation token the way its entrypoint expects it and has no mount or item for the capability Secret. Keeping the two Secrets separate is what makes "only the Supervisor receives the capability" a structural property rather than a comment. This keeps [ADR-0039](0039-installation-token-sealed-at-rest.md)'s rule (never a literal in a Job spec, never in an image) and [ADR-0044](0044-supervisor-is-a-separate-image.md)'s rule (the Control Plane bearer token is a file, not an environment variable).
 
 ## Consequences
 
@@ -104,7 +104,7 @@ This ADR is a decision; each slice names the test that proves its half. Until th
 Filed separately, in dependency order, because each is one pull request:
 
 1. **Worker creates the attempt Job** — [#74](https://github.com/boundwright/Boundwright/issues/74); the prerequisite.
-2. **Worker control surface for an assigned run** — **implemented**: the five calls, the tuple and per-run capability check, the singleton ClusterIP Service and network policy, the fake-Control-Plane test, and [SPEC §6.2](../../SPEC.md#62-what-talks-to-what)'s Supervisor → Worker arrow. The Supervisor-side slice is next; it reads the capability from the attempt Secret.
+2. **Worker control surface for an assigned run** — **implemented**: the five calls, the tuple and per-run capability check, the singleton ClusterIP Service and network policy, the fake-Control-Plane test, and [SPEC §6.2](../../SPEC.md#62-what-talks-to-what)'s Supervisor → Worker arrow. The Supervisor-side slice is next; it reads the capability from the Supervisor-only Secret.
 3. **Supervisor assigned mode** — delete the claim branch, read the assignment, point its clients at the Worker surface.
 4. **Pi bridge over Pod loopback** — **implemented** ([#124](https://github.com/boundwright/Boundwright/issues/124)): the
    agent-side app at [`images/agent-pi/agent`](../../images/agent-pi/agent), `PiBridgeTransport` and

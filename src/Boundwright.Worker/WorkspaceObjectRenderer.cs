@@ -212,9 +212,9 @@ public static class WorkspaceObjectRenderer
     }
 
     /// <summary>
-    /// The purpose-built Secret carrying the attempt and installation tokens, plus the Supervisor's per-run control
-    /// capability. The Job references the agent keys through <c>valueFrom</c>, so no token appears in the PodSpec, an
-    /// event, or a log (SPEC §17 SEC-06). It is deleted with the Job and the namespace rather than outliving the attempt.
+    /// The purpose-built Secret carrying the attempt and installation tokens. The Job references these keys through
+    /// <c>valueFrom</c>, so no token appears in the PodSpec, an event, or a log (SPEC §17 SEC-06). It is deleted with the
+    /// Job and the namespace rather than outliving the attempt.
     /// </summary>
     public static V1Secret AgentSecret(WorkspaceDesiredState desired)
     {
@@ -240,7 +240,39 @@ public static class WorkspaceObjectRenderer
             {
                 [WorkspaceAgentEnvironment.AttemptTokenSecretKey] = secret.AttemptToken,
                 [WorkspaceAgentEnvironment.InstallationTokenSecretKey] = secret.InstallationToken,
-                [WorkspaceAgentEnvironment.ControlSurfaceCapabilitySecretKey] = secret.ControlSurfaceCapability,
+            },
+        };
+    }
+
+    /// <summary>
+    /// The Supervisor-only capability Secret. It is a separate object from the agent credential Secret, so the natural
+    /// "mount this Secret" hand-over to the Supervisor cannot also hand the capability to the agent. The key is named by
+    /// <see cref="WorkspaceAgentEnvironment.ControlSurfaceCapabilitySecretKey"/> so the future Supervisor container and
+    /// this renderer cannot drift. SPEC §17 SEC-06, ADR-0045.
+    /// </summary>
+    public static V1Secret ControlSurfaceSecret(WorkspaceDesiredState desired)
+    {
+        ArgumentNullException.ThrowIfNull(desired);
+
+        var secret = desired.ControlSurfaceSecret
+            ?? throw new InvalidOperationException("The desired state carries no Supervisor capability Secret to render.");
+        var agent = desired.Agent
+            ?? throw new InvalidOperationException("The capability Secret must be rendered with the attempt Job that uses it.");
+
+        return new V1Secret
+        {
+            ApiVersion = ApiVersion,
+            Kind = "Secret",
+            Type = "Opaque",
+            Metadata = new V1ObjectMeta
+            {
+                Name = secret.Name,
+                NamespaceProperty = desired.Namespace,
+                Labels = LabelsWith(desired, "control-surface", agent.LeaseEpoch),
+            },
+            StringData = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [WorkspaceAgentEnvironment.ControlSurfaceCapabilitySecretKey] = secret.Capability,
             },
         };
     }

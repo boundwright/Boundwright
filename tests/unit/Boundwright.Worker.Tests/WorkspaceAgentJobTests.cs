@@ -171,27 +171,38 @@ public sealed class WorkspaceAgentJobTests
     }
 
     [Fact]
-    public void TheSecretCarriesBothTokensAndTheControlCapabilityUnderTheJobReferences()
+    public void TheAgentSecretCarriesBothTokens_AndTheSupervisorCapabilityIsASeparateSecret()
     {
         var desired = Desired();
-        var secret = WorkspaceObjectRenderer.AgentSecret(desired);
+        var agentSecret = WorkspaceObjectRenderer.AgentSecret(desired);
+        var capabilitySecret = WorkspaceObjectRenderer.ControlSurfaceSecret(desired);
 
-        Assert.Equal(desired.Agent!.SecretName, secret.Metadata.Name);
-        Assert.Equal("1", secret.Metadata.Labels["boundwright.io/lease-epoch"]);
-        Assert.Equal("Opaque", secret.Type);
-        Assert.Equal(AttemptToken, secret.StringData[WorkspaceAgentEnvironment.AttemptTokenSecretKey]);
-        Assert.Equal(InstallationToken, secret.StringData[WorkspaceAgentEnvironment.InstallationTokenSecretKey]);
-        Assert.Equal(ControlCapability, secret.StringData[WorkspaceAgentEnvironment.ControlSurfaceCapabilitySecretKey]);
+        Assert.Equal(desired.Agent!.SecretName, agentSecret.Metadata.Name);
+        Assert.Equal("1", agentSecret.Metadata.Labels["boundwright.io/lease-epoch"]);
+        Assert.Equal("Opaque", agentSecret.Type);
+        Assert.Equal(AttemptToken, agentSecret.StringData[WorkspaceAgentEnvironment.AttemptTokenSecretKey]);
+        Assert.Equal(InstallationToken, agentSecret.StringData[WorkspaceAgentEnvironment.InstallationTokenSecretKey]);
 
-        // The capability is for the Supervisor, not the agent: the Job's env contract does not name it.
+        // The capability is for the Supervisor, not the agent: it lives in a different Secret and appears nowhere in
+        // the agent Job, so mounting the Supervisor's Secret cannot expose it to the agent container. ADR-0045.
+        Assert.DoesNotContain(WorkspaceAgentEnvironment.ControlSurfaceCapabilitySecretKey, agentSecret.StringData.Keys);
+        Assert.Equal(desired.ControlSurfaceSecret!.Name, capabilitySecret.Metadata.Name);
+        Assert.Equal("Opaque", capabilitySecret.Type);
+        Assert.Equal(
+            ControlCapability,
+            capabilitySecret.StringData[WorkspaceAgentEnvironment.ControlSurfaceCapabilitySecretKey]);
+
+        var job = WorkspaceObjectRenderer.AgentJob(desired);
+        Assert.DoesNotContain(capabilitySecret.Metadata.Name, job.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(job.Spec.Template.Spec.Volumes ?? [], volume => volume.Secret is not null);
         Assert.DoesNotContain(
-            WorkspaceAgentEnvironment.ControlSurfaceCapability,
-            WorkspaceObjectRenderer.AgentJob(desired).Spec.Template.Spec.Containers[0].Env.Select(variable => variable.Name));
+            job.Spec.Template.Spec.Containers.SelectMany(container => container.VolumeMounts ?? []),
+            mount => mount.Name == capabilitySecret.Metadata.Name);
 
-        // A rendered record or a failed assertion must not print the token either.
+        // A rendered record or a failed assertion must not print any value either.
         Assert.DoesNotContain(AttemptToken, desired.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain(InstallationToken, desired.AgentSecret!.ToString(), StringComparison.Ordinal);
-        Assert.DoesNotContain(ControlCapability, desired.AgentSecret.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(ControlCapability, desired.ControlSurfaceSecret.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -303,6 +314,7 @@ public sealed class WorkspaceAgentJobTests
 
         Assert.Null(desired.Agent);
         Assert.Null(desired.AgentSecret);
+        Assert.Null(desired.ControlSurfaceSecret);
     }
 
     [Fact]
@@ -313,11 +325,14 @@ public sealed class WorkspaceAgentJobTests
         var id = new string('a', 200);
         var name = AttemptWorkspaceNames.AgentJob(id, long.MaxValue);
         var secret = AttemptWorkspaceNames.AgentSecret(id, long.MaxValue);
+        var capability = AttemptWorkspaceNames.ControlSurfaceSecret(id, long.MaxValue);
 
         Assert.True(name.Length <= AttemptWorkspaceNames.MaxNameLength, $"name was {name.Length} characters");
         Assert.True(secret.Length <= AttemptWorkspaceNames.MaxNameLength, $"secret was {secret.Length} characters");
+        Assert.True(capability.Length <= AttemptWorkspaceNames.MaxNameLength, $"capability Secret was {capability.Length} characters");
         Assert.EndsWith("-e999999999", name, StringComparison.Ordinal);
         Assert.EndsWith("-e999999999", secret, StringComparison.Ordinal);
+        Assert.EndsWith("-e999999999", capability, StringComparison.Ordinal);
     }
 
     [Fact]

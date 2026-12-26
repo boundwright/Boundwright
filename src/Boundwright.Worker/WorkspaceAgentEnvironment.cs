@@ -20,7 +20,6 @@ public static class WorkspaceAgentEnvironment
     public const string HttpProxy = "HTTP_PROXY";
     public const string HttpsProxy = "HTTPS_PROXY";
     public const string NoProxy = "NO_PROXY";
-    public const string ControlSurfaceCapability = "BOUNDWRIGHT_CONTROL_SURFACE_CAPABILITY";
 
     public const string AttemptTokenSecretKey = "attempt-token";
     public const string InstallationTokenSecretKey = "installation-token";

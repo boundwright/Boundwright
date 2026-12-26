@@ -277,6 +277,7 @@ public sealed class WorkspaceTemplateTests
         Assert.Equal("550e8400-e29b-41d4-a716-446655440000-a3a9e1ed-workspace-pvc", AttemptWorkspaceNames.WorkspacePvc(attemptId));
         Assert.Equal("550e8400-e29b-41d4-a716-446655440000-a3a9e1ed-agent-e1", AttemptWorkspaceNames.AgentJob(attemptId, 1));
         Assert.Equal("550e8400-e29b-41d4-a716-446655440000-a3a9e1ed-creds-e1", AttemptWorkspaceNames.AgentSecret(attemptId, 1));
+        Assert.Equal("550e8400-e29b-41d4-a716-446655440000-a3a9e1ed-cap-e1", AttemptWorkspaceNames.ControlSurfaceSecret(attemptId, 1));
     }
 
     [Fact]

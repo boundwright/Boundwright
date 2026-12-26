@@ -34,6 +34,9 @@ public static partial class AttemptWorkspaceNames
     // The Secret suffix must not be longer than the Job's `-agent`: Sanitize reserves the longest suffix, so a longer
     // one would shrink the shared slug budget and rename every existing namespace for long attempt ids.
     private const string AgentSecretSuffix = "-creds";
+    // Deliberately shorter than the Job's suffix: adding it must not change the shared slug budget and rename every
+    // existing workspace. The Supervisor reads this Secret; the agent must never mount it (ADR-0045).
+    private const string ControlSurfaceSecretSuffix = "-cap";
 
     /// <summary>The digest suffix length, in hex characters. Eight hex chars is thirty-two bits of the id.</summary>
     private const int DigestLength = 8;
@@ -67,6 +70,16 @@ public static partial class AttemptWorkspaceNames
     {
         var epoch = Math.Clamp(leaseEpoch, 0, (long)Math.Pow(10, MaxEpochDigits) - 1);
         return $"{Sanitize(attemptId)}{AgentSecretSuffix}-e{epoch.ToString(CultureInfo.InvariantCulture)}";
+    }
+
+    /// <summary>
+    /// The Supervisor-only capability Secret's name. One per attempt per epoch, like the Job, so a requeue cannot make a
+    /// new Supervisor read the previous attempt's capability (ADR-0045).
+    /// </summary>
+    public static string ControlSurfaceSecret(string attemptId, long leaseEpoch)
+    {
+        var epoch = Math.Clamp(leaseEpoch, 0, (long)Math.Pow(10, MaxEpochDigits) - 1);
+        return $"{Sanitize(attemptId)}{ControlSurfaceSecretSuffix}-e{epoch.ToString(CultureInfo.InvariantCulture)}";
     }
 
     /// <summary>The workspace PVC's name. It is never owned by a Job, so it outlives one (SPEC §16.8).</summary>
@@ -119,6 +132,7 @@ public static partial class AttemptWorkspaceNames
             WorkspacePvcSuffix.Length,
             AgentJobSuffix.Length + 2 + MaxEpochDigits,
             AgentSecretSuffix.Length + 2 + MaxEpochDigits,
+            ControlSurfaceSecretSuffix.Length + 2 + MaxEpochDigits,
         }.Max();
         var budget = MaxNameLength - longestSuffix - DigestLength - 1;
         var slug = trimmed.Length <= budget ? trimmed : trimmed[..budget].TrimEnd('-');

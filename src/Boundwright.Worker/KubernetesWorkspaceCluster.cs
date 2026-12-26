@@ -166,6 +166,21 @@ public sealed class KubernetesWorkspaceCluster : IWorkspaceCluster
                 replace: o => client.CoreV1.ReplaceNamespacedSecretAsync(
                     (V1Secret)o, agent.SecretName, ns, dryRun: null, fieldManager: FieldManager, fieldValidation: null, pretty: null, cancellationToken));
 
+            if (desired.ControlSurfaceSecret is { } capability)
+            {
+                // Separate from the credential Secret on purpose: the Supervisor may be given this one without handing
+                // the capability to the agent container (ADR-0045).
+                await CheckFenceAsync(fence, cancellationToken);
+                await EnsureAsync(
+                    WorkspaceObjectRenderer.ControlSurfaceSecret(desired),
+                    read: () => client.CoreV1.ReadNamespacedSecretAsync(
+                        capability.Name, ns, pretty: null, cancellationToken),
+                    create: o => client.CoreV1.CreateNamespacedSecretAsync(
+                        (V1Secret)o, ns, dryRun: null, fieldManager: FieldManager, fieldValidation: null, pretty: null, cancellationToken),
+                    replace: o => client.CoreV1.ReplaceNamespacedSecretAsync(
+                        (V1Secret)o, capability.Name, ns, dryRun: null, fieldManager: FieldManager, fieldValidation: null, pretty: null, cancellationToken));
+            }
+
             await CheckFenceAsync(fence, cancellationToken);
             await EnsureAgentJobAsync(desired, agent, ns, cancellationToken);
         }
@@ -259,15 +274,18 @@ public sealed class KubernetesWorkspaceCluster : IWorkspaceCluster
         var ns = AttemptWorkspaceNames.Namespace(attemptId);
         var jobName = AttemptWorkspaceNames.AgentJob(attemptId, leaseEpoch);
         var secretName = AttemptWorkspaceNames.AgentSecret(attemptId, leaseEpoch);
+        var capabilitySecretName = AttemptWorkspaceNames.ControlSurfaceSecret(attemptId, leaseEpoch);
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(stopTimeout);
 
         try
         {
-            // Delete the credential first. A running container already has its environment, so this is safe, and it
-            // means the tokens cannot outlive a Job wait that consumes the whole timeout budget (SPEC §17 SEC-06).
+            // Delete both credentials first. A running container already has its environment, so this is safe, and it
+            // means neither the agent tokens nor the Supervisor capability can outlive a Job wait that consumes the whole
+            // timeout budget (SPEC §17 SEC-06, ADR-0045).
             await DeleteSecretAsync(secretName, ns, timeout.Token);
+            await DeleteSecretAsync(capabilitySecretName, ns, timeout.Token);
             await DeleteJobAsync(jobName, ns, timeout.Token);
             await WaitForJobGoneAsync(jobName, ns, timeout.Token);
         }
