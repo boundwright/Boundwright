@@ -35,7 +35,7 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 context="$repo_root/images/agent-pi"
 dockerfile="$context/Dockerfile"
 pin="$(grep -oE '^ARG PI_VERSION=[^ ]+' "$dockerfile" | cut -d= -f2)"
-agent_pin="$(grep -oE '^ARG FORGE_FLEET_AGENT_VERSION=[^ ]+' "$dockerfile" | cut -d= -f2)"
+agent_pin="$(grep -oE '^ARG BOUNDWRIGHT_AGENT_VERSION=[^ ]+' "$dockerfile" | cut -d= -f2)"
 
 image_base="boundwright/agent-pi-base:local"
 image_pi="$image_base"
@@ -335,9 +335,9 @@ cleanup() {
     rm -f "$key_file" /tmp/boundwright-steer-harness.mjs
 }
 trap cleanup EXIT
-boundwright_STEER_PORT="$port" \
-boundwright_STEER_KEY_FILE="$key_file" \
-boundwright_STEER_KEY_HEADER="$header" \
+BOUNDWRIGHT_STEER_PORT="$port" \
+BOUNDWRIGHT_STEER_KEY_FILE="$key_file" \
+BOUNDWRIGHT_STEER_KEY_HEADER="$header" \
     node /tmp/boundwright-steer-harness.mjs >/dev/null 2>&1 &
 harness=$!
 status=none
@@ -519,8 +519,8 @@ PY
 )"
 docker rm -f boundwright-bridge-verify >/dev/null 2>&1 || true
 docker run -d --name boundwright-bridge-verify \
-    -e "boundwright_BRIDGE_PORT=$bridge_port" \
-    -e boundwright_BRIDGE_SHUTDOWN_GRACE_MS=1000 \
+    -e "BOUNDWRIGHT_BRIDGE_PORT=$bridge_port" \
+    -e BOUNDWRIGHT_BRIDGE_SHUTDOWN_GRACE_MS=1000 \
     --entrypoint /usr/local/bin/boundwright-agent "$image_pi" bridge >/dev/null
 bridge_up=false
 for _ in $(seq 1 60); do

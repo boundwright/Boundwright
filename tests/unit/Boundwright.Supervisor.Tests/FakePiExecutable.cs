@@ -13,20 +13,20 @@ namespace Boundwright.Supervisor.Tests;
 /// </summary>
 internal sealed class FakePiExecutable : IDisposable
 {
-  private readonly string _root;
-  private readonly string _observationDirectory;
+    private readonly string _root;
+    private readonly string _observationDirectory;
 
-  public FakePiExecutable(FakePiBehaviour? behaviour = null)
-  {
-    var options = behaviour ?? FakePiBehaviour.Default;
-    _root = Path.Combine(Path.GetTempPath(), $"boundwright-fake-pi-{Guid.NewGuid():N}");
-    _observationDirectory = Path.Combine(_root, "observation");
-    Workspace = Path.Combine(_root, "workspace");
-    Directory.CreateDirectory(_observationDirectory);
-    Directory.CreateDirectory(Workspace);
+    public FakePiExecutable(FakePiBehaviour? behaviour = null)
+    {
+        var options = behaviour ?? FakePiBehaviour.Default;
+        _root = Path.Combine(Path.GetTempPath(), $"boundwright-fake-pi-{Guid.NewGuid():N}");
+        _observationDirectory = Path.Combine(_root, "observation");
+        Workspace = Path.Combine(_root, "workspace");
+        Directory.CreateDirectory(_observationDirectory);
+        Directory.CreateDirectory(Workspace);
 
-    ExecutablePath = Path.Combine(_root, "pi");
-    var script = $$"""
+        ExecutablePath = Path.Combine(_root, "pi");
+        var script = $$"""
             #!/bin/sh
             OBS="{{_observationDirectory}}"
             printf '%s\n' "$@" > "$OBS/args.txt"
@@ -34,8 +34,8 @@ internal sealed class FakePiExecutable : IDisposable
             printf '%s\n' "${PI_CODING_AGENT_DIR:-}" > "$OBS/agent-dir.txt"
             env > "$OBS/env.txt"
             cp "$PI_CODING_AGENT_DIR/models.json" "$OBS/models.json"
-            if [ "{{(options.ConsumeSteerKeyFile ? "1" : "0")}}" = "1" ] && [ -n "${boundwright_STEER_KEY_FILE:-}" ]; then
-              rm -f "$boundwright_STEER_KEY_FILE"
+            if [ "{{(options.ConsumeSteerKeyFile ? "1" : "0")}}" = "1" ] && [ -n "${BOUNDWRIGHT_STEER_KEY_FILE:-}" ]; then
+              rm -f "$BOUNDWRIGHT_STEER_KEY_FILE"
             fi
             : > "$OBS/started.txt"
 
@@ -123,86 +123,86 @@ internal sealed class FakePiExecutable : IDisposable
             exit {{options.ExitCode}}
             """;
 
-    File.WriteAllText(ExecutablePath, script, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-    if (!OperatingSystem.IsWindows())
-    {
-      File.SetUnixFileMode(
-          ExecutablePath,
-          UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-    }
-  }
-
-  public string ExecutablePath { get; }
-
-  public string Workspace { get; }
-
-  public bool Started => File.Exists(Path.Combine(_observationDirectory, "started.txt"));
-
-  public string[] Arguments() => File.ReadAllLines(Path.Combine(_observationDirectory, "args.txt"));
-
-  public string WorkingDirectory() =>
-      File.ReadAllText(Path.Combine(_observationDirectory, "cwd.txt")).Trim();
-
-  public string AgentDirectory() =>
-      File.ReadAllText(Path.Combine(_observationDirectory, "agent-dir.txt")).Trim();
-
-  public string ModelsJson() => File.ReadAllText(Path.Combine(_observationDirectory, "models.json"));
-
-  public string Environment() => File.ReadAllText(Path.Combine(_observationDirectory, "env.txt"));
-
-  public bool ExitedGracefully() => File.Exists(Path.Combine(_observationDirectory, "graceful.txt"));
-
-  public string[] Commands() =>
-      File.Exists(Path.Combine(_observationDirectory, "commands.jsonl"))
-          ? File.ReadAllLines(Path.Combine(_observationDirectory, "commands.jsonl"))
-          : [];
-
-  public string[] CommandTypes() => Commands().Select(CommandType).ToArray();
-
-  public string[] CommandMessages() => Commands().Select(CommandMessage).ToArray();
-
-  public int GrandchildProcessId()
-  {
-    var path = Path.Combine(_observationDirectory, "grandchild.pid");
-    return int.Parse(File.ReadAllText(path).Trim(), CultureInfo.InvariantCulture);
-  }
-
-  public void Dispose()
-  {
-    if (File.Exists(Path.Combine(_observationDirectory, "grandchild.pid")))
-    {
-      try
-      {
-        using var process = Process.GetProcessById(GrandchildProcessId());
-        process.Kill(entireProcessTree: true);
-      }
-      catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
-      {
-        // The adapter already killed it, which is what the stop test expects.
-      }
+        File.WriteAllText(ExecutablePath, script, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(
+                ExecutablePath,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
     }
 
-    try
-    {
-      Directory.Delete(_root, recursive: true);
-    }
-    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-    {
-      // Best-effort test cleanup.
-    }
-  }
+    public string ExecutablePath { get; }
 
-  private static string CommandType(string json)
-  {
-    using var document = JsonDocument.Parse(json);
-    return document.RootElement.GetProperty("type").GetString()!;
-  }
+    public string Workspace { get; }
 
-  private static string CommandMessage(string json)
-  {
-    using var document = JsonDocument.Parse(json);
-    return document.RootElement.TryGetProperty("message", out var message)
-        ? message.GetString() ?? string.Empty
-        : string.Empty;
-  }
+    public bool Started => File.Exists(Path.Combine(_observationDirectory, "started.txt"));
+
+    public string[] Arguments() => File.ReadAllLines(Path.Combine(_observationDirectory, "args.txt"));
+
+    public string WorkingDirectory() =>
+        File.ReadAllText(Path.Combine(_observationDirectory, "cwd.txt")).Trim();
+
+    public string AgentDirectory() =>
+        File.ReadAllText(Path.Combine(_observationDirectory, "agent-dir.txt")).Trim();
+
+    public string ModelsJson() => File.ReadAllText(Path.Combine(_observationDirectory, "models.json"));
+
+    public string Environment() => File.ReadAllText(Path.Combine(_observationDirectory, "env.txt"));
+
+    public bool ExitedGracefully() => File.Exists(Path.Combine(_observationDirectory, "graceful.txt"));
+
+    public string[] Commands() =>
+        File.Exists(Path.Combine(_observationDirectory, "commands.jsonl"))
+            ? File.ReadAllLines(Path.Combine(_observationDirectory, "commands.jsonl"))
+            : [];
+
+    public string[] CommandTypes() => Commands().Select(CommandType).ToArray();
+
+    public string[] CommandMessages() => Commands().Select(CommandMessage).ToArray();
+
+    public int GrandchildProcessId()
+    {
+        var path = Path.Combine(_observationDirectory, "grandchild.pid");
+        return int.Parse(File.ReadAllText(path).Trim(), CultureInfo.InvariantCulture);
+    }
+
+    public void Dispose()
+    {
+        if (File.Exists(Path.Combine(_observationDirectory, "grandchild.pid")))
+        {
+            try
+            {
+                using var process = Process.GetProcessById(GrandchildProcessId());
+                process.Kill(entireProcessTree: true);
+            }
+            catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
+            {
+                // The adapter already killed it, which is what the stop test expects.
+            }
+        }
+
+        try
+        {
+            Directory.Delete(_root, recursive: true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // Best-effort test cleanup.
+        }
+    }
+
+    private static string CommandType(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.GetProperty("type").GetString()!;
+    }
+
+    private static string CommandMessage(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.TryGetProperty("message", out var message)
+            ? message.GetString() ?? string.Empty
+            : string.Empty;
+    }
 }

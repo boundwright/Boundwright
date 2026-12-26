@@ -57,9 +57,9 @@ public sealed class BridgeProcess : IAsyncDisposable
         };
         startInfo.ArgumentList.Add(entry);
         startInfo.ArgumentList.Add("bridge");
-        startInfo.Environment["boundwright_BRIDGE_PORT"] = port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        startInfo.Environment["BOUNDWRIGHT_BRIDGE_PORT"] = port.ToString(System.Globalization.CultureInfo.InvariantCulture);
         // Short grace so the process-tree test does not wait the production default after a stop.
-        startInfo.Environment["boundwright_BRIDGE_SHUTDOWN_GRACE_MS"] = "250";
+        startInfo.Environment["BOUNDWRIGHT_BRIDGE_SHUTDOWN_GRACE_MS"] = "250";
         // The bridge copies this PATH into Pi's environment. It must include the fake pi's directory, or a test that
         // starts Pi by name finds the real one — or, as on a runner with no pi, nothing. The bridge inherits the test's
         // PATH otherwise, which is not deterministic across machines.

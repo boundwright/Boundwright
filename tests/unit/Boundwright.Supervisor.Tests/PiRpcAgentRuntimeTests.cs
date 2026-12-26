@@ -320,8 +320,8 @@ public abstract class PiRpcAgentRuntimeTests : IAsyncLifetime
             Assert.True(runtime.Capabilities.SupportsImmediateSteering);
             Assert.Contains("-e", pi.Arguments());
             Assert.DoesNotContain(key, string.Join('\n', pi.Arguments()), StringComparison.Ordinal);
-            Assert.Contains("boundwright_STEER_PORT=", pi.Environment(), StringComparison.Ordinal);
-            Assert.Contains("boundwright_STEER_KEY_FILE=", pi.Environment(), StringComparison.Ordinal);
+            Assert.Contains("BOUNDWRIGHT_STEER_PORT=", pi.Environment(), StringComparison.Ordinal);
+            Assert.Contains("BOUNDWRIGHT_STEER_KEY_FILE=", pi.Environment(), StringComparison.Ordinal);
             Assert.DoesNotContain(key, pi.Environment(), StringComparison.Ordinal);
             Assert.DoesNotContain(key, pi.ModelsJson(), StringComparison.Ordinal);
             Assert.False(File.Exists(Path.Combine(pi.AgentDirectory(), "steer-key")));
@@ -367,7 +367,7 @@ public abstract class PiRpcAgentRuntimeTests : IAsyncLifetime
             // The extension must read the same header the adapter sends. A hardcoded name in the package would make
             // every health probe answer 401 for a configured value and silently leave the session queue-only.
             Assert.True(session.Capabilities.SupportsImmediateSteering);
-            Assert.Contains($"boundwright_STEER_KEY_HEADER={header}", pi.Environment(), StringComparison.Ordinal);
+            Assert.Contains($"BOUNDWRIGHT_STEER_KEY_HEADER={header}", pi.Environment(), StringComparison.Ordinal);
 
             var result = await runtime.SteerAsync(
                 session.SessionId,
@@ -523,8 +523,8 @@ public abstract class PiRpcAgentRuntimeTests : IAsyncLifetime
             Assert.False(session.Capabilities.SupportsImmediateSteering);
             Assert.Empty(extension.Requests);
             Assert.DoesNotContain("-e", pi.Arguments());
-            Assert.DoesNotContain("boundwright_STEER_PORT=", pi.Environment(), StringComparison.Ordinal);
-            Assert.DoesNotContain("boundwright_STEER_KEY_FILE=", pi.Environment(), StringComparison.Ordinal);
+            Assert.DoesNotContain("BOUNDWRIGHT_STEER_PORT=", pi.Environment(), StringComparison.Ordinal);
+            Assert.DoesNotContain("BOUNDWRIGHT_STEER_KEY_FILE=", pi.Environment(), StringComparison.Ordinal);
             Assert.False(File.Exists(Path.Combine(pi.AgentDirectory(), "steer-key")));
             var before = pi.Commands().Length;
 

@@ -64,12 +64,12 @@ internal static class PiLaunch
 
         if (steerPort is not null && steerKeyFile is not null)
         {
-            environment["boundwright_STEER_PORT"] =
+            environment["BOUNDWRIGHT_STEER_PORT"] =
                 steerPort.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            environment["boundwright_STEER_KEY_FILE"] = steerKeyFile;
+            environment["BOUNDWRIGHT_STEER_KEY_FILE"] = steerKeyFile;
             // The header name is not a secret, and the extension must read the same one the adapter sends. Keeping
             // it in the environment means the setting has one source rather than a hardcoded copy in the package.
-            environment["boundwright_STEER_KEY_HEADER"] = options.Steering.KeyHeader;
+            environment["BOUNDWRIGHT_STEER_KEY_HEADER"] = options.Steering.KeyHeader;
         }
 
         return environment;

@@ -35,7 +35,7 @@ spec:
       args: ["bridge"]
       env:
         # Loopback only: this port reaches the Supervisor container and nothing outside the Pod.
-        - { name: boundwright_BRIDGE_PORT, value: "43124" }
+        - { name: BOUNDWRIGHT_BRIDGE_PORT, value: "43124" }
       securityContext:
         allowPrivilegeEscalation: false
         capabilities: { drop: ["ALL"] }

@@ -42,8 +42,8 @@ start_bridge() {
     # The bridge entrypoint bypasses the image's default entrypoint: that one prepares Pi for a model call, and this
     # recipe proves the transport, not the model. The bridge starts Pi itself, so it must be the container's process.
     docker run -d --name "$agent" \
-        -e "boundwright_BRIDGE_PORT=$port" \
-        -e boundwright_BRIDGE_SHUTDOWN_GRACE_MS=1000 \
+        -e "BOUNDWRIGHT_BRIDGE_PORT=$port" \
+        -e BOUNDWRIGHT_BRIDGE_SHUTDOWN_GRACE_MS=1000 \
         -v "$state:/var/run/boundwright/agent" \
         --entrypoint /usr/local/bin/boundwright-agent \
         "$image" bridge >/dev/null

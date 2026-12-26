@@ -40,11 +40,11 @@ ARG PI_VERSION=1.8.0
 # different processes: the loopback bridge that is Pi's parent (ADR-0045) and the steering extension Pi loads with `-e`
 # (ADR-0043). Its version is asserted beside Pi's, so a package copied without the matching manifest fails the build.
 # Apache-2.0, the repository's own license; the licenses for agit and Steermate are recorded in ADR-0043.
-ARG FORGE_FLEET_AGENT_VERSION=1.0.0
+ARG BOUNDWRIGHT_AGENT_VERSION=1.0.0
 
 # The extension's directory in the image, derived from the package version so a pin drift is one value. Pi is given this
 # path with `-e`, and the Supervisor's default `Steering:ExtensionPath` names it.
-ARG FORGE_FLEET_AGENT_HOME=/opt/boundwright/agent
+ARG BOUNDWRIGHT_AGENT_HOME=/opt/boundwright/agent
 
 # gh CLI, pinned release with per-architecture checksums. The tarball is verified before it is
 # unpacked; an unsupported TARGETARCH fails the build rather than installing a wrong binary.
@@ -74,8 +74,8 @@ ARG HELM_VERSION
 ARG HELM_SHA256_AMD64
 ARG HELM_SHA256_ARM64
 ARG PI_VERSION
-ARG FORGE_FLEET_AGENT_VERSION
-ARG FORGE_FLEET_AGENT_HOME
+ARG BOUNDWRIGHT_AGENT_VERSION
+ARG BOUNDWRIGHT_AGENT_HOME
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -221,16 +221,16 @@ EOF
 # once. Root-owned and read-only to the agent: a command the model runs cannot replace the process that carries its own
 # session, nor the code that handles its steering key. A missing or wrong dependency would surface as a bridge that
 # cannot start, so the entry point is asserted here (ADR-0043, ADR-0045).
-COPY --chmod=0755 agent ${FORGE_FLEET_AGENT_HOME}
+COPY --chmod=0755 agent ${BOUNDWRIGHT_AGENT_HOME}
 RUN set -eu; \
-    installed_agent="$(node -e "import('${FORGE_FLEET_AGENT_HOME}/package.json', { with: { type: 'json' } }).then((m) => console.log(m.default.version))")"; \
-    if [ "${installed_agent}" != "${FORGE_FLEET_AGENT_VERSION}" ]; then \
-        echo "the agent app reports '${installed_agent}' but the Dockerfile pins '${FORGE_FLEET_AGENT_VERSION}'" >&2; \
+    installed_agent="$(node -e "import('${BOUNDWRIGHT_AGENT_HOME}/package.json', { with: { type: 'json' } }).then((m) => console.log(m.default.version))")"; \
+    if [ "${installed_agent}" != "${BOUNDWRIGHT_AGENT_VERSION}" ]; then \
+        echo "the agent app reports '${installed_agent}' but the Dockerfile pins '${BOUNDWRIGHT_AGENT_VERSION}'" >&2; \
         exit 1; \
     fi; \
-    node --check "${FORGE_FLEET_AGENT_HOME}/boundwright-agent.mjs"; \
-    ln -s "${FORGE_FLEET_AGENT_HOME}/boundwright-agent.mjs" /usr/local/bin/boundwright-agent; \
-    chmod -R a-w "${FORGE_FLEET_AGENT_HOME}"
+    node --check "${BOUNDWRIGHT_AGENT_HOME}/boundwright-agent.mjs"; \
+    ln -s "${BOUNDWRIGHT_AGENT_HOME}/boundwright-agent.mjs" /usr/local/bin/boundwright-agent; \
+    chmod -R a-w "${BOUNDWRIGHT_AGENT_HOME}"
 
 USER 10001:10001
 
