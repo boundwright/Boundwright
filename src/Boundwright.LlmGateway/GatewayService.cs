@@ -301,177 +301,76 @@ public sealed class GatewayService(
     {
         scope.MarkForwarded();
 
-        ProviderStreamResponse stream;
-        try
+        var opened = await ProviderStream
+            .OpenAsync(provider, scope, requestId, Now(), cancellationToken)
+            .ConfigureAwait(false);
+
+        if (opened is OpenStreamResult.Failed failed)
         {
-            stream = await provider
-                .StreamAsync(
-                    new ProviderRequest { Body = scope.Request.Body, Stream = true },
-                    cancellationToken)
-                .ConfigureAwait(false);
+            return failed.Outcome;
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            await scope.ChargeReservedAsync(ModelRequestStatus.Cancelled, Now()).ConfigureAwait(false);
-            throw;
-        }
-        catch (OperationCanceledException)
-        {
-            await scope.ChargeReservedAsync(ModelRequestStatus.ProviderError, Now()).ConfigureAwait(false);
-            return GatewayOutcome.Refused(
-                StatusCodes.Status502BadGateway,
-                "The model provider did not answer in time.",
-                ModelAccessDenial.None,
-                requestId);
-        }
-        catch (Exception ex) when (ex is HttpRequestException or IOException)
-        {
-            // HttpClient usually wraps a failed body read in HttpRequestException, but not always —
-            // the stream reader can surface an IOException directly. Either way nothing reached the
-            // client yet, so this is a 502 rather than an unhandled 500.
-            await scope.ChargeReservedAsync(ModelRequestStatus.ProviderError, Now()).ConfigureAwait(false);
-            return GatewayOutcome.Refused(
-                StatusCodes.Status502BadGateway,
-                "The model provider could not be reached.",
-                ModelAccessDenial.None,
-                requestId);
-        }
+
+        var stream = ((OpenStreamResult.Opened)opened).Stream;
 
         // A provider that refused, or answered with one JSON body instead of a stream, is handled
         // exactly as the non-streaming path handles it, so metering cannot diverge by transport.
         if (stream.NonStreamed is { } nonStreamed)
         {
-            var status = nonStreamed.IsSuccess
-                ? ModelRequestStatus.Succeeded
-                : ModelRequestStatus.ProviderError;
-
-            await scope
-                .CompleteAsync(
-                    RequestOutcome.FromUsage(scope.Request, status, nonStreamed.Usage),
-                    Now())
-                .ConfigureAwait(false);
-
-            return GatewayOutcome.Forwarded(nonStreamed.StatusCode, nonStreamed.Body, requestId);
+            return await ForwardNonStreamedAsync(scope, nonStreamed, requestId).ConfigureAwait(false);
         }
 
-        var started = false;
-        ChatCompletionUsage? observedUsage = null;
+        var run = await ProviderStream
+            .PumpAsync(stream.Events, sink, cancellationToken)
+            .ConfigureAwait(false);
 
-        // "Broken" is an interrupted read or a client that went away — not a stream that simply
-        // ended without the provider's end marker. A provider that closes a complete answer without
-        // `[DONE]` must still settle, and its absence of usage is held as unknown (LLM-03), not
-        // charged as a failure.
-        var broken = false;
-        var clientDisconnected = false;
+        return await ConcludeStreamAsync(scope, sink, run, requestId, cancellationToken)
+            .ConfigureAwait(false);
+    }
 
-        try
+    /// <summary>
+    /// Meters a provider answer that arrived as one JSON body rather than a stream. The ending is
+    /// the same shape as the non-streaming path: settle against whatever usage the provider reported.
+    /// </summary>
+    private async Task<GatewayOutcome> ForwardNonStreamedAsync(
+        RequestScope scope,
+        ProviderResponse response,
+        string requestId)
+    {
+        var status = response.IsSuccess
+            ? ModelRequestStatus.Succeeded
+            : ModelRequestStatus.ProviderError;
+
+        await scope
+            .CompleteAsync(RequestOutcome.FromUsage(scope.Request, status, response.Usage), Now())
+            .ConfigureAwait(false);
+
+        return GatewayOutcome.Forwarded(response.StatusCode, response.Body, requestId);
+    }
+
+    /// <summary>
+    /// Turns how the event sequence ended into the one ending its budget permits. A disconnect or a
+    /// broken stream charges, because the provider was handed the request and may have billed for
+    /// what it produced. Only a stream that ended without error settles against reported usage.
+    /// SPEC LLM-04, ADR-0016.
+    /// </summary>
+    private async Task<GatewayOutcome> ConcludeStreamAsync(
+        RequestScope scope,
+        IGatewayStreamSink sink,
+        StreamRun run,
+        string requestId,
+        CancellationToken cancellationToken)
+    {
+        if (run.Ending is StreamEnding.ClientDisconnected)
         {
-            await using var events = stream.Events.GetAsyncEnumerator(cancellationToken);
-
-            while (true)
-            {
-                bool moved;
-                try
-                {
-                    moved = await events.MoveNextAsync().ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                    clientDisconnected = true;
-                    break;
-                }
-                catch (OperationCanceledException)
-                {
-                    // HttpClient's timeout also cancels the body read. Nothing about the caller
-                    // changed, so the provider failed mid-stream.
-                    broken = true;
-                    break;
-                }
-                catch (Exception ex) when (ex is HttpRequestException or IOException)
-                {
-                    // A truncated or reset response body surfaces from HttpClient as HttpIOException,
-                    // which derives from IOException rather than HttpRequestException. Both mean the
-                    // provider stopped mid-stream, so both charge and truncate.
-                    broken = true;
-                    break;
-                }
-
-                if (!moved)
-                {
-                    break;
-                }
-
-                var current = events.Current;
-                observedUsage = current.Usage ?? observedUsage;
-
-                if (current.IsTruncated)
-                {
-                    // The body ended mid-event, so it is not a completed answer. The partial frame is
-                    // dropped rather than written: half an event would leave the client's parser in a
-                    // state it cannot finish.
-                    broken = true;
-                    break;
-                }
-
-                if (!started)
-                {
-                    // The first event is what commits the response, so a provider that fails before
-                    // it still gets an ordinary status rather than a half-started stream.
-                    await sink.StartAsync(cancellationToken).ConfigureAwait(false);
-                    started = true;
-                }
-
-                try
-                {
-                    await sink.WriteAsync(current.Data, cancellationToken).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    clientDisconnected = true;
-                    break;
-                }
-                catch (IOException)
-                {
-                    clientDisconnected = true;
-                    break;
-                }
-
-                if (current.IsCompletion)
-                {
-                    // The provider ended the answer. Stop enumerating so the upstream body is
-                    // disposed now rather than whenever the connection happens to close: a
-                    // lingering socket would otherwise hold the claim and the heartbeat, and a
-                    // reset after the terminator would charge a completed answer.
-                    break;
-                }
-            }
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            clientDisconnected = true;
-        }
-        catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException or IOException)
-        {
-            broken = true;
+            await scope.ChargeReservedAsync(ModelRequestStatus.Cancelled, Now()).ConfigureAwait(false);
+            throw new OperationCanceledException(cancellationToken);
         }
 
-        // A disconnect or a broken stream charges, because the provider was handed the request and
-        // may have billed for what it produced. Only a stream that ended without error settles
-        // against reported usage. SPEC LLM-04, ADR-0016.
-        if (clientDisconnected || broken)
+        if (run.Ending is StreamEnding.Broken)
         {
-            await scope
-                .ChargeReservedAsync(
-                    clientDisconnected ? ModelRequestStatus.Cancelled : ModelRequestStatus.ProviderError,
-                    Now())
-                .ConfigureAwait(false);
+            await scope.ChargeReservedAsync(ModelRequestStatus.ProviderError, Now()).ConfigureAwait(false);
 
-            if (clientDisconnected)
-            {
-                throw new OperationCanceledException(cancellationToken);
-            }
-
-            if (started)
+            if (run.Started)
             {
                 sink.Abort();
             }
@@ -483,13 +382,11 @@ public sealed class GatewayService(
                 requestId);
         }
 
-        if (!started)
+        if (!run.Started)
         {
             // A provider answered 200 with no events at all, so nothing reached the client. It is
             // charged like any other unusable answer rather than settled as an empty success.
-            await scope
-                .ChargeReservedAsync(ModelRequestStatus.ProviderError, Now())
-                .ConfigureAwait(false);
+            await scope.ChargeReservedAsync(ModelRequestStatus.ProviderError, Now()).ConfigureAwait(false);
 
             return GatewayOutcome.Refused(
                 StatusCodes.Status502BadGateway,
@@ -500,7 +397,7 @@ public sealed class GatewayService(
 
         await scope
             .CompleteAsync(
-                RequestOutcome.FromUsage(scope.Request, ModelRequestStatus.Succeeded, observedUsage),
+                RequestOutcome.FromUsage(scope.Request, ModelRequestStatus.Succeeded, run.ObservedUsage),
                 Now())
             .ConfigureAwait(false);
 
