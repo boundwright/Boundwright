@@ -41,7 +41,7 @@ permissions:
   contents: read
   pull-requests: write
   # The reviewer reads the deterministic gate's result for the reviewed SHA instead of re-running
-  # it (the prompt's step 4), which needs the Checks API. Without this the call is 403 and the
+  # it (the review skill's step 4), which needs the Checks API. Without this the call is 403 and the
   # reviewer would report the gate as unverified on every run.
   checks: read
   # Copilot CLI authenticates with the workflow's own GITHUB_TOKEN when this permission
@@ -130,7 +130,7 @@ jobs:
           # `issue_comment` trigger: an issue_comment payload has no pull_request object, so
           # the job-level `if:` cannot see the head repository. Without this line a comment
           # on a fork PR checks out fork code and runs the reviewer with this repository's
-          # secrets — and the prompt it executes comes from that fork tree.
+          # secrets — and the instructions it executes come from that fork tree.
           #
           # It sits before any secret is read and before the checkout, so a fork run cannot
           # reach $OLLAMA_API_KEY even if a later step is misconfigured.
@@ -349,8 +349,12 @@ jobs:
           EOF
           chmod 600 "$HOME/.copilot/providers.json"
 
-      # The prompt lives in .github/prompts/ai-review.prompt.md so it can be edited and
-      # reviewed like any other file. `timeout` bounds the model work: a review is 10-30
+      # The CI instructions live in .github/skills/ai-review/SKILL.md — a skill rather than a
+      # VS Code prompt file, which Copilot CLI does not read — so it can be edited and
+      # reviewed like any other file. The frontmatter is metadata for the client, not prompt
+      # text, so it is stripped before the body is handed to `-p`: the skill is marked
+      # `disable-model-invocation`, so nothing else would load it on its own.
+      # `timeout` bounds the model work: a review is 10-30
       # calls at 40-120 s each, plus the gate the reviewer runs itself (restore, build, 452
       # tests against Postgres), so 20 minutes is the practical ceiling. On timeout this step
       # fails, `Post review` still runs (if: always()) and the leftover output is posted, and
@@ -360,7 +364,7 @@ jobs:
         timeout-minutes: 20
         # The fallback step keys off this outcome, so a failure must not abort the job.
         continue-on-error: true
-        # The reviewer is told, in the prompt, to end the comment body with the link to
+        # The reviewer is told, in the skill, to end the comment body with the link to
         # `$RUN_URL`; that is what puts the run's address on the pull request and lets a
         # reader get back to it after the comment has been replaced with the findings.
         env:
@@ -393,8 +397,18 @@ jobs:
           # (by id, via the API), so a successful exit is the signal that the review is in
           # place. Nothing else posts: the fallback runs only when this step fails.
           status=0
+          # The body below the frontmatter is the prompt. `disable-model-invocation` keeps
+          # the agent from loading this skill unprompted, and Copilot CLI expands no slash
+          # command in `-p`, so the text is handed over literally with the frontmatter gone.
+          prompt="$(awk 'NR==1 && $0=="---" {fm=1; next} fm && $0=="---" {fm=0; next} !fm' .github/skills/ai-review/SKILL.md)"
+          # An empty body would hand `copilot -p ""` an agent with no instructions and still
+          # exit 0. Fail here instead, so the fallback step reports a tooling failure.
+          if [ -z "$prompt" ]; then
+            echo "::error::.github/skills/ai-review/SKILL.md produced an empty prompt body."
+            exit 1
+          fi
           copilot --agent=reviewer \
-            -p "$(cat .github/prompts/ai-review.prompt.md)" \
+            -p "$prompt" \
             -s --no-ask-user \
             --allow-tool='shell(git:*)' \
             --allow-tool='shell(gh:*)' \
@@ -416,7 +430,7 @@ jobs:
           fi
           exit "$status"
 
-      # Posting is the agent's job: the prompt tells it to run `gh pr comment`. This step
+      # Posting is the agent's job: the skill tells it to PATCH the one status comment. This step
       # exists only for the case where it could not — the CLI crashed, timed out, or the
       # model never got as far as posting. Gating on the step outcome is the only
       # non-circular test: a marker search can only ever find an earlier fallback comment.
@@ -569,7 +583,7 @@ jobs:
           if [ -n "$body" ] && is_unfinished "$body"; then body=""; fi
           if [ -n "$status_body" ] && is_unfinished "$status_body"; then status_body=""; fi
 
-          # The prompt requires the verdict emoji in the heading, so read it rather than
+          # The skill requires the verdict emoji in the heading, so read it rather than
           # re-deriving a verdict from prose. Fall back to the finding counts when an older
           # review predates the emoji contract.
           heading=$(printf '%s' "$body" | head -1)

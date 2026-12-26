@@ -218,7 +218,7 @@ Seven constraints make it safe to run with a provider key:
   `pull_request` arm sees the head repository in its payload; the `issue_comment` arm does not,
   so `Resolve pull request` compares `headRepository.nameWithOwner` against the base repository
   after the API lookup and **fails before any secret is read or the checkout happens**. This is
-  what stops a `/ai-review` comment on a fork PR from executing that fork's prompt with this
+  what stops a `/ai-review` comment on a fork PR from executing that fork's instructions with this
   repository's `OLLAMA_API_KEY`. Removing it is not a cleanup — it is the vulnerability.
 - **Every trigger is authorised, before any spend.** `Check the requester is a repository
   member` asks the API for `github.actor`'s permission and refuses anything below `write`.
@@ -246,7 +246,11 @@ Seven constraints make it safe to run with a provider key:
   "tests failed" and produce a false P1 instead of an honest tooling error.
 
 The review procedure itself lives in [.github/skills/pr-review](.github/skills/pr-review/SKILL.md),
-not in the workflow's prompt. Change the skill to change how reviews are done.
+not in the workflow. The CI-only half — the variables it reads, the single comment it edits, and
+the run link it ends with — lives in [.github/skills/ai-review](.github/skills/ai-review/SKILL.md),
+which the workflow feeds to the Reviewer agent with its frontmatter stripped: Copilot CLI does not
+read VS Code prompt files, and a skill marked `disable-model-invocation` is never loaded by the
+agent on its own. Change either skill to change how reviews are done.
 
 ## Non-negotiable rules
 
@@ -619,7 +623,7 @@ aliases below, and that a skill's `name` matches its directory. CI runs it in th
 test, format" job, before restore.
 
 What it does not prove: that the client discovers the file. Discovery is a client property — a
-successful CI review proves the CI prompt's path works, not that a skill appears in your client's
+successful CI review proves the CI skill's path works, not that a skill appears in your client's
 list. Check discovery in the client you use.
 
 ```bash
