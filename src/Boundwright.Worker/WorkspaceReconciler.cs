@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using Boundwright.ControlPlaneClients;
 using Microsoft.Extensions.Options;
 
@@ -175,8 +176,16 @@ public sealed class WorkspaceReconciler(
     public async Task<bool> RetryStopsAsync(CancellationToken cancellationToken)
     {
         var authorityDenied = false;
+        var elapsed = Stopwatch.StartNew();
         foreach (var key in _pendingStops.Keys.Take(options.Value.MaxCleanupPerPass))
         {
+            // The count bound is not the real constraint: one stop can consume the whole StopTimeout. Stop once this
+            // pass has spent that budget so a burst of timed-out retries cannot outlast the registration heartbeat.
+            if (elapsed.Elapsed >= options.Value.StopTimeout)
+            {
+                break;
+            }
+
             try
             {
                 await cluster.StopAsync(key.AttemptId, key.LeaseEpoch, cancellationToken);
@@ -184,12 +193,14 @@ public sealed class WorkspaceReconciler(
             }
             catch (WorkspaceAuthorityDeniedException ex)
             {
+                // The caller fails closed on the first denial; more critical lines for the same refusal add no signal.
                 authorityDenied = true;
                 logger.LogCritical(
                     ex,
                     "The cluster still denies stopping attempt {AttemptId} at epoch {LeaseEpoch}; keeping it queued. SPEC §16.8, §19.",
                     key.AttemptId,
                     key.LeaseEpoch);
+                break;
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {

@@ -226,14 +226,16 @@ install() {
   gateway_url_in_cluster="${GATEWAY_URL_IN_CLUSTER:-http://host.docker.internal:${gateway_port}/v1}"
   # The allow-policy admits the CIDR on workspace.gateway.port, so the port must come from the same URL. A
   # GATEWAY_URL_IN_CLUSTER override with a different port would otherwise leave the peer and the address disagreeing.
-  if [[ "$gateway_url_in_cluster" =~ ^([a-z]+)://(\[[^]]+\]|[^/:]+)(:([0-9]+))?(/|$) ]]; then
+  if [[ "$gateway_url_in_cluster" =~ ^([A-Za-z]+)://(\[[^]]+\]|[^/:]+)(:([0-9]+))?(/|$) ]]; then
     if [[ -n "${BASH_REMATCH[4]:-}" ]]; then
       gateway_port="${BASH_REMATCH[4]}"
-    elif [[ "${BASH_REMATCH[1]}" == "https" ]]; then
+    elif [[ "${BASH_REMATCH[1],,}" == "https" ]]; then
       gateway_port=443
     else
       gateway_port=80
     fi
+  else
+    fail "cannot derive the Gateway port from '$gateway_url_in_cluster'; set GATEWAY_URL_IN_CLUSTER to an http(s) URL with a host and optional port, or set GATEWAY_PORT to the same port the URL uses"
   fi
   # The address the Worker's NetworkPolicy names for the off-cluster Control Plane (SPEC §6.2). It must be the address a
   # pod resolves the host to, which is not the address the Mac uses: Docker Desktop's Kubernetes maps it to the gateway
