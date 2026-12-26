@@ -1,0 +1,22 @@
+{{- /*
+The Worker's control surface, inside its own namespace. A ClusterIP Service is reachable from an attempt namespace by
+name and DNS, and from nowhere outside the cluster: the type is ClusterIP and no nodePort, externalIPs, or
+loadBalancerIP is set. The Deployment binds Kestrel to the Pod IP rather than 0.0.0.0, and the NetworkPolicy below
+admits only attempt namespaces. SPEC §6.2, §17 SEC-03, ADR-0045.
+*/ -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "boundwright-worker.fullname" . }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "boundwright-worker.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "boundwright-worker.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: control
+      port: {{ int .Values.controlSurface.port }}
+      targetPort: control
+      protocol: TCP

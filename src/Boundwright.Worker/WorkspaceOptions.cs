@@ -55,6 +55,12 @@ public sealed class WorkspaceOptions
     public WorkspaceDnsOptions Dns { get; set; } = new();
 
     /// <summary>
+    /// The Worker's own control surface, which the assigned Supervisor reaches to report and pull without holding a
+    /// Control Plane credential. The attempt namespace admits this peer and no cloud host (SPEC §6.2, ADR-0045).
+    /// </summary>
+    public WorkspaceWorkerOptions Worker { get; set; } = new();
+
+    /// <summary>
     /// The startup rule for an enabled workspace: the storage class, PVC size, reclaim policy, every rendered peer,
     /// the reconcile interval, and the cleanup bound must all be present. The agent-only URLs and the
     /// stop-budget/termination-grace relation are the two-argument overload, so a namespace-only Worker is not refused
@@ -76,6 +82,7 @@ public sealed class WorkspaceOptions
             && IsUsablePeer(workspace.EgressProxy.Namespace, workspace.EgressProxy.Port)
             && HasUsableGateway(workspace.Gateway)
             && IsUsablePeer(workspace.Dns.Namespace, workspace.Dns.Port)
+            && IsUsablePeer(workspace.Worker.Namespace, workspace.Worker.Port)
             && workspace.ReconcileInterval > TimeSpan.Zero
             && workspace.MaxCleanupPerPass > 0
             && workspace.StopTimeout > TimeSpan.Zero
@@ -185,7 +192,7 @@ public sealed class WorkspaceOptions
 
     /// <summary>The operator-facing refusal used by startup validation.</summary>
     public const string EnabledRequirementsMessage =
-        "Worker:Workspace with Enabled=true requires StorageClass, PvcSize, ReclaimPolicy, a DNS-1123 namespace and a 1..65535 port for EgressProxy and Dns, a DNS-1123 Gateway namespace or an explicit CIDR list and a 1..65535 Gateway port, a positive ReconcileInterval and StopTimeout, MaxCleanupPerPass, and a LimitRange whose per-container requests and limits fit inside the quota. With Worker:Workspace:Agent:Enabled=true it also requires credential-free absolute HTTP(S) EgressProxy.Url and Gateway.BaseUrl, and a StopTimeout greater than the agent's TerminationGracePeriodSeconds.";
+        "Worker:Workspace with Enabled=true requires StorageClass, PvcSize, ReclaimPolicy, a DNS-1123 namespace and a 1..65535 port for EgressProxy, Worker, and Dns, a DNS-1123 Gateway namespace or an explicit CIDR list and a 1..65535 Gateway port, a positive ReconcileInterval and StopTimeout, MaxCleanupPerPass, and a LimitRange whose per-container requests and limits fit inside the quota. With Worker:Workspace:Agent:Enabled=true it also requires credential-free absolute HTTP(S) EgressProxy.Url and Gateway.BaseUrl, and a StopTimeout greater than the agent's TerminationGracePeriodSeconds.";
 
     /// <summary>How often the reconciler converges a held workspace and drains cleanup work.</summary>
     public TimeSpan ReconcileInterval { get; set; } = TimeSpan.FromSeconds(30);

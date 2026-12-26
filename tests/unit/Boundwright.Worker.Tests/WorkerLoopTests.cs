@@ -88,6 +88,54 @@ public sealed class WorkerLoopTests
     }
 
     [Fact]
+    public async Task AHeldLease_IsExposedToTheControlSurface_AndTheLoopStillPullsUntilAssignedModeLands()
+    {
+        var leases = new FakeLeaseClient();
+        leases.Enqueue(new LeaseAcquisition.Acquired(Lease()));
+        var commands = new FakeCommandClient();
+        commands.Enqueue(new CommandPullOutcome.Pulled(
+            new CommandBatch([Command(1, 1)], NextSequence: 1, HasMore: false)));
+        var assigned = new AssignedRunLease();
+        var clock = new AutoAdvancingTimeProvider(Now);
+        var loop = new WorkerLoop(
+            leases,
+            commands,
+            new FakeWorkerClient(),
+            Options(),
+            clock,
+            NullLogger<WorkerLoop>.Instance,
+            workspaces: null,
+            dispatcher: null,
+            assignedRun: assigned);
+
+        WorkerLease? observed = null;
+        var capabilityMatched = false;
+        await RunUntilAsync(loop, () =>
+        {
+            if (commands.Acknowledgements.Count == 1 && assigned.Current is { } current)
+            {
+                observed = current;
+                capabilityMatched = assigned.MatchesCapability(ControlSurfaceCapability.For(Options(), current));
+            }
+
+            return observed is not null;
+        });
+
+        // The assignment is exposed with a capability, but until the Supervisor's assigned mode lands the Worker must
+        // keep the existing at-least-once command path. Leaving commands unpulled would strand every run on a host with
+        // no Supervisor. SPEC §16.4, ADR-0045.
+        var held = Assert.IsType<WorkerLease>(observed);
+        Assert.Equal(1, held.RunId);
+        Assert.True(capabilityMatched);
+        Assert.True(commands.PullCount >= 1);
+        Assert.Single(commands.Acknowledgements);
+
+        // Shutdown releases the lease and removes the surface's assignment, so a stopping Worker cannot speak for it.
+        Assert.Null(assigned.Current);
+        Assert.Single(leases.Released);
+    }
+
+    [Fact]
     public async Task TheLoop_TakesNoWork_WhileTheControlPlaneIsUnreachable()
     {
         var client = new FakeLeaseClient();

@@ -1,14 +1,15 @@
 {{- /*
-The Worker's own pod in the default-deny `platform` namespace needs three things and nothing else:
+The Worker's own pod in the default-deny `platform` namespace needs four things and nothing else:
 
   1. DNS, which name resolution requires before any rule can match a name.
   2. The Control Plane, which is SPEC §6.2's documented exception: the Worker's outbound control connection is the one
      path from the platform namespace to the trusted cloud outside the egress proxy.
   3. The cluster API server, which it reaches through the ServiceAccount token to create and delete attempt namespaces.
+  4. Ingress from attempt namespaces to the control surface, because the assigned Supervisor reaches the Control Plane
+     through the Worker and holds no credential of its own (ADR-0045).
 
-It is not admitted to attempt namespaces and it does not call the LLM Gateway: a Worker that could reach either would be
-a second path into a boundary it is supposed to fence (SPEC §17 SEC-03, ADR-0028). Ingress is denied: nothing has a
-reason to connect to a controller that only polls outward.
+It does not call the LLM Gateway: a Worker that could reach it would be a second path into a boundary it is supposed to
+fence (SPEC §17 SEC-03, ADR-0028). Every other ingress is denied.
 */ -}}
 {{- $workspace := .Values.workspace | default dict -}}
 {{- $dns := $workspace.dns | default dict -}}
@@ -30,7 +31,17 @@ spec:
   policyTypes:
     - Ingress
     - Egress
-  ingress: []
+  ingress:
+    # Only attempt namespaces reach this Service. The label is the one every attempt namespace carries
+    # (`WorkspaceLabels`), so a platform pod or the cloud host has no matching rule and stays denied. The per-run
+    # capability the surface requires is what keeps one attempt from spending the Worker's credential for another.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              app.kubernetes.io/name: boundwright-workspace
+      ports:
+        - protocol: TCP
+          port: {{ int .Values.controlSurface.port }}
   egress:
     - to:
         - namespaceSelector:

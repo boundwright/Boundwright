@@ -118,6 +118,14 @@ public sealed class WorkspaceTemplate(WorkspaceOptions options, WorkspaceAgentOp
                             Cidrs = options.Gateway.Cidrs,
                             Ports = [new WorkspacePeerPort("TCP", options.Gateway.Port)],
                         },
+                    // The Worker's control surface. The assigned Supervisor reaches the Control Plane through it, so
+                    // this is the one arrow out of the attempt namespace besides the Gateway and the proxy, and it
+                    // points at the trusted in-cluster Worker rather than the cloud host (SPEC §6.2, ADR-0045).
+                    new WorkspacePeerSpec
+                    {
+                        Namespace = Required(options.Worker.Namespace, $"{nameof(options.Worker)}:{nameof(options.Worker.Namespace)}"),
+                        Ports = [new WorkspacePeerPort("TCP", options.Worker.Port)],
+                    },
                     // DNS answers on UDP 53 and, for truncated responses, TCP 53. Resolvers query UDP first, so
                     // a policy that allowed only TCP would drop name resolution inside the workspace.
                     new WorkspacePeerSpec
@@ -153,6 +161,11 @@ public sealed class WorkspaceTemplate(WorkspaceOptions options, WorkspaceAgentOp
                     Name = secretName,
                     AttemptToken = lease.AttemptToken ?? string.Empty,
                     InstallationToken = lease.InstallationToken ?? string.Empty,
+                },
+                ControlSurfaceSecret = new WorkspaceControlSurfaceSecretSpec
+                {
+                    Name = AttemptWorkspaceNames.ControlSurfaceSecret(attemptId, leaseEpoch),
+                    Capability = lease.ControlSurfaceToken ?? string.Empty,
                 },
                 Agent = new WorkspaceAgentSpec
                 {

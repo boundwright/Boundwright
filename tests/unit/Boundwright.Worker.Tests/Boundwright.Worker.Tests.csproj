@@ -5,6 +5,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../../../src/Boundwright.Worker/Boundwright.Worker.csproj" />
     <ProjectReference Include="../../../src/Boundwright.Contracts/Boundwright.Contracts.csproj" />
   </ItemGroup>

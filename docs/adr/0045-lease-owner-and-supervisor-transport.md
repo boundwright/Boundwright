@@ -2,11 +2,11 @@
 
 |                  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Status**       | Accepted; slice 4 (the bridge) implemented and tested                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| **Status**       | Accepted; slices 2 (the control surface) and 4 (the bridge) implemented and tested                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | **Date**         | 2026-12-10                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | **Spec**         | [§6.2 What talks to what](../../SPEC.md#62-what-talks-to-what) · [§11.2 AgentRun](../../SPEC.md#112-agentrun) · [§11.3 Leases and fencing](../../SPEC.md#113-leases-and-fencing) · [§16.7 Supervisor](../../SPEC.md#167-agent-supervisor-and-runtime-adapter-net) · [§16.8 Kubernetes lifecycle](../../SPEC.md#168-kubernetes-lifecycle) · [§20.2 LC-09](../../SPEC.md#202-lifecycle-lc) · [§27 Contract status](../../SPEC.md#27-contract-status)                                                                                                                                              |
 | **Related**      | [ADR-0021](0021-lease-lifecycle-and-expiry.md) leases · [ADR-0029](0029-supervisor-fake-runtime-adapter.md) the Supervisor and its start report · [ADR-0041](0041-pi-rpc-runtime-adapter.md) the Pi RPC adapter · [ADR-0043](0043-pi-immediate-steering-extension-channel.md) the steering channel · [ADR-0044](0044-supervisor-is-a-separate-image.md) the Supervisor image · [ADR-0028](0028-worker-workspace-reconciler.md) the workspace reconciler · [issue #74](https://github.com/boundwright/Boundwright/issues/74) · [issue #87](https://github.com/boundwright/Boundwright/issues/87) |
-| **Verification** | Slice 4 is implemented: `images/agent-pi/agent` is the agent-side app, `PiBridgeTransport` is the Supervisor side, `PiRpcAgentRuntimeBridgeTests` re-runs the adapter's protocol suite over the bridge, `PiBridgeContractTests` asserts loopback-only binding, the start-frame allowlist, and a refused start when the bridge is unreachable, and [`examples/pod-loopback`](../../examples/pod-loopback) proves the two-namespace shape with Docker. The Worker-side slices stay `Designed` in [§27](../../SPEC.md#27-contract-status).                                                         |
+| **Verification** | Slice 2 is implemented: [`WorkerControlSurfaceTests`](../../tests/unit/Boundwright.Worker.Tests/WorkerControlSurfaceTests.cs) proves the tuple and per-run capability check, the Worker-only credential, a missing or wrong capability refused before the fake Control Plane records a call, a stale epoch refused there too, and a verbatim `409`/`200`; [`AssignedRunLeaseTests`](../../tests/unit/Boundwright.Worker.Tests/AssignedRunLeaseTests.cs) and [`ControlSurfaceCapabilityTests`](../../tests/unit/Boundwright.Worker.Tests/ControlSurfaceCapabilityTests.cs) cover the fence and derivation, and `scripts/worker/verify-worker-rbac.sh` asserts the singleton ClusterIP-only Service, loopback-and-Pod-IP binding, and attempt-namespace ingress. Slice 4 is implemented: `images/agent-pi/agent` is the agent-side app, `PiBridgeTransport` is the Supervisor side, `PiRpcAgentRuntimeBridgeTests` re-runs the adapter's protocol suite over the bridge, `PiBridgeContractTests` asserts loopback-only binding, the start-frame allowlist, and a refused start when the bridge is unreachable, and [`examples/pod-loopback`](../../examples/pod-loopback) proves the two-namespace shape with Docker. Slice 3 (the Supervisor assigned mode) stays `Designed` in [§27](../../SPEC.md#27-contract-status).                                                         |
 
 ## Context
 
@@ -35,7 +35,7 @@ This rejects the "Supervisor claims and the Worker provisions on a signal" optio
 
 ### The Worker speaks for the Supervisor: one in-cluster control surface, no cloud credential in `ws-per-attempt`
 
-The Worker exposes a control surface inside its own namespace, and the Supervisor reaches the Control Plane only through it. The Supervisor presents `(runId, leaseId, leaseEpoch)`; the Worker checks that tuple against the lease it *holds* and then makes the Control Plane call itself, with the Worker's credential. The calls are the five the Supervisor makes today: report started, report finished, pull commands, acknowledge a command, and the registration heartbeat the Worker already owns.
+The Worker exposes a control surface inside its own namespace, and the Supervisor reaches the Control Plane only through it. The Supervisor presents `(runId, leaseId, leaseEpoch)` and the per-run capability from the Supervisor-only capability Secret; the Worker checks both against the lease it *holds* and then makes the Control Plane call itself, with the Worker's credential. The calls are the five the Supervisor makes today: report started, report finished, pull commands, acknowledge a command, and the registration heartbeat the Worker already owns.
 
 ```mermaid
 sequenceDiagram
@@ -46,14 +46,14 @@ sequenceDiagram
 
     WC->>CP: claim (worker JWT) → Pending → Starting
     CP-->>WC: lease + attempt token + installation token + steer key
-    WC->>WC: create namespace, Secret, Job (2 containers)
-    SUP->>WC: report started (runId, leaseId, epoch)
+    WC->>WC: create namespace, credential Secret, capability Secret, Job (2 containers)
+    SUP->>WC: report started (runId, leaseId, epoch, capability)
     WC->>CP: POST …/started (worker JWT, leaseId, epoch)
     WC-->>SUP: 200 Running
     SUP->>AGT: bridge: spawn pi, relay JSONL
-    SUP->>WC: pull commands, acknowledge
+    SUP->>WC: pull commands, acknowledge (capability)
     WC->>CP: GET …/commands, POST …/acknowledgement (worker JWT)
-    SUP->>WC: report finished (runId, leaseId, epoch, outcome)
+    SUP->>WC: report finished (runId, leaseId, epoch, outcome, capability)
     WC->>CP: POST …/finished (worker JWT, leaseId, epoch, outcome)
     WC-->>SUP: 200 Finished
 ```
@@ -61,13 +61,13 @@ sequenceDiagram
 What this buys, and why it is the decision rather than an implementation choice:
 
 1. **No exception to SPEC §6.2.** The only arrow out of `ws-per-attempt` is `→ platform:Worker`, the same class as the existing Agent → Workspace API arrow. The agent container cannot reach the Control Plane because nothing in the Pod needs to, so the NetworkPolicy is default-deny with one peer, and the same-Pod caveat the issue asked us to document has nothing to caveat.
-2. **No new credential, and no new issuer.** The Worker already authenticates; the Supervisor holds a tuple, not a token. This is the only option that works with the Development issuer and remains correct when ADR-0003 is replaced.
+2. **No new issuer, and no cloud credential in the attempt.** The Worker already authenticates. The Supervisor holds the tuple plus a capability *derived* from the Worker's credential and that tuple; it is minted by nobody and is not a Control Plane token. Deriving it also means the Worker can reproduce it after a restart instead of keeping a second credential ledger. Only the Supervisor container receives it; the agent container does not. This is the only shape that works with the Development issuer and remains correct when ADR-0003 is replaced.
 3. **The fence is unchanged.** The Worker's credential is the leaseholder's credential by construction, and it forwards the `(leaseId, leaseEpoch)` the Supervisor presented. A Supervisor with the wrong epoch is refused *by the Worker* before a request leaves the cluster, and again by the Control Plane.
 4. **One place can be wrong about who holds a run.** A lapsed lease is the Worker's to notice; there is no second loop with a second opinion.
 
 The rejected options, and their cost:
 
-- **Lease-scoped token minted at claim.** The most conventional answer, and the one the issue assumed. It requires a mint on a Development-only issuer, and it puts a Control Plane route in the attempt namespace that the agent inherits. It is the fallback if the Worker surface proves unworkable.
+- **A lease-scoped token minted at claim.** The most conventional answer, and the one the issue assumed. It requires a mint on a Development-only issuer, and it puts a Control Plane route in the attempt namespace that the agent inherits. The capability above is deliberately *not* this: it is derived inside the Worker, not issued by the Control Plane.
 - **Handing down the Worker's full JWT.** Smallest code, and wrong: a compromised Supervisor could claim *other* runs, which the fence exists to prevent.
 - **One container, two uids.** Keeps the pipes, and a cross-uid read of `/proc/<pid>/environ` fails, so it is not insecure. It does not remove the cloud route from the agent's Pod, it needs `CAP_SETUID`, and it reverses ADR-0044. Rejected in favour of the sidecar.
 
@@ -79,7 +79,7 @@ The bridge is the adapter's transport, not Pi's protocol, so it belongs to the S
 
 ### The attempt credentials reach the containers as files, not environment variables
 
-The Worker creates one Secret per attempt and mounts it into both containers. The Supervisor reads the attempt token from its file when it writes `models.json`; the agent container reads the installation token the way its entrypoint expects it. This keeps [ADR-0039](0039-installation-token-sealed-at-rest.md)'s rule (never a literal in a Job spec, never in an image) and [ADR-0044](0044-supervisor-is-a-separate-image.md)'s rule (the Control Plane bearer token is a file, not an environment variable).
+The Worker creates a credential Secret per attempt for the attempt and installation tokens, and a **separate** capability Secret for the Supervisor's control-surface value. The Supervisor reads the attempt token when it writes `models.json` and reads the capability only from its own Secret; the agent container reads the installation token the way its entrypoint expects it and has no mount or item for the capability Secret. Keeping the two Secrets separate is what makes "only the Supervisor receives the capability" a structural property rather than a comment. This keeps [ADR-0039](0039-installation-token-sealed-at-rest.md)'s rule (never a literal in a Job spec, never in an image) and [ADR-0044](0044-supervisor-is-a-separate-image.md)'s rule (the Control Plane bearer token is a file, not an environment variable).
 
 ## Consequences
 
@@ -95,7 +95,7 @@ The Worker creates one Secret per attempt and mounts it into both containers. Th
 This ADR is a decision; each slice names the test that proves its half. Until the first lands, the Pod shape is `Designed`, and the existing `SupervisorLoopTests` keep passing against the current in-process shape.
 
 - **Worker claims, Supervisor does not.** A test asserts a second claim for the same run is refused while the Worker holds it, and that the Supervisor's startup with no assignment throws rather than claiming. The lease-fence tests in `Boundwright.ControlPlane.Tests` cover the refusal; the Supervisor half replaces `SupervisorLoopTests`' claim cases.
-- **The Worker speaks for the Supervisor.** A fake Control Plane observes exactly one client with the Worker's credential, and a Supervisor call with a stale epoch is refused before it reaches that client.
+- **The Worker speaks for the Supervisor.** A fake Control Plane observes exactly one client with the Worker's credential; a call with a stale epoch is refused before it reaches that client, and a caller without the assignment's capability is refused before the tuple is even forwarded.
 - **The bridge carries the adapter's protocol.** The existing `PiRpcAgentRuntimeTests` run against a scripted `pi` reached over the bridge instead of a pipe, so the framing, handshake, steering refusal, and process-tree reaping assertions are re-run, not rewritten. Implemented as `PiRpcAgentRuntimeBridgeTests`, a subclass of `PiRpcAgentRuntimeProcessTests` that changes only `ConfigureTransport`.
 - **No cloud route from the attempt namespace.** A rendered NetworkPolicy test asserts the `ws-per-attempt` policies name the Worker peer and no cloud host, and a negative control removes the Worker peer and requires the render to fail.
 
@@ -104,7 +104,7 @@ This ADR is a decision; each slice names the test that proves its half. Until th
 Filed separately, in dependency order, because each is one pull request:
 
 1. **Worker creates the attempt Job** — [#74](https://github.com/boundwright/Boundwright/issues/74); the prerequisite.
-2. **Worker control surface for an assigned run** — the five calls, the tuple check, and the fake-Control-Plane test.
+2. **Worker control surface for an assigned run** — **implemented**: the five calls, the tuple and per-run capability check, the singleton ClusterIP Service and network policy, the fake-Control-Plane test, and [SPEC §6.2](../../SPEC.md#62-what-talks-to-what)'s Supervisor → Worker arrow. The Supervisor-side slice is next; it reads the capability from the Supervisor-only Secret.
 3. **Supervisor assigned mode** — delete the claim branch, read the assignment, point its clients at the Worker surface.
 4. **Pi bridge over Pod loopback** — **implemented** ([#124](https://github.com/boundwright/Boundwright/issues/124)): the
    agent-side app at [`images/agent-pi/agent`](../../images/agent-pi/agent), `PiBridgeTransport` and

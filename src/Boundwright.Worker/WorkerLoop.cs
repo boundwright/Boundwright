@@ -37,7 +37,8 @@ public sealed class WorkerLoop(
     TimeProvider timeProvider,
     ILogger<WorkerLoop> logger,
     WorkspaceReconciler? workspaces = null,
-    IAgentCommandDispatcher? dispatcher = null) : BackgroundService
+    IAgentCommandDispatcher? dispatcher = null,
+    IAssignedRunLease? assignedRun = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -105,6 +106,13 @@ public sealed class WorkerLoop(
                     // even when the cursor goes back to zero. SPEC §16.4.
                     cursor = 0;
 
+                    if (held is not null)
+                    {
+                        // The control surface must be able to speak for the run as soon as the Worker owns it: the Job
+                        // that starts the Supervisor is rendered from this lease. SPEC §11.3, ADR-0045.
+                        held = WithControlSurface(held);
+                    }
+
                     if (held is not null && workspaces is not null)
                     {
                         // Provision before treating the run as usable: a run whose namespace does not
@@ -121,6 +129,7 @@ public sealed class WorkerLoop(
                                 break;
                             }
 
+                            assignedRun?.Clear(held);
                             held = null;
                         }
                         else if (provision is ProvisionDecision.FailClosed)
@@ -129,6 +138,7 @@ public sealed class WorkerLoop(
                             if (await StopWorkspaceAsync(held, stoppingToken) is WorkspaceStopResult.Stopped)
                             {
                                 await ReleaseAsync(held);
+                                assignedRun?.Clear(held);
                                 held = null;
                             }
 
@@ -153,11 +163,12 @@ public sealed class WorkerLoop(
                         break;
                     }
 
+                    assignedRun?.Clear(previousHold);
                     held = null;
                     continue;
                 }
 
-                held = renewed;
+                held = WithControlSurface(renewed);
 
                 if (workspaces is not null)
                 {
@@ -175,6 +186,7 @@ public sealed class WorkerLoop(
                             break;
                         }
 
+                        assignedRun?.Clear(held);
                         held = null;
                         continue;
                     }
@@ -185,6 +197,7 @@ public sealed class WorkerLoop(
                         if (await StopWorkspaceAsync(held, stoppingToken) is WorkspaceStopResult.Stopped)
                         {
                             await ReleaseAsync(held);
+                            assignedRun?.Clear(held);
                             held = null;
                         }
 
@@ -213,6 +226,11 @@ public sealed class WorkerLoop(
         finally
         {
             await ShutdownAsync(held, authorityDenied);
+
+            if (held is not null)
+            {
+                assignedRun?.Clear(held);
+            }
         }
     }
 
@@ -663,6 +681,25 @@ public sealed class WorkerLoop(
                 application.Detail),
             var outcome => throw new InvalidOperationException($"Unhandled command application outcome {outcome}."),
         };
+    }
+
+    /// <summary>
+    /// Attaches the per-run capability the Supervisor must present and records it with the assignment. The capability is
+    /// a deterministic function of the held tuple and the Worker's own credential, so a renewal or restart keeps the same
+    /// value and the purpose-built Secret converges rather than rotating under a live Supervisor. When no control
+    /// surface is wired, the lease is returned unchanged.
+    /// SPEC §11.3, ADR-0045.
+    /// </summary>
+    private WorkerLease WithControlSurface(WorkerLease lease)
+    {
+        if (assignedRun is null)
+        {
+            return lease;
+        }
+
+        var capability = ControlSurfaceCapability.For(options, lease);
+        assignedRun.Assign(lease, capability);
+        return lease with { ControlSurfaceToken = capability };
     }
 
     /// <summary>

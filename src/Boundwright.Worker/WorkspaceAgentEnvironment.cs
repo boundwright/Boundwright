@@ -1,7 +1,7 @@
 namespace Boundwright.Worker;
 
 /// <summary>
-/// The one environment contract between the Worker and the agent image. It names the two Secret keys and the exact
+/// The one environment contract between the Worker and the attempt's containers. It names the Secret keys and the exact
 /// variables the Job sets, so a render test and the renderer cannot drift on a spelling (SPEC §17 SEC-06).
 /// </summary>
 /// <remarks>
@@ -23,4 +23,5 @@ public static class WorkspaceAgentEnvironment
 
     public const string AttemptTokenSecretKey = "attempt-token";
     public const string InstallationTokenSecretKey = "installation-token";
+    public const string ControlSurfaceCapabilitySecretKey = "control-surface-capability";
 }

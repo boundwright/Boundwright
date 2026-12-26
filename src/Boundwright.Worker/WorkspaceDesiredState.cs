@@ -42,6 +42,12 @@ public sealed record WorkspaceDesiredState
     public WorkspaceAgentSecretSpec? AgentSecret { get; init; }
 
     /// <summary>
+    /// The Supervisor-only Secret carrying the per-run capability. It is separate from <see cref="AgentSecret"/> so a
+    /// projected mount of the Supervisor's Secret cannot put the capability in the agent container (ADR-0045).
+    /// </summary>
+    public WorkspaceControlSurfaceSecretSpec? ControlSurfaceSecret { get; init; }
+
+    /// <summary>
     /// Never renders a credential. A generated record text would include the nested Secret's values, and this value is
     /// logged on the failure paths. The Secret itself overrides <c>ToString</c> for the same reason.
     /// </summary>
@@ -127,14 +133,21 @@ public sealed record WorkspaceDesiredState
     {
         ValidateAgent(Agent);
 
-        if ((Agent is null) != (AgentSecret is null))
+        if ((Agent is null) != (AgentSecret is null)
+            || (Agent is null) != (ControlSurfaceSecret is null))
         {
-            throw new InvalidOperationException("A workspace must render the agent Job and its Secret together, or neither. SPEC §17 SEC-06.");
+            throw new InvalidOperationException("A workspace must render the agent Job, its credential Secret, and the Supervisor capability Secret together, or neither. SPEC §17 SEC-06, ADR-0045.");
         }
 
         if (Agent is { } job && AgentSecret is { } secret && job.SecretName != secret.Name)
         {
             throw new InvalidOperationException("The attempt Job must reference the same purpose-built Secret the workspace renders (SPEC §17 SEC-06).");
+        }
+
+        if (ControlSurfaceSecret is { } capability
+            && (string.IsNullOrWhiteSpace(capability.Name) || capability.Name == AgentSecret?.Name))
+        {
+            throw new InvalidOperationException("The Supervisor capability must live in its own named Secret, never the agent credential Secret (ADR-0045).");
         }
 
         ArgumentException.ThrowIfNullOrWhiteSpace(Namespace);

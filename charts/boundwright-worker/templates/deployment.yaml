@@ -4,6 +4,14 @@ a projected Secret file: a file is not in /proc/<pid>/environ, cannot be inherit
 `docker inspect` (SPEC §17 SEC-06). The token's `sub` must equal `controlPlane.workerId`, or the Control Plane refuses
 every call as another identity (ADR-0003, ADR-0025).
 */ -}}
+{{- /*
+The Worker holds at most one lease, in process memory, and the control surface's Service must reach that process. More
+than one replica would let the Service route a Supervisor to a Worker that cannot answer for the run. Keep it a
+singleton until the tuple lookup is shared (ADR-0045).
+*/ -}}
+{{- if ne (int .Values.replicaCount) 1 -}}
+{{- fail "boundwright-worker is a singleton: replicaCount must be 1 because the held lease and control surface are process-local (ADR-0045)" -}}
+{{- end -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -37,7 +45,21 @@ spec:
         - name: worker
           image: {{ include "boundwright-worker.image" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            # The control surface's only ingress is the attempt namespace's allow-policy, and the Service is
+            # ClusterIP; no node port or host port is published. SPEC §6.2, ADR-0045.
+            - name: control
+              containerPort: {{ int .Values.controlSurface.port }}
+              protocol: TCP
           env:
+            # Bind loopback and this Pod's address, not 0.0.0.0: the Service can reach the Pod IP and another host
+            # cannot, while a local run uses 127.0.0.1 from appsettings.json. ADR-0045.
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: ASPNETCORE_URLS
+              value: "http://127.0.0.1:{{ int .Values.controlSurface.port }};http://$(POD_IP):{{ int .Values.controlSurface.port }}"
             - name: Worker__ControlPlane__BaseUrl
               value: {{ required "controlPlane.baseUrl is required" .Values.controlPlane.baseUrl | quote }}
             - name: Worker__ControlPlane__WorkerId
@@ -106,6 +128,10 @@ spec:
               {{- else }}
               value: {{ .Values.workspace.gateway.baseUrl | quote }}
               {{- end }}
+            - name: Worker__Workspace__Worker__Namespace
+              value: {{ .Values.workspace.worker.namespace | default .Values.namespace | quote }}
+            - name: Worker__Workspace__Worker__Port
+              value: {{ int .Values.controlSurface.port | quote }}
             - name: Worker__Workspace__Dns__Namespace
               value: {{ .Values.workspace.dns.namespace | quote }}
             - name: Worker__Workspace__Dns__Port

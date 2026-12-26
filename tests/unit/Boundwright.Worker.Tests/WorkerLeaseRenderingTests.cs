@@ -20,13 +20,16 @@ public sealed class WorkerLeaseRenderingTests
             AttemptId: "attempt-1",
             TaskId: 1,
             InstallationToken: "ghs_installation_token_plaintext",
-            SteerKey: "steer-key-plaintext");
+            SteerKey: "steer-key-plaintext",
+            ControlSurfaceToken: "control-capability-plaintext");
 
         var rendered = lease.ToString();
 
         Assert.DoesNotContain("attempt-token-plaintext", rendered, StringComparison.Ordinal);
         Assert.DoesNotContain("ghs_installation_token_plaintext", rendered, StringComparison.Ordinal);
         Assert.DoesNotContain("steer-key-plaintext", rendered, StringComparison.Ordinal);
+        Assert.DoesNotContain("control-capability-plaintext", rendered, StringComparison.Ordinal);
         Assert.Contains("steerKey=present", rendered, StringComparison.Ordinal);
+        Assert.Contains("controlSurfaceToken=present", rendered, StringComparison.Ordinal);
     }
 }

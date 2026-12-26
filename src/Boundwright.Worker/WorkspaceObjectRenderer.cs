@@ -245,6 +245,39 @@ public static class WorkspaceObjectRenderer
     }
 
     /// <summary>
+    /// The Supervisor-only capability Secret. It is a separate object from the agent credential Secret, so the natural
+    /// "mount this Secret" hand-over to the Supervisor cannot also hand the capability to the agent. The key is named by
+    /// <see cref="WorkspaceAgentEnvironment.ControlSurfaceCapabilitySecretKey"/> so the future Supervisor container and
+    /// this renderer cannot drift. SPEC §17 SEC-06, ADR-0045.
+    /// </summary>
+    public static V1Secret ControlSurfaceSecret(WorkspaceDesiredState desired)
+    {
+        ArgumentNullException.ThrowIfNull(desired);
+
+        var secret = desired.ControlSurfaceSecret
+            ?? throw new InvalidOperationException("The desired state carries no Supervisor capability Secret to render.");
+        var agent = desired.Agent
+            ?? throw new InvalidOperationException("The capability Secret must be rendered with the attempt Job that uses it.");
+
+        return new V1Secret
+        {
+            ApiVersion = ApiVersion,
+            Kind = "Secret",
+            Type = "Opaque",
+            Metadata = new V1ObjectMeta
+            {
+                Name = secret.Name,
+                NamespaceProperty = desired.Namespace,
+                Labels = LabelsWith(desired, "control-surface", agent.LeaseEpoch),
+            },
+            StringData = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [WorkspaceAgentEnvironment.ControlSurfaceCapabilitySecretKey] = secret.Capability,
+            },
+        };
+    }
+
+    /// <summary>
     /// The agent Job. One container, the operator's image, the attempt's workspace PVC mounted at the documented path,
     /// and the same hardened context the namespace enforces: non-root at the image's uid, no privilege escalation, every
     /// capability dropped, the runtime seccomp profile — and no ServiceAccount token, because an agent has no reason to

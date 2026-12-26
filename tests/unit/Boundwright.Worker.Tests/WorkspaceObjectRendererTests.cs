@@ -56,16 +56,16 @@ public sealed class WorkspaceObjectRendererTests
         var policy = WorkspaceObjectRenderer.AllowPolicy(Desired());
 
         Assert.Equal(["Egress"], policy.Spec.PolicyTypes);
-        Assert.Equal(3, policy.Spec.Egress.Count);
+        Assert.Equal(4, policy.Spec.Egress.Count);
 
-        // The peer set is exactly what the operator configured: proxy, Gateway, and DNS. No fourth peer and no
-        // duplicate — an unconfigured namespace would be a rule nobody asked for. SPEC §17 SEC-03.
+        // The peer set is exactly what the operator configured: proxy, Gateway, Worker control surface, and DNS. No
+        // fifth peer — an unconfigured namespace would be a rule nobody asked for. SPEC §6.2, §17 SEC-03, ADR-0045.
         var selectedNamespaces = policy.Spec.Egress
             .SelectMany(rule => rule.To)
             .Select(peer => peer.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"])
             .ToList();
 
-        Assert.Equal(["platform", "llm-gateway", "kube-system"], selectedNamespaces);
+        Assert.Equal(["platform", "llm-gateway", "platform", "kube-system"], selectedNamespaces);
 
         // No IPBlock anywhere: a CIDR rule is how a workspace would reach the internet without the proxy. An
         // empty namespace label map would select every namespace, so every peer must carry exactly the one
@@ -110,7 +110,7 @@ public sealed class WorkspaceObjectRendererTests
 
         Assert.Equal("192.168.65.254/32", gateway.IpBlock.Cidr);
         Assert.Null(gateway.NamespaceSelector);
-        Assert.Equal(3, policy.Spec.Egress.Count);
+        Assert.Equal(4, policy.Spec.Egress.Count);
     }
 
     [Fact]
@@ -124,6 +124,39 @@ public sealed class WorkspaceObjectRendererTests
         var port = Assert.Single(gateway.Ports);
         Assert.Equal("TCP", port.Protocol);
         Assert.Equal("8080", port.Port.ToString());
+    }
+
+    [Fact]
+    public void TheAllowPolicy_AdmitsTheWorkerControlSurface_AndNoCloudHost()
+    {
+        // The assigned Supervisor reaches the Control Plane only through the Worker's control surface, so the attempt
+        // namespace needs the Worker peer and no cloud host. The Worker's namespace is configuration, not a constant.
+        // SPEC §6.2, §17 SEC-03, ADR-0045.
+        var state = new WorkspaceTemplate(new WorkspaceOptions
+        {
+            Enabled = true,
+            StorageClass = "local-path",
+            EgressProxy = new WorkspaceEgressProxyOptions { Namespace = "platform", Port = 3128, Url = "http://boundwright-egress.platform.svc.cluster.local:3128" },
+            Gateway = new WorkspaceGatewayOptions { Namespace = "llm-gateway", Port = 8080, BaseUrl = "http://llm-gateway.llm-gateway.svc.cluster.local:8080/v1" },
+            Worker = new WorkspaceWorkerOptions { Namespace = "worker-ns", Port = 8081 },
+            Dns = new WorkspaceDnsOptions { Namespace = "kube-system", Port = 53 },
+        }, new WorkspaceAgentOptions()).Render(1, "attempt-1");
+
+        var policy = WorkspaceObjectRenderer.AllowPolicy(state);
+        var worker = Assert.Single(
+            policy.Spec.Egress.SelectMany(rule => rule.To),
+            peer => peer.NamespaceSelector?.MatchLabels["kubernetes.io/metadata.name"] == "worker-ns");
+
+        Assert.Equal(["kubernetes.io/metadata.name"], worker.NamespaceSelector.MatchLabels.Keys.ToList());
+        Assert.Null(worker.IpBlock);
+
+        var workerRule = policy.Spec.Egress.Single(rule =>
+            rule.To.Any(peer => peer.NamespaceSelector?.MatchLabels["kubernetes.io/metadata.name"] == "worker-ns"));
+        Assert.Equal(["TCP/8081"], workerRule.Ports.Select(port => $"{port.Protocol}/{port.Port}"));
+
+        // No rule in the attempt namespace names the cloud Control Plane. Only the Gateway can be an off-cluster CIDR,
+        // and this configuration keeps it in a namespace, so there is no IPBlock at all.
+        Assert.DoesNotContain(policy.Spec.Egress.SelectMany(rule => rule.To), peer => peer.IpBlock is not null);
     }
 
     [Fact]

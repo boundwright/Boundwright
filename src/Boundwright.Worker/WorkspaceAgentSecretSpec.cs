@@ -1,9 +1,10 @@
 namespace Boundwright.Worker;
 
 /// <summary>
-/// The purpose-built Secret the attempt Pod reads its two credentials from. It exists for exactly the life of the
-/// Job's epoch and is deleted with the namespace; no token is written into the Job spec or the image (SPEC §17
-/// SEC-06, ADR-0028).
+/// The purpose-built Secret the attempt Pod reads its two credentials from. The Supervisor's per-run capability lives in
+/// its own Secret so this one can never be mounted into the agent with it. It exists for exactly the life of the Job's
+/// epoch and is deleted with the namespace; no token is written into the Job spec or the image (SPEC §17 SEC-06,
+/// ADR-0028, ADR-0045).
 /// </summary>
 /// <remarks>
 /// The values are the lease's plaintext credentials for the moment of apply. A generated record text would render

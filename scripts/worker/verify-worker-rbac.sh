@@ -6,6 +6,10 @@
 # this script renders the chart and compares its rules with the permission list the Worker itself holds. The list is read
 # out of the source, not restated here: a second copy in a script is the drift the gate exists to catch.
 #
+# The same rendered chart is also asserted for the control surface's exposure: a ClusterIP Service with no node port,
+# Kestrel bound to loopback and the Pod IP rather than 0.0.0.0, no host port, ingress from attempt namespaces only, and
+# a failed render for a second replica because the held lease is process-local (ADR-0045).
+#
 # Two directions are asserted, and a third is the negative control that proves the comparison can fail:
 #
 #   1. Every permission the Worker asks for is granted by the rendered ClusterRole.
@@ -148,6 +152,58 @@ ruby -rjson -e '
   end
 ' "$workdir/manifest.json" && pass "the ClusterRole names no api group beyond the Worker's own" \
   || fail "the ClusterRole names an api group no Worker call uses"
+
+echo "== 5. the control surface is a ClusterIP Service, never a node port"
+ruby -rjson -e '
+  docs = JSON.parse(File.read(ARGV[0]))
+  service = docs.find { |d| d["kind"] == "Service" } or abort("no Worker Service rendered")
+  spec = service["spec"] || {}
+  problems = []
+  problems << "type is #{spec["type"]}" unless spec["type"] == "ClusterIP"
+  problems << "nodePort is set" if (spec["ports"] || []).any? { |port| port.key?("nodePort") }
+  problems << "externalIPs is set" if spec.key?("externalIPs")
+  problems << "loadBalancerIP is set" if spec.key?("loadBalancerIP")
+  problems << "externalName is set" if spec.key?("externalName")
+  unless problems.empty?
+    warn problems.join("; ")
+    exit 1
+  end
+' "$workdir/manifest.json" && pass "the Worker Service is ClusterIP with no node port or external address" \
+  || fail "the Worker Service exposes the control surface outside the cluster"
+
+echo "== 6. the Worker binds loopback and the Pod IP, and admits only attempt namespaces"
+ruby -rjson -e '
+  docs = JSON.parse(File.read(ARGV[0]))
+  deployment = docs.find { |d| d["kind"] == "Deployment" } or abort("no Worker Deployment rendered")
+  container = (deployment.dig("spec", "template", "spec", "containers") || []).first or abort("no Worker container")
+  env = (container["env"] || []).to_h { |entry| [entry["name"], entry] }
+  urls = env.dig("ASPNETCORE_URLS", "value") or abort("ASPNETCORE_URLS is not set")
+  abort("the Worker binds 0.0.0.0: #{urls}") if urls.include?("0.0.0.0")
+  abort("the Worker does not bind the Pod IP: #{urls}") unless urls.include?("$(POD_IP)")
+  abort("the Worker does not bind loopback: #{urls}") unless urls.include?("127.0.0.1")
+  port = (container["ports"] || []).find { |entry| entry["name"] == "control" } or abort("no control port")
+  abort("the control port has a hostPort") if port.key?("hostPort")
+
+  policy = docs.find { |d| d["kind"] == "NetworkPolicy" } or abort("no Worker NetworkPolicy rendered")
+  ingress = policy.dig("spec", "ingress") || []
+  worker_ingress = ingress.any? do |rule|
+    (rule["from"] || []).any? do |peer|
+      peer.dig("namespaceSelector", "matchLabels", "app.kubernetes.io/name") == "boundwright-workspace"
+    end &&
+      (rule["ports"] || []).any? { |entry| entry["port"].to_i == port["containerPort"].to_i }
+  end
+  abort("the Worker NetworkPolicy admits no attempt namespace on the control port") unless worker_ingress
+' "$workdir/manifest.json" && pass "the Worker binds loopback and the Pod IP, has no host port, and admits attempt namespaces" \
+  || fail "the Worker control surface's binding or ingress is wider than an attempt namespace"
+
+echo "== 7. the Worker refuses more than one replica"
+# The lease and the control surface's assignment are process-local, so a second replica is a Worker that cannot answer
+# for the run the Service routes to it. The chart must fail the render rather than accept a value it cannot honour.
+if helm template "$release" "$chart" --set replicaCount=2 >"$workdir/two-replicas.txt" 2>&1; then
+  fail "the chart rendered two Worker replicas even though the held lease is process-local"
+else
+  pass "the chart refuses more than one Worker replica"
+fi
 
 echo
 if [[ "$failures" -eq 0 ]]; then

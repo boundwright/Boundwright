@@ -54,7 +54,8 @@ public sealed class WorkerLoopWorkspaceTests
         ILeaseClient leases,
         WorkspaceReconciler workspaces,
         out AutoAdvancingTimeProvider clock,
-        ICommandClient? commands = null)
+        ICommandClient? commands = null,
+        IAssignedRunLease? assignedRun = null)
     {
         clock = new AutoAdvancingTimeProvider(Now);
         var options = new WorkerControlPlaneOptions
@@ -73,7 +74,8 @@ public sealed class WorkerLoopWorkspaceTests
             options,
             clock,
             NullLogger<WorkerLoop>.Instance,
-            workspaces);
+            workspaces,
+            assignedRun: assignedRun);
     }
 
     private static WorkerLease Lease(long epoch = 1) =>
@@ -117,6 +119,40 @@ public sealed class WorkerLoopWorkspaceTests
         Assert.Equal(AttemptWorkspaceNames.Namespace("attempt-1"), cluster.Applied[0].Namespace);
         Assert.Single(controlPlane.Recorded);
         Assert.Equal((1L, AttemptWorkspaceNames.Namespace("attempt-1")), (controlPlane.Recorded[0].LeaseEpoch, controlPlane.Recorded[0].WorkspaceId));
+    }
+
+    [Fact]
+    public async Task TheRenderedControlSurfaceSecret_CarriesTheCapabilityTheSurfaceExpects()
+    {
+        var leases = new FakeLeaseClient();
+        leases.Enqueue(new LeaseAcquisition.Acquired(Lease() with { Deadline = DateTimeOffset.UtcNow.AddMinutes(90) }));
+        var cluster = new FakeWorkspaceCluster();
+        var controlPlane = new FakeWorkspaceControlPlaneClient();
+        var agent = new WorkspaceAgentOptions
+        {
+            Enabled = true,
+            Image = "ghcr.io/boundwright/boundwright/agent-pi-dotnet@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        };
+        var assigned = new AssignedRunLease();
+        var loop = CreateLoop(leases, CreateReconciler(cluster, controlPlane, agent), out _, assignedRun: assigned);
+
+        await RunUntilAsync(loop, () => cluster.Applied.Count > 0);
+
+        // The capability the Supervisor will present is the one the Worker recorded for the assignment and wrote to the
+        // Supervisor-only capability Secret. It is derived, not a second ledger, and the agent container never receives
+        // it. SPEC §11.3, ADR-0045.
+        var capability = Assert.Single(cluster.Applied).ControlSurfaceSecret!.Capability;
+        Assert.Equal(64, capability.Length);
+        Assert.Equal(
+            capability,
+            ControlSurfaceCapability.For(
+                new WorkerControlPlaneOptions
+                {
+                    BaseUrl = "http://control-plane.test",
+                    WorkerId = "worker-a",
+                    Token = "token",
+                },
+                Lease()));
     }
 
     [Fact]
