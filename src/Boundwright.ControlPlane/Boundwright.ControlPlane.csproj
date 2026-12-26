@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <!-- dotnet user-jwts stores the Development signing key here; the login issuer reads the same key. ADR-0003. -->
+    <UserSecretsId>50759b91-256e-47d1-87e8-e7a25d017b92</UserSecretsId>
+  </PropertyGroup>
+
+  <!--
+    The two src/Shared sources are compiled into every host, and the Integrations reference below brings a
+    second compiled copy of them into this assembly's closure. Two public types with one name would make
+    AddLocalSettingsFile ambiguous at every call site, so this host takes them from the referenced assembly
+    instead of compiling its own. They are still source, not a package: src/Shared remains the one file each.
+  -->
+  <ItemGroup>
+    <Compile Remove="$(RepositoryRoot)src/Shared/LocalSettingsFileExtensions.cs" />
+    <Compile Remove="$(RepositoryRoot)src/Shared/EndpointUrl.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Boundwright.Contracts/Boundwright.Contracts.csproj" />
+    <!-- Minting an installation token is a library call, not a spawned CLI (issue #75). The Integrations
+         assembly is an executable because it is also the one-shot `issue` tool; referencing it gives this
+         host the same broker the CLI resolves, so there is one implementation of the mint sequence. -->
+    <ProjectReference Include="../Boundwright.Integrations/Boundwright.Integrations.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The per-run sequence helper is internal, but its post-retention high-water rule is a database
+         guarantee worth asserting directly from the store tests. ADR-0042. -->
+    <InternalsVisibleTo Include="Boundwright.ControlPlane.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+  </ItemGroup>
+
+</Project>

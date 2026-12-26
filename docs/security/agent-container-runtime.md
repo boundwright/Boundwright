@@ -101,7 +101,7 @@ supplies.
 - Negative controls are cheap: the Job still has no `env` and no token; the sidecar's policy admits only
   its own namespace; a test asserts both.
 - Cost: one more object group in
-  [`WorkspaceObjectRenderer`](../../src/ForgeFleet.Worker/WorkspaceObjectRenderer.cs) and a
+  [`WorkspaceObjectRenderer`](../../src/Boundwright.Worker/WorkspaceObjectRenderer.cs) and a
   `Worker:Workspace:Services` section.
 
 ### 4.2 A dedicated test sandbox in its own VM — for suites that genuinely need a daemon

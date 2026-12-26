@@ -25,10 +25,10 @@ FROM ${NODE_IMAGE} AS console
 WORKDIR /console
 
 # Locked install first, so a source edit does not re-download the toolchain.
-COPY src/ForgeFleet.Console/package.json src/ForgeFleet.Console/package-lock.json ./
+COPY src/Boundwright.Console/package.json src/Boundwright.Console/package-lock.json ./
 RUN npm ci
 
-COPY src/ForgeFleet.Console/ ./
+COPY src/Boundwright.Console/ ./
 RUN npm run build
 
 FROM ${DOTNET_SDK_IMAGE} AS build
@@ -37,9 +37,9 @@ WORKDIR /source
 
 # Restore inputs first, so the layer cache survives source edits.
 COPY Directory.Build.props Directory.Packages.props global.json ./
-COPY src/ForgeFleet.ControlPlane/ForgeFleet.ControlPlane.csproj src/ForgeFleet.ControlPlane/
-COPY src/ForgeFleet.Contracts/ForgeFleet.Contracts.csproj src/ForgeFleet.Contracts/
-COPY src/ForgeFleet.Integrations/ForgeFleet.Integrations.csproj src/ForgeFleet.Integrations/
+COPY src/Boundwright.ControlPlane/Boundwright.ControlPlane.csproj src/Boundwright.ControlPlane/
+COPY src/Boundwright.Contracts/Boundwright.Contracts.csproj src/Boundwright.Contracts/
+COPY src/Boundwright.Integrations/Boundwright.Integrations.csproj src/Boundwright.Integrations/
 
 RUN set -eu; \
     case "${TARGETARCH:-$(dpkg --print-architecture)}" in \
@@ -47,11 +47,11 @@ RUN set -eu; \
         arm64) runtime=linux-arm64 ;; \
         *) echo "unsupported TARGETARCH '${TARGETARCH}': this image builds for amd64 and arm64 only" >&2; exit 1 ;; \
     esac; \
-    dotnet restore src/ForgeFleet.ControlPlane/ForgeFleet.ControlPlane.csproj -r "$runtime"
+    dotnet restore src/Boundwright.ControlPlane/Boundwright.ControlPlane.csproj -r "$runtime"
 
-COPY src/ForgeFleet.ControlPlane/ src/ForgeFleet.ControlPlane/
-COPY src/ForgeFleet.Contracts/ src/ForgeFleet.Contracts/
-COPY src/ForgeFleet.Integrations/ src/ForgeFleet.Integrations/
+COPY src/Boundwright.ControlPlane/ src/Boundwright.ControlPlane/
+COPY src/Boundwright.Contracts/ src/Boundwright.Contracts/
+COPY src/Boundwright.Integrations/ src/Boundwright.Integrations/
 COPY src/Shared/ src/Shared/
 
 RUN set -eu; \
@@ -59,7 +59,7 @@ RUN set -eu; \
         amd64) runtime=linux-x64 ;; \
         arm64) runtime=linux-arm64 ;; \
     esac; \
-    dotnet publish src/ForgeFleet.ControlPlane/ForgeFleet.ControlPlane.csproj \
+    dotnet publish src/Boundwright.ControlPlane/Boundwright.ControlPlane.csproj \
         --configuration Release \
         --no-restore \
         -r "$runtime" \
@@ -90,4 +90,4 @@ ENV ASPNETCORE_URLS=http://0.0.0.0:8080 \
 EXPOSE 8080
 
 # Liveness is the orchestrator's job: Kubernetes probes GET /healthz over HTTP (SPEC §16.8).
-ENTRYPOINT ["/app/ForgeFleet.ControlPlane"]
+ENTRYPOINT ["/app/Boundwright.ControlPlane"]

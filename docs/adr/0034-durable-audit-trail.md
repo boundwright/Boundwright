@@ -6,7 +6,7 @@
 | **Date**         | 2026-12-06                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | **Spec**         | [§9.1 Command authorization and precedence](../../SPEC.md#91-command-authorization-and-precedence) · [§10 Data model](../../SPEC.md#10-data-model) · [§12.3 Control Plane API](../../SPEC.md#123-control-plane-api--agent-runs) · [LC-08](../../SPEC.md#202-lifecycle-lc) · [§27 Contract status](../../SPEC.md#27-contract-status)                                                                                                                                                     |
 | **Related**      | [ADR index](README.md) · [ADR-0023](0023-durable-agent-event-log.md) the event log and its one-transaction rule · [ADR-0030](0030-project-binding-and-scoped-run-reads.md) project scoping · [ADR-0031](0031-capabilities-as-authorization-policies.md) the capability policies that produce the decision · [ADR-0032](0032-run-list-cursor-paging.md) cursor paging · [#43](https://github.com/boundwright/Boundwright/issues/43) the policy half · [#58](https://github.com/boundwright/Boundwright/issues/58) this audit half of LC-08 |
-| **Verification** | [AuditEventTests](../../tests/unit/ForgeFleet.Contracts.Tests/AuditEventTests.cs) · [AuditEndpointTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/AuditEndpointTests.cs) · [CapabilityAuthorizationResultHandlerTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/CapabilityAuthorizationResultHandlerTests.cs) · [PersistenceBoundaryTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/PersistenceBoundaryTests.cs)                                                                                                                                                                                          |
+| **Verification** | [AuditEventTests](../../tests/unit/Boundwright.Contracts.Tests/AuditEventTests.cs) · [AuditEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/AuditEndpointTests.cs) · [CapabilityAuthorizationResultHandlerTests](../../tests/unit/Boundwright.ControlPlane.Tests/CapabilityAuthorizationResultHandlerTests.cs) · [PersistenceBoundaryTests](../../tests/unit/Boundwright.ControlPlane.Tests/PersistenceBoundaryTests.cs)                                                                                                                                                                                          |
 
 ## Context
 
@@ -33,7 +33,7 @@ Two questions were open and the spec answers neither:
 cursor under the project predicate ([ADR-0032](0032-run-list-cursor-paging.md)). `AuditEventId` is a
 `bigint` this service mints; `AttemptId` stays text because the Gateway mints it
 ([§10](../../SPEC.md#10-data-model)). `Reason` is a bounded string over the closed vocabulary in
-[`AuditDecisionReason`](../../src/ForgeFleet.Contracts/Audit/AuditDecisionReason.cs), which lives in
+[`AuditDecisionReason`](../../src/Boundwright.Contracts/Audit/AuditDecisionReason.cs), which lives in
 code for the same reason `AgentEventNames` does — a compiler rejects a value outside the set and
 [§27](../../SPEC.md#27-contract-status) stays verifiable from the tree.
 
@@ -43,10 +43,10 @@ This is the one place the two cases are specified differently, and the acceptanc
 is which.
 
 - **Refusal.** The command gate
-  ([`CommandCapabilityMiddleware`](../../src/ForgeFleet.ControlPlane/Authorization/CommandCapabilityMiddleware.cs))
+  ([`CommandCapabilityMiddleware`](../../src/Boundwright.ControlPlane/Authorization/CommandCapabilityMiddleware.cs))
   and the static-policy result handler
-  ([`CapabilityAuthorizationResultHandler`](../../src/ForgeFleet.ControlPlane/Authorization/CapabilityAuthorizationResultHandler.cs))
-  write the row through [`IAuditStore.RecordAsync`](../../src/ForgeFleet.ControlPlane/Audit/IAuditStore.cs),
+  ([`CapabilityAuthorizationResultHandler`](../../src/Boundwright.ControlPlane/Authorization/CapabilityAuthorizationResultHandler.cs))
+  write the row through [`IAuditStore.RecordAsync`](../../src/Boundwright.ControlPlane/Audit/IAuditStore.cs),
   which saves and commits it immediately. There is no handler transaction to join, and inventing one
   around a refusal would be a transaction for no change. The row survives because the handler never ran.
 - **Allow.** The middleware **stages** the verdict on the request (`HttpContext.Items`), and the handler
@@ -96,7 +96,7 @@ authorization refusal, and it writes nothing.
 
 A refusal may concern a run in another project ([ADR-0030](0030-project-binding-and-scoped-run-reads.md)),
 so the row carries `RunId` (or `AttemptId`) and **no task, agent, or payload**. The read endpoint
-[`GET /v1/audit-events`](../../src/ForgeFleet.ControlPlane/Audit/AuditEventEndpoints.cs) returns the
+[`GET /v1/audit-events`](../../src/Boundwright.ControlPlane/Audit/AuditEventEndpoints.cs) returns the
 decision and the target's id; a null field is omitted from the wire shape, so a response never exposes
 a value the decision did not already reveal. The path is a literal collection segment, so it does not
 shadow any `{id}` route.

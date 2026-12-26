@@ -6,7 +6,7 @@
 | **Date**         | 2026-12-07                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | **Spec**         | [§16.11 Events and observability](../../SPEC.md#1611-events-and-observability) · [§19.2 Observability and operations](../../SPEC.md#192-observability-and-operations)                                                                                                                                                                                                                                                                                                                                |
 | **Related**      | [ADR-0011](0011-stateless-services-and-grant-persistence.md) stateless services · [ADR-0021](0021-lease-lifecycle-and-expiry.md) lease expiry writes `EndedAt = ExpiresAt` · [ADR-0023](0023-durable-agent-event-log.md) the event log · [ADR-0031](0031-capabilities-as-authorization-policies.md) capabilities are policies · [ADR-0033](0033-worker-list-is-a-platform-wide-read.md) the sibling platform-wide read · [ADR-0042](0042-event-retention-by-run-age.md) event retention |
-| **Verification** | [MetricsEndpointTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/MetricsEndpointTests.cs) · [ObservabilityActivityTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/ObservabilityActivityTests.cs) · [ObservabilityEndpointTracingTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/ObservabilityEndpointTracingTests.cs) · [CleanupAndLeaseTelemetryTests](../../tests/unit/ForgeFleet.Contracts.Tests/CleanupAndLeaseTelemetryTests.cs)                                               |
+| **Verification** | [MetricsEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/MetricsEndpointTests.cs) · [ObservabilityActivityTests](../../tests/unit/Boundwright.ControlPlane.Tests/ObservabilityActivityTests.cs) · [ObservabilityEndpointTracingTests](../../tests/unit/Boundwright.ControlPlane.Tests/ObservabilityEndpointTracingTests.cs) · [CleanupAndLeaseTelemetryTests](../../tests/unit/Boundwright.Contracts.Tests/CleanupAndLeaseTelemetryTests.cs)                                               |
 
 ## Context
 
@@ -26,7 +26,7 @@ Two constraints shape how they are produced:
 
 ### Every metric is counted in the database over a durable table, read per scrape
 
-[`PostgresMetricsStore`](../../src/ForgeFleet.ControlPlane/Observability/PostgresMetricsStore.cs) computes
+[`PostgresMetricsStore`](../../src/Boundwright.ControlPlane/Observability/PostgresMetricsStore.cs) computes
 each family on every `GET /metrics` from `commands`, `command_deliveries`, `agent_runs`, `leases`, and
 `agent_events`, using one statement per family — `GROUP BY` or `COUNT(*) FILTER` — so no family issues a query per bucket and
 none materializes a result set. The predicates that filter to a small subset are covered by the partial
@@ -35,13 +35,13 @@ indexes the migrations declare; the two grouping families use a composite `(Stat
 [docs/observability.md](../observability.md) states rather than implies away.
 Nothing is incremented in-process, so a restart, a second instance, or a rolled-back transaction changes
 nothing about the next scrape — and
-[MetricsEndpointTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/MetricsEndpointTests.cs) reads the same
+[MetricsEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/MetricsEndpointTests.cs) reads the same
 body from two hosts against one database to prove the durable families agree. Queue age is excluded from that
 equality: it is `now − min(CreatedAt)` and therefore relative to the scraping host's clock, so two hosts with
 skewed clocks legitimately differ, and it has its own test.
 
 The exposition is written by
-[`PrometheusTextWriter`](../../src/ForgeFleet.ControlPlane/Observability/PrometheusTextWriter.cs) rather than
+[`PrometheusTextWriter`](../../src/Boundwright.ControlPlane/Observability/PrometheusTextWriter.cs) rather than
 pulled from the OpenTelemetry Prometheus exporter, which is only published as a prerelease at the pinned
 OpenTelemetry line. The hand-written writer keeps a stable, testable body and avoids a `-beta` dependency in
 `Directory.Packages.props`; the metric names and types are the contract, not the mechanism that renders them.
@@ -94,15 +94,15 @@ made for `GET /v1/workers`, applied to the second platform-wide read; the capabi
 
 ### One allowlist for span attributes and metric labels
 
-[`ObservabilityAttributes`](../../src/ForgeFleet.Contracts/Observability/ObservabilityAttributes.cs) holds
+[`ObservabilityAttributes`](../../src/Boundwright.Contracts/Observability/ObservabilityAttributes.cs) holds
 every dimension as a `(spanKey, metricLabel)` pair, and both
-[`ObservabilityActivity`](../../src/ForgeFleet.ControlPlane/Observability/ObservabilityActivity.cs) and the
+[`ObservabilityActivity`](../../src/Boundwright.ControlPlane/Observability/ObservabilityActivity.cs) and the
 store read it rather than spelling a key. A dimension cannot be added to one surface and forgotten on the
 other, and
-[ObservabilityActivityTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/ObservabilityActivityTests.cs)
+[ObservabilityActivityTests](../../tests/unit/Boundwright.ControlPlane.Tests/ObservabilityActivityTests.cs)
 asserts the attribute set is a subset of the allowlist — which is how §16.11's "never store tokens, prompts,
 or full payloads" is enforced structurally rather than by review — and
-[ObservabilityEndpointTracingTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/ObservabilityEndpointTracingTests.cs)
+[ObservabilityEndpointTracingTests](../../tests/unit/Boundwright.ControlPlane.Tests/ObservabilityEndpointTracingTests.cs)
 drives a request through the real host so deleting the endpoint's annotation fails a test rather than only a
 unit test of the helper.
 
@@ -133,15 +133,15 @@ tracing off for a value that looks configured.
 
 ## Verification
 
-[MetricsEndpointTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/MetricsEndpointTests.cs) proves two
+[MetricsEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/MetricsEndpointTests.cs) proves two
 instances agree, that a lease expiry and a release occupy distinct series, that a command with no delivery
 row counts at its submit status and a command delivered in two epochs counts once at its latest status, that a run whose cleanup never finished lands in no lag bucket while
 a completed one is measured, and that an unfinished reclaim stays out of the `Succeeded` bucket.
-[ObservabilityEndpointTracingTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/ObservabilityEndpointTracingTests.cs)
+[ObservabilityEndpointTracingTests](../../tests/unit/Boundwright.ControlPlane.Tests/ObservabilityEndpointTracingTests.cs)
 asserts a real host's request span carries `trace.id`, `run.id`, and `attempt.id`.
-[ObservabilityActivityTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/ObservabilityActivityTests.cs)
+[ObservabilityActivityTests](../../tests/unit/Boundwright.ControlPlane.Tests/ObservabilityActivityTests.cs)
 asserts `traceId`/`runId`/`attemptId` are present, that every attached attribute is in the allowlist, and that
 none names a token, prompt, or payload.
-[CleanupAndLeaseTelemetryTests](../../tests/unit/ForgeFleet.Contracts.Tests/CleanupAndLeaseTelemetryTests.cs)
+[CleanupAndLeaseTelemetryTests](../../tests/unit/Boundwright.Contracts.Tests/CleanupAndLeaseTelemetryTests.cs)
 asserts the cleanup instant and lag are null until cleanup succeeds and that `LeaseEndReasons.Of` separates
 an expiry from a release.

@@ -6,7 +6,7 @@
 | **Date**         | 2026-12-05                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | **Spec**         | [§11.2 AgentRun](../../SPEC.md#112-agentrun) · [§11.3 Leases and fencing](../../SPEC.md#113-leases-and-fencing) · [§11.4 Message trust](../../SPEC.md#114-message-trust) · [§12.3 Control Plane API](../../SPEC.md#123-control-plane-api--agent-runs) · [§16.3 Steering modes](../../SPEC.md#163-steering-modes) · [§16.4 Delivery](../../SPEC.md#164-delivery-and-reconciliation) · [§16.7 Supervisor and runtime adapter](../../SPEC.md#167-agent-supervisor-and-runtime-adapter-net) · [§20.2 LC-02, LC-09](../../SPEC.md#202-lifecycle-lc) · [§25 Open decisions](../../SPEC.md#25-open-decisions-and-adr-backlog) |
 | **Related**      | [ADR index](README.md) · [ADR-0003](0003-development-jwt-authentication.md) auth · [ADR-0021](0021-lease-lifecycle-and-expiry.md) leases · [ADR-0022](0022-command-delivery-pull.md) command delivery · [ADR-0023](0023-durable-agent-event-log.md) event log · [ADR-0025](0025-worker-registration-and-readiness.md) worker readiness · [ADR-0028](0028-worker-workspace-reconciler.md) workspace |
-| **Verification** | [RuntimeCapabilityTests](../../tests/unit/ForgeFleet.Contracts.Tests/RuntimeCapabilityTests.cs) · [CommandDeliveryTests](../../tests/unit/ForgeFleet.Contracts.Tests/CommandDeliveryTests.cs) · [FakeAgentRuntimeTests](../../tests/unit/ForgeFleet.Supervisor.Tests/FakeAgentRuntimeTests.cs) · [AgentSupervisorTests](../../tests/unit/ForgeFleet.Supervisor.Tests/AgentSupervisorTests.cs) · [SupervisorControlPlaneOptionsTests](../../tests/unit/ForgeFleet.Supervisor.Tests/SupervisorControlPlaneOptionsTests.cs) · [SupervisorLoopTests](../../tests/unit/ForgeFleet.Supervisor.Tests/SupervisorLoopTests.cs) · [SupervisorAcceptanceTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/SupervisorAcceptanceTests.cs) · [RunStartEndpointTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/RunStartEndpointTests.cs) · [PostgresCommandDeliveryStoreTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/PostgresCommandDeliveryStoreTests.cs) · [WorkerLoopTests](../../tests/unit/ForgeFleet.Worker.Tests/WorkerLoopTests.cs) |
+| **Verification** | [RuntimeCapabilityTests](../../tests/unit/Boundwright.Contracts.Tests/RuntimeCapabilityTests.cs) · [CommandDeliveryTests](../../tests/unit/Boundwright.Contracts.Tests/CommandDeliveryTests.cs) · [FakeAgentRuntimeTests](../../tests/unit/Boundwright.Supervisor.Tests/FakeAgentRuntimeTests.cs) · [AgentSupervisorTests](../../tests/unit/Boundwright.Supervisor.Tests/AgentSupervisorTests.cs) · [SupervisorControlPlaneOptionsTests](../../tests/unit/Boundwright.Supervisor.Tests/SupervisorControlPlaneOptionsTests.cs) · [SupervisorLoopTests](../../tests/unit/Boundwright.Supervisor.Tests/SupervisorLoopTests.cs) · [SupervisorAcceptanceTests](../../tests/unit/Boundwright.ControlPlane.Tests/SupervisorAcceptanceTests.cs) · [RunStartEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/RunStartEndpointTests.cs) · [PostgresCommandDeliveryStoreTests](../../tests/unit/Boundwright.ControlPlane.Tests/PostgresCommandDeliveryStoreTests.cs) · [WorkerLoopTests](../../tests/unit/Boundwright.Worker.Tests/WorkerLoopTests.cs) |
 
 ## Context
 
@@ -68,8 +68,8 @@ negative case, not on a happy path that never exercised the refusal.
 ### The Supervisor is its own host; the shared Control-Plane clients are one library
 
 The three HTTP clients the Worker used (lease, command delivery, registration) move into
-`src/ForgeFleet.ControlPlaneClients`, so the Supervisor reuses them without compiling the Worker's `KubernetesClient`
-dependency into the agent image. `src/ForgeFleet.Supervisor` is a `Microsoft.NET.Sdk.Worker` host with its own
+`src/Boundwright.ControlPlaneClients`, so the Supervisor reuses them without compiling the Worker's `KubernetesClient`
+dependency into the agent image. `src/Boundwright.Supervisor` is a `Microsoft.NET.Sdk.Worker` host with its own
 `SupervisorLoop`: register, claim, start the adapter, report running, pull, apply, report, release. It fails closed at
 startup when the Control Plane cannot be reached, exactly as the Worker does
 ([LC-09](../../SPEC.md#202-lifecycle-lc)).
@@ -100,14 +100,14 @@ rather than a success that implies spend has ended.
   `Starting → Running`.
 - A new run-start report moves `Starting → Running` and appends no event; the gap joins the ones
   [ADR-0023](0023-durable-agent-event-log.md) records.
-- `ForgeFleet.ControlPlaneClients` becomes the shared HTTP layer for both hosts. `ForgeFleet.Worker` no longer compiles
+- `Boundwright.ControlPlaneClients` becomes the shared HTTP layer for both hosts. `Boundwright.Worker` no longer compiles
   the shared source files itself.
 - The delivery table gains `Delivered → Applied`; the Worker's tests assert the hand-over to the adapter instead of
   `applied: false`.
 
 ## Verification
 
-`dotnet test ForgeFleet.sln`. The tests that would fail without the change:
+`dotnet test Boundwright.sln`. The tests that would fail without the change:
 
 - `RuntimeCapabilityTests` covers each declared mode plus one undeclared, and that `PermanentCodes` is exactly the set
   `IsPermanent` accepts.

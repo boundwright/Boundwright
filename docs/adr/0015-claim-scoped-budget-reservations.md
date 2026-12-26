@@ -7,7 +7,7 @@
 | **Gap closed**   | Closes the budget-reservation half of the crash-fragility [ADR-0012](0012-crash-safe-in-flight-request-accounting.md) fixed for the concurrency slot, and the reservation gap noted in [ADR-0011](0011-stateless-services-and-grant-persistence.md).                                                              |
 | **Spec**         | [§15.2 Gateway MUSTs](../../SPEC.md#152-gateway-musts-lifecycle-accounting) · [LLM-01, LLM-02, LLM-03](../../SPEC.md#151-functional-requirements)                                                                                                                                                                 |
 | **Related**      | [ADR index](README.md) · [ADR-0011 stateless services](0011-stateless-services-and-grant-persistence.md) · [ADR-0012 in-flight leases](0012-crash-safe-in-flight-request-accounting.md) · [ADR-0017 lapsed lease holds the reservation](0017-lapsed-lease-holds-the-reservation.md) · [M0 evidence](../m0-poc.md) |
-| **Verification** | [PostgresGrantStoreTests](../../tests/unit/ForgeFleet.LlmGateway.Tests/PostgresGrantStoreTests.cs) · [GatewayMeteringTests](../../tests/unit/ForgeFleet.LlmGateway.Tests/GatewayMeteringTests.cs) · [RunBudgetStateTests](../../tests/unit/ForgeFleet.Contracts.Tests/RunBudgetStateTests.cs)                     |
+| **Verification** | [PostgresGrantStoreTests](../../tests/unit/Boundwright.LlmGateway.Tests/PostgresGrantStoreTests.cs) · [GatewayMeteringTests](../../tests/unit/Boundwright.LlmGateway.Tests/GatewayMeteringTests.cs) · [RunBudgetStateTests](../../tests/unit/Boundwright.Contracts.Tests/RunBudgetStateTests.cs)                     |
 
 ## Context
 
@@ -111,7 +111,7 @@ same grant while that grant is already locked.
 
 ## Verification
 
-`dotnet test ForgeFleet.sln`. The recovery direction is proven against real PostgreSQL via
+`dotnet test Boundwright.sln`. The recovery direction is proven against real PostgreSQL via
 Testcontainers:
 
 - `PostgresGrantStoreTests.AnAbandonedReservation_IsReleasedWhenItsClaimExpires` — a claim is taken

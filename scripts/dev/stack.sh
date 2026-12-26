@@ -188,7 +188,7 @@ control_plane_cli() {
     "ASPNETCORE_ENVIRONMENT=Development" \
     "ConnectionStrings__ControlPlane=$(postgres_connection)" \
     "Logging__LogLevel__Microsoft.EntityFrameworkCore=Warning" \
-    dotnet run --project "$REPO_ROOT/src/ForgeFleet.ControlPlane" --no-launch-profile -- "$@"
+    dotnet run --project "$REPO_ROOT/src/Boundwright.ControlPlane" --no-launch-profile -- "$@"
 }
 
 # The password the stack generated for its operator, so `up` can print it once. Kept in .dev/ like the other generated
@@ -250,7 +250,7 @@ start_gateway() {
     args+=("LlmGateway__Provider__ApiKey=$(cat "$PROVIDER_KEY_FILE")")
   fi
   start_process gateway "${args[@]}" dotnet watch \
-    --project "$REPO_ROOT/src/ForgeFleet.LlmGateway" --non-interactive --no-launch-profile run
+    --project "$REPO_ROOT/src/Boundwright.LlmGateway" --non-interactive --no-launch-profile run
   wait_for_http gateway "http://127.0.0.1:$GATEWAY_PORT/healthz"
 }
 
@@ -269,18 +269,18 @@ start_control_plane() {
     "LlmGateway__Enabled=true" \
     "LlmGateway__BaseUrl=http://127.0.0.1:$GATEWAY_PORT" \
     "LlmGateway__OperatorToken=$(cat "$GATEWAY_TOKEN_FILE")" \
-    dotnet watch --project "$REPO_ROOT/src/ForgeFleet.ControlPlane" --non-interactive --no-launch-profile run
+    dotnet watch --project "$REPO_ROOT/src/Boundwright.ControlPlane" --non-interactive --no-launch-profile run
   wait_for_http control-plane "http://127.0.0.1:$CONTROL_PLANE_PORT/healthz"
 }
 
 start_console() {
-  if [ ! -d "$REPO_ROOT/src/ForgeFleet.Console/node_modules" ]; then
+  if [ ! -d "$REPO_ROOT/src/Boundwright.Console/node_modules" ]; then
     log "installing console dependencies (npm ci)…"
-    ( cd "$REPO_ROOT/src/ForgeFleet.Console" && npm ci --no-audit --no-fund ) || fail "npm ci failed."
+    ( cd "$REPO_ROOT/src/Boundwright.Console" && npm ci --no-audit --no-fund ) || fail "npm ci failed."
   fi
   start_process console \
     env "VITE_CONTROL_PLANE_URL=http://127.0.0.1:$CONTROL_PLANE_PORT" \
-    npm --prefix "$REPO_ROOT/src/ForgeFleet.Console" run dev
+    npm --prefix "$REPO_ROOT/src/Boundwright.Console" run dev
   wait_for_http console "http://127.0.0.1:$CONSOLE_PORT/"
 }
 

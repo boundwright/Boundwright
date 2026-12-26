@@ -169,7 +169,7 @@ DEV_CONNECTION ?= Host=127.0.0.1;Port=54318;Database=forgefleet;Username=forgefl
 DEV_ENV := env FORGEFLEET_DEV_STACK=1 DOTNET_ENVIRONMENT=Development ConnectionStrings__ControlPlane="$(DEV_CONNECTION)" "Logging__LogLevel__Microsoft.EntityFrameworkCore=Warning"
 # --no-launch-profile: the command needs no launch profile, and `dotnet run` otherwise prints "Using launch settings
 # from …" before the table.
-DEV_USERS := $(DEV_ENV) dotnet run --project $(ROOT)/src/ForgeFleet.ControlPlane --no-launch-profile -- users
+DEV_USERS := $(DEV_ENV) dotnet run --project $(ROOT)/src/Boundwright.ControlPlane --no-launch-profile -- users
 
 # @-prefixed lines keep make from echoing the long command line; only the command's output is worth reading.
 users-list:

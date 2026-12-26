@@ -36,10 +36,10 @@ on:
       - images/agent-pi-java/**
       - images/supervisor/**
       - images/worker/**
-      - src/ForgeFleet.Supervisor/**
-      - src/ForgeFleet.Worker/**
-      - src/ForgeFleet.ControlPlaneClients/**
-      - src/ForgeFleet.Contracts/**
+      - src/Boundwright.Supervisor/**
+      - src/Boundwright.Worker/**
+      - src/Boundwright.ControlPlaneClients/**
+      - src/Boundwright.Contracts/**
       - src/Shared/**
       - Directory.Build.props
       - Directory.Packages.props
@@ -54,10 +54,10 @@ on:
       - images/agent-pi-java/**
       - images/supervisor/**
       - images/worker/**
-      - src/ForgeFleet.Supervisor/**
-      - src/ForgeFleet.Worker/**
-      - src/ForgeFleet.ControlPlaneClients/**
-      - src/ForgeFleet.Contracts/**
+      - src/Boundwright.Supervisor/**
+      - src/Boundwright.Worker/**
+      - src/Boundwright.ControlPlaneClients/**
+      - src/Boundwright.Contracts/**
       - src/Shared/**
       - Directory.Build.props
       - Directory.Packages.props
@@ -118,9 +118,9 @@ jobs:
               - 'images/supervisor/**'
               # The binary inside the Supervisor image is built from this source, so a change to it must
               # republish that image — and, through it, every agent image that installs the binary.
-              - 'src/ForgeFleet.Supervisor/**'
-              - 'src/ForgeFleet.ControlPlaneClients/**'
-              - 'src/ForgeFleet.Contracts/**'
+              - 'src/Boundwright.Supervisor/**'
+              - 'src/Boundwright.ControlPlaneClients/**'
+              - 'src/Boundwright.Contracts/**'
               - 'src/Shared/**'
               - 'Directory.Build.props'
               - 'Directory.Packages.props'
@@ -139,7 +139,7 @@ jobs:
             # second build context, so a change to its own source is an input.
             worker:
               - 'images/worker/**'
-              - 'src/ForgeFleet.Worker/**'
+              - 'src/Boundwright.Worker/**'
 
       - name: Resolve the effective filter
         id: effective

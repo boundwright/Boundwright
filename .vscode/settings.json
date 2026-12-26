@@ -198,7 +198,7 @@
   "files.eol": "\n",
   "files.insertFinalNewline": true,
   "files.trimTrailingWhitespace": true,
-  "dotnet.defaultSolution": "ForgeFleet.sln",
+  "dotnet.defaultSolution": "Boundwright.sln",
   "dotnet.server.useOmnisharp": false,
   "editor.formatOnSave": false,
   "search.exclude": {

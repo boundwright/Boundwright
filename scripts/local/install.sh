@@ -96,7 +96,7 @@ ensure_worker_token() {
     ASPNETCORE_ENVIRONMENT=Development \
     "Authentication__Schemes__Bearer__SigningKeys__0__Issuer=dotnet-user-jwts" \
     "Authentication__Schemes__Bearer__SigningKeys__0__Value=$signing_key" \
-    dotnet run --project "$repo_root/src/ForgeFleet.ControlPlane" --no-launch-profile -- \
+    dotnet run --project "$repo_root/src/Boundwright.ControlPlane" --no-launch-profile -- \
     token --actor-id "$worker_id" \
     | grep -E '^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$' >"$worker_token_file"
   chmod 600 "$worker_token_file"

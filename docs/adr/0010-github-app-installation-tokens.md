@@ -6,7 +6,7 @@
 | **Date**         | 2026-12-01                                                                                                                                                                                                                                                                                                             |
 | **Spec**         | [§18.1 GitHub token lifecycle](../../SPEC.md#181-github-token-lifecycle) · [SEC-05](../../SPEC.md#17-security-and-managed-egress) · [§21 M0](../../SPEC.md#21-roadmap)                                                                                                                                                 |
 | **Related**      | [ADR index](README.md) · [ADR-0001](0001-dotnet-modular-monolith.md) · [M0 evidence](../m0-poc.md)                                                                                                                                                                                                                     |
-| **Verification** | [GitHubInstallationTokenTests](../../tests/unit/ForgeFleet.Integrations.Tests/GitHubInstallationTokenTests.cs) · [GitHubAppJwtSignerTests](../../tests/unit/ForgeFleet.Integrations.Tests/GitHubAppJwtSignerTests.cs) · [PrivateKeyGuardTests](../../tests/unit/ForgeFleet.Integrations.Tests/PrivateKeyGuardTests.cs) |
+| **Verification** | [GitHubInstallationTokenTests](../../tests/unit/Boundwright.Integrations.Tests/GitHubInstallationTokenTests.cs) · [GitHubAppJwtSignerTests](../../tests/unit/Boundwright.Integrations.Tests/GitHubAppJwtSignerTests.cs) · [PrivateKeyGuardTests](../../tests/unit/Boundwright.Integrations.Tests/PrivateKeyGuardTests.cs) |
 
 ## Context
 
@@ -80,7 +80,7 @@ because GitHub bodies can echo request metadata.
 
 ## Verification
 
-`dotnet test ForgeFleet.sln`. The integration tests assert the exact permissions and repositories
+`dotnet test Boundwright.sln`. The integration tests assert the exact permissions and repositories
 in the request body, that an installation id containing path separators or a query is refused
 before any network call, that a broad permission and an empty repository list are refused before
 any network call, that a refused request reports its status but not its body, that the JWT verifies

@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 
-namespace ForgeFleet.Shared;
+namespace Boundwright.Shared;
 
 /// <summary>
 /// Loads <c>appsettings.local.json</c> in Development only, so a developer's provider key

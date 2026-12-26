@@ -48,7 +48,7 @@ jobs:
           test "$(pi --version)" = "1.8.0"
 
       - name: Restore
-        run: dotnet restore ForgeFleet.sln
+        run: dotnet restore Boundwright.sln
 
       - name: Run the real-Pi opt-in test
         env:
@@ -85,7 +85,7 @@ jobs:
             exit 1
           fi
 
-          dotnet test tests/unit/ForgeFleet.Supervisor.Tests \
+          dotnet test tests/unit/Boundwright.Supervisor.Tests \
             --filter "FullyQualifiedName~RealPi" \
             --logger "console;verbosity=normal"
 

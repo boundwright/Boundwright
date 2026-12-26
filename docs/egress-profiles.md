@@ -5,7 +5,7 @@
 | **Status**  | Proposed specification, v0.1 — model implemented in `Contracts`; proxy chart exists with an asserted deny-by-default base, no per-workload identity or cluster deployment                                                                                             |
 | **Spec**    | [§17 Security](../SPEC.md#17-security-and-managed-egress) · [§18 Egress profiles](../SPEC.md#18-egress-profiles-and-credentials) · [§13.1 CLI](../SPEC.md#131-cli-contract) · [SEC-03, SEC-04](../SPEC.md#17-security-and-managed-egress)                             |
 | **Related** | [Infrastructure management](architecture/infrastructure-management.md) · [Local macOS/K3s guide](guides/local-macos-k3s.md) · [Threat model](security/threat-model.md) · [ADR-0013](adr/0013-argocd-gitops.md)                                                        |
-| **Code**    | [src/ForgeFleet.Contracts/Egress](../src/ForgeFleet.Contracts/Egress) · [charts/forgefleet-egress](../charts/forgefleet-egress/README.md) · [deploy/egress-profiles](../deploy/egress-profiles) · [deploy/crds/egressprofile.yaml](../deploy/crds/egressprofile.yaml) |
+| **Code**    | [src/Boundwright.Contracts/Egress](../src/Boundwright.Contracts/Egress) · [charts/forgefleet-egress](../charts/forgefleet-egress/README.md) · [deploy/egress-profiles](../deploy/egress-profiles) · [deploy/crds/egressprofile.yaml](../deploy/crds/egressprofile.yaml) |
 
 **Scope:** Kubernetes execution environments, outbound network access, domain catalogs, temporary access approvals, and policy enforcement.
 
@@ -13,7 +13,7 @@
 every profile, so a typo in a domain or field fails before it reaches a cluster.
 
 **What exists today.** The profile model, inheritance resolution, domain matching, and the Squid
-ACL compiler are implemented in [Contracts](../src/ForgeFleet.Contracts/Egress) and unit-tested; the
+ACL compiler are implemented in [Contracts](../src/Boundwright.Contracts/Egress) and unit-tested; the
 starter catalogue is the YAML under [deploy/egress-profiles](../deploy/egress-profiles) and validates
 against [the CRD](../deploy/crds/egressprofile.yaml). The enforcing proxy exists as a chart,
 [charts/forgefleet-egress](../charts/forgefleet-egress/README.md): a deny-by-default Squid that

@@ -143,14 +143,14 @@ no kubeconfig, and no provider key — and every external request it makes is fi
 
 | Component                  | Where          | Responsibility                                                                                                                   |
 | -------------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `ForgeFleet.ControlPlane`  | Cloud          | Runs, commands, leases, workers, and the durable per-run event log.                                                              |
-| `ForgeFleet.Console`       | Browser        | React operator console: project task list and task detail with run timeline, events, commands, and permission-driven steer/kill. |
-| `ForgeFleet.LlmGateway`    | Cloud          | Attempt-scoped tokens, budget reserve/reconcile, per-credential request caps, usage records.                                     |
-| `ForgeFleet.Worker`        | Cluster        | Registers, claims a lease, provisions the attempt namespace, pulls commands, drains and deregisters.                             |
-| `ForgeFleet.Workspace.Api` | Cluster        | Fixed-template workspace operations — no arbitrary PodSpec. *(stub)*                                                             |
-| `ForgeFleet.Workspace.Cli` | Cluster        | Agent-facing CLI. *(stub)*                                                                                                       |
-| `ForgeFleet.Integrations`  | Cloud          | GitHub App JWT → short-lived, allowlisted installation tokens.                                                                   |
-| `ForgeFleet.Contracts`     | Shared library | Domain model, state machine, budget arithmetic, adapter interface. No I/O, no package references.                                |
+| `Boundwright.ControlPlane`  | Cloud          | Runs, commands, leases, workers, and the durable per-run event log.                                                              |
+| `Boundwright.Console`       | Browser        | React operator console: project task list and task detail with run timeline, events, commands, and permission-driven steer/kill. |
+| `Boundwright.LlmGateway`    | Cloud          | Attempt-scoped tokens, budget reserve/reconcile, per-credential request caps, usage records.                                     |
+| `Boundwright.Worker`        | Cluster        | Registers, claims a lease, provisions the attempt namespace, pulls commands, drains and deregisters.                             |
+| `Boundwright.Workspace.Api` | Cluster        | Fixed-template workspace operations — no arbitrary PodSpec. *(stub)*                                                             |
+| `Boundwright.Workspace.Cli` | Cluster        | Agent-facing CLI. *(stub)*                                                                                                       |
+| `Boundwright.Integrations`  | Cloud          | GitHub App JWT → short-lived, allowlisted installation tokens.                                                                   |
+| `Boundwright.Contracts`     | Shared library | Domain model, state machine, budget arithmetic, adapter interface. No I/O, no package references.                                |
 
 ## What runs today
 
@@ -185,9 +185,9 @@ K3s is **not** needed for the current skeleton or the M0 checks.
 ### Build, test, format
 
 ```bash
-dotnet build ForgeFleet.sln -warnaserror
-dotnet test  ForgeFleet.sln
-dotnet format ForgeFleet.sln --verify-no-changes
+dotnet build Boundwright.sln -warnaserror
+dotnet test  Boundwright.sln
+dotnet format Boundwright.sln --verify-no-changes
 ```
 
 All three must be clean; CI runs exactly these, plus a changed-files analyzer gate. Build output goes
@@ -221,7 +221,7 @@ Development uses locally issued JWTs; create one from the project directory and 
 token:
 
 ```bash
-cd src/ForgeFleet.ControlPlane
+cd src/Boundwright.ControlPlane
 dotnet user-jwts create --name local-operator \
   --audience forgefleet-control-plane --valid-for 1h
 ```
@@ -232,14 +232,14 @@ grants, and GitHub App configuration — is in [docs/dev-setup.md](docs/dev-setu
 
 ### Operator console
 
-The React console in `src/ForgeFleet.Console` lists a project's tasks and opens a task detail page with
+The React console in `src/Boundwright.Console` lists a project's tasks and opens a task detail page with
 the run timeline, event history, command delivery status, and the actions the API's
 `command-permissions` read allows. It signs in at `POST /v1/auth/login`, which sets an `HttpOnly`
 session cookie; a `401` from any later read returns it to sign-in. Run it against the Control Plane in another
 terminal:
 
 ```bash
-cd src/ForgeFleet.Console
+cd src/Boundwright.Console
 npm ci
 npm run dev                    # proxies /v1 to http://127.0.0.1:5031
 ```
@@ -248,7 +248,7 @@ npm run dev                    # proxies /v1 to http://127.0.0.1:5031
 
 The Control Plane checks the user in `control_plane.users` and sets an `HttpOnly` session cookie, so a reload stays
 signed in and the page never reads the token ([ADR-0048](docs/adr/0048-console-session-cookie.md)). Put a local operator and its
-password in the ignored `src/ForgeFleet.ControlPlane/appsettings.local.json` (see
+password in the ignored `src/Boundwright.ControlPlane/appsettings.local.json` (see
 [dev-setup](docs/dev-setup.md#operator-console-sign-in)); the Development signing key is the one
 `dotnet user-jwts` owns. The production issuer remains deferred ([ADR-0003](docs/adr/0003-development-jwt-authentication.md)).
 
@@ -462,13 +462,13 @@ See [docs/guides/local-macos-k3s.md](docs/guides/local-macos-k3s.md).
 ## Repository layout
 
 ```
-src/ForgeFleet.Contracts       domain model and invariants (no I/O)
-src/ForgeFleet.ControlPlane    run API, leases, commands, events
-src/ForgeFleet.LlmGateway      budget enforcement and metering
-src/ForgeFleet.Worker          lease holder inside the cluster
-src/ForgeFleet.Workspace.Api   fixed-template workspace operations (stub)
-src/ForgeFleet.Workspace.Cli   agent-facing CLI (stub)
-src/ForgeFleet.Integrations    GitHub App token minting
+src/Boundwright.Contracts       domain model and invariants (no I/O)
+src/Boundwright.ControlPlane    run API, leases, commands, events
+src/Boundwright.LlmGateway      budget enforcement and metering
+src/Boundwright.Worker          lease holder inside the cluster
+src/Boundwright.Workspace.Api   fixed-template workspace operations (stub)
+src/Boundwright.Workspace.Cli   agent-facing CLI (stub)
+src/Boundwright.Integrations    GitHub App token minting
 images/                        gateway, BuildKit sandbox, and agent (Pi) images
 charts/                        Helm charts: platform foundation, egress proxy, LLM Gateway policies
 deploy/                        EgressProfile CRD and profile catalogue
@@ -508,7 +508,7 @@ Estimates and acceptance criteria are in [SPEC §21](SPEC.md#21-roadmap) and
 ## Contributing
 
 Read [AGENTS.md](AGENTS.md) first — it is the working agreement for humans and agents alike. In short:
-find the requirement ID in the spec, put shared vocabulary in `ForgeFleet.Contracts` with tests, keep
+find the requirement ID in the spec, put shared vocabulary in `Boundwright.Contracts` with tests, keep
 I/O in the host project, and do not claim a capability works unless something tests it.
 
 ## License

@@ -36,7 +36,7 @@ spends 5–10× the output tokens for the same result.
 4. **Then edit.** Do not open a new reading phase after the first edit. Reading after the edit is
    allowed only when something points at a specific file: a compiler error, a failing test, or the
    stale-claim sweep below — each of those is a targeted read of a named file, not a search for one.
-5. Run `dotnet build ForgeFleet.sln -warnaserror` **and** the narrowest `dotnet test` filter that
+5. Run `dotnet build Boundwright.sln -warnaserror` **and** the narrowest `dotnet test` filter that
    covers your change, chained with `&&`. Fix what you broke; leave unrelated failures alone.
    [Proving the change][proving] is the checklist for this step: a branch your test does not reach,
    or a document still saying the capability is absent, is a defect the reviewer will find.
@@ -127,7 +127,7 @@ a migration, or an entity. It is binding, not advice. The three that bite:
 ## Hard limits
 
 - One public type per file. File-scoped namespaces. No package versions in `.csproj`.
-  `ForgeFleet.Contracts` takes no `PackageReference`.
+  `Boundwright.Contracts` takes no `PackageReference`.
 - No `!` to silence a nullable that encodes an invariant. Pattern-match it, or return a closed
   result (an abstract record with one case per outcome) so the caller cannot read the payload
   without proving the case. EF `= null!` initializers are the one exception.

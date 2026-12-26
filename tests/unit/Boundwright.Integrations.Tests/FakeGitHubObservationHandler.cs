@@ -1,0 +1,96 @@
+using System.Net;
+using System.Text;
+
+namespace Boundwright.Integrations.Tests;
+
+/// <summary>
+/// Stands in for the GitHub REST endpoints the observer reads. Each call is recorded so a test can assert the
+/// repository, branch, and credential it asked with, and each response can be turned into a failure independently.
+/// </summary>
+public sealed class FakeGitHubObservationHandler : HttpMessageHandler
+{
+    public List<HttpRequestMessage> Requests { get; } = [];
+
+    public string BranchSha { get; set; } = new('a', 40);
+
+    public string PullRequestsJson { get; set; } =
+        """[{ "number": 7, "html_url": "https://github.com/acme/repo/pull/7", "head": { "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" } }]""";
+
+    public string CheckRunsJson { get; set; } =
+        """{ "total_count": 1, "check_runs": [{ "status": "completed", "conclusion": "success" }] }""";
+
+    /// <summary>Per-page check-run bodies, keyed by the <c>page</c> query value. Empty uses <see cref="CheckRunsJson"/>.</summary>
+    public Dictionary<int, string> CheckRunsPages { get; } = [];
+
+    public HttpStatusCode BranchStatusCode { get; set; } = HttpStatusCode.OK;
+
+    public HttpStatusCode PullRequestsStatusCode { get; set; } = HttpStatusCode.OK;
+
+    public HttpStatusCode ChecksStatusCode { get; set; } = HttpStatusCode.OK;
+
+    public Dictionary<string, string> ResponseHeaders { get; } = [];
+
+    public Exception? ThrowOnSend { get; set; }
+
+    protected override Task<HttpResponseMessage> SendAsync(
+        HttpRequestMessage request,
+        CancellationToken cancellationToken)
+    {
+        Requests.Add(request);
+
+        if (ThrowOnSend is { } exception)
+        {
+            return Task.FromException<HttpResponseMessage>(exception);
+        }
+
+        var path = request.RequestUri!.AbsolutePath;
+        var status = HttpStatusCode.OK;
+        var body = "{}";
+
+        if (path.Contains("/git/ref/heads/", StringComparison.Ordinal))
+        {
+            status = BranchStatusCode;
+            body = $$"""{ "object": { "sha": "{{BranchSha}}" } }""";
+        }
+        else if (path.Contains("/pulls", StringComparison.Ordinal))
+        {
+            status = PullRequestsStatusCode;
+            body = PullRequestsJson;
+        }
+        else if (path.Contains("/check-runs", StringComparison.Ordinal))
+        {
+            status = ChecksStatusCode;
+            body = CheckRunsPages.Count == 0
+                ? CheckRunsJson
+                : CheckRunsPages.GetValueOrDefault(PageOf(request.RequestUri.Query), """{ "total_count": 0, "check_runs": [] }""");
+        }
+
+        var response = new HttpResponseMessage(status)
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json"),
+        };
+
+        foreach (var (name, value) in ResponseHeaders)
+        {
+            response.Headers.TryAddWithoutValidation(name, value);
+        }
+
+        return Task.FromResult(response);
+    }
+
+    private static int PageOf(string query)
+    {
+        foreach (var pair in query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var separator = pair.IndexOf('=', StringComparison.Ordinal);
+            if (separator > 0
+                && pair[..separator] == "page"
+                && int.TryParse(pair[(separator + 1)..], out var page))
+            {
+                return page;
+            }
+        }
+
+        return 1;
+    }
+}

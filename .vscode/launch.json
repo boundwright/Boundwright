@@ -14,9 +14,9 @@
       "type": "coreclr",
       "request": "launch",
       "preLaunchTask": "build",
-      "program": "${workspaceFolder}/artifacts/bin/ForgeFleet.ControlPlane/debug/ForgeFleet.ControlPlane.dll",
+      "program": "${workspaceFolder}/artifacts/bin/Boundwright.ControlPlane/debug/Boundwright.ControlPlane.dll",
       "args": [],
-      "cwd": "${workspaceFolder}/src/ForgeFleet.ControlPlane",
+      "cwd": "${workspaceFolder}/src/Boundwright.ControlPlane",
       "env": {
         "ASPNETCORE_ENVIRONMENT": "Development"
       },
@@ -30,9 +30,9 @@
       "type": "coreclr",
       "request": "launch",
       "preLaunchTask": "build",
-      "program": "${workspaceFolder}/artifacts/bin/ForgeFleet.LlmGateway/debug/ForgeFleet.LlmGateway.dll",
+      "program": "${workspaceFolder}/artifacts/bin/Boundwright.LlmGateway/debug/Boundwright.LlmGateway.dll",
       "args": [],
-      "cwd": "${workspaceFolder}/src/ForgeFleet.LlmGateway",
+      "cwd": "${workspaceFolder}/src/Boundwright.LlmGateway",
       "env": {
         "ASPNETCORE_ENVIRONMENT": "Development"
       },
@@ -46,9 +46,9 @@
       "type": "coreclr",
       "request": "launch",
       "preLaunchTask": "build",
-      "program": "${workspaceFolder}/artifacts/bin/ForgeFleet.Workspace.Api/debug/ForgeFleet.Workspace.Api.dll",
+      "program": "${workspaceFolder}/artifacts/bin/Boundwright.Workspace.Api/debug/Boundwright.Workspace.Api.dll",
       "args": [],
-      "cwd": "${workspaceFolder}/src/ForgeFleet.Workspace.Api",
+      "cwd": "${workspaceFolder}/src/Boundwright.Workspace.Api",
       "env": {
         "ASPNETCORE_ENVIRONMENT": "Development"
       },
@@ -62,9 +62,9 @@
       "type": "coreclr",
       "request": "launch",
       "preLaunchTask": "build",
-      "program": "${workspaceFolder}/artifacts/bin/ForgeFleet.Worker/debug/ForgeFleet.Worker.dll",
+      "program": "${workspaceFolder}/artifacts/bin/Boundwright.Worker/debug/Boundwright.Worker.dll",
       "args": [],
-      "cwd": "${workspaceFolder}/src/ForgeFleet.Worker",
+      "cwd": "${workspaceFolder}/src/Boundwright.Worker",
       "env": {
         "DOTNET_ENVIRONMENT": "Development"
       },
@@ -75,7 +75,7 @@
       "type": "coreclr",
       "request": "launch",
       "preLaunchTask": "build",
-      "program": "${workspaceFolder}/artifacts/bin/ForgeFleet.Workspace.Cli/debug/workspace.dll",
+      "program": "${workspaceFolder}/artifacts/bin/Boundwright.Workspace.Cli/debug/workspace.dll",
       "args": [
         "--help"
       ],
@@ -87,13 +87,13 @@
       "type": "coreclr",
       "request": "launch",
       "preLaunchTask": "build",
-      "program": "${workspaceFolder}/artifacts/bin/ForgeFleet.Integrations/debug/ForgeFleet.Integrations.dll",
+      "program": "${workspaceFolder}/artifacts/bin/Boundwright.Integrations/debug/Boundwright.Integrations.dll",
       "args": [
         "issue",
         "--repo",
         "${input:githubRepo}"
       ],
-      "cwd": "${workspaceFolder}/src/ForgeFleet.Integrations",
+      "cwd": "${workspaceFolder}/src/Boundwright.Integrations",
       "console": "integratedTerminal"
     },
     {

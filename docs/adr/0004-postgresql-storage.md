@@ -6,7 +6,7 @@
 | **Date**         | 2026-12-01                                                                                                                                                                                                                                                                                           |
 | **Spec**         | [§10 Data model](../../SPEC.md#10-data-model) · [§12.3 Control Plane API](../../SPEC.md#123-control-plane-api--agent-runs) · [§16.4 Delivery and reconciliation](../../SPEC.md#164-delivery-and-reconciliation) · [§19.1 Non-functional targets](../../SPEC.md#191-non-functional-targets-mvp-goals) |
 | **Related**      | [ADR index](README.md) · [ADR-0001](0001-dotnet-modular-monolith.md) · [ADR-0007](0007-command-application-layer.md)                                                                                                                                                                                 |
-| **Verification** | [PostgresAgentRunStoreTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/PostgresAgentRunStoreTests.cs) · [AgentCommandEndpointTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/AgentCommandEndpointTests.cs)                                                                                |
+| **Verification** | [PostgresAgentRunStoreTests](../../tests/unit/Boundwright.ControlPlane.Tests/PostgresAgentRunStoreTests.cs) · [AgentCommandEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/AgentCommandEndpointTests.cs)                                                                                |
 
 ## Context
 
@@ -27,7 +27,7 @@ The specific guarantees that must be the database's, not the application's:
 ## Decision
 
 EF Core with Npgsql over PostgreSQL 18, schema owned by migrations in
-`src/ForgeFleet.ControlPlane/Persistence/Migrations`, with three tables:
+`src/Boundwright.ControlPlane/Persistence/Migrations`, with three tables:
 
 | Table        | Purpose                                                                                                                          | Constraint that does the work                                |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
@@ -74,7 +74,7 @@ the old mount point makes the container exit at startup.
 
 ## Verification
 
-`dotnet test ForgeFleet.sln`. The store tests run against real PostgreSQL and cover: a new
+`dotnet test Boundwright.sln`. The store tests run against real PostgreSQL and cover: a new
 command persisting exactly one outbox event; a duplicate replaying from the stored row without a
 second command or event; a stale version persisting nothing; a rejection retaining its reason; a
 terminal command persisting its outcome; per-run sequence numbering; and two concurrent

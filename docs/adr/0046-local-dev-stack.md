@@ -88,7 +88,7 @@ deletes `.dev/`; the script says so before it does it, and the Make target exist
 - The script is the one place that knows the development ports. `VITE_CONTROL_PLANE_URL` overrides the Console's
   default so a change to the Control Plane port is a one-line change here rather than two.
 - The `users` verb is a developer command inside the Control Plane binary. It costs one early dispatch in
-  [`Program.cs`](../../src/ForgeFleet.ControlPlane/Program.cs), and it means a credential can only be written by the
+  [`Program.cs`](../../src/Boundwright.ControlPlane/Program.cs), and it means a credential can only be written by the
   same assembly that validates it. It is not an endpoint and is not reachable over HTTP.
 - Nothing here is deployed. The stack is Development-only, and the compose file's only published port is on
   loopback.

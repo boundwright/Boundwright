@@ -6,7 +6,7 @@
 | **Date**         | 2026-12-10                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | **Spec**         | [§16.7 Agent Supervisor](../../SPEC.md#167-agent-supervisor-and-runtime-adapter-net) · [§6.2 What talks to what](../../SPEC.md#62-what-talks-to-what) · [§17 Security and managed egress](../../SPEC.md#17-security-and-managed-egress) · [§18.1 GitHub token lifecycle](../../SPEC.md#181-github-token-lifecycle) · [§27 Contract status](../../SPEC.md#27-contract-status)                                                                  |
 | **Related**      | [ADR-0029](0029-supervisor-fake-runtime-adapter.md) the Supervisor and its start report · [ADR-0041](0041-pi-rpc-runtime-adapter.md) the Pi RPC adapter · [ADR-0043](0043-pi-immediate-steering-extension-channel.md) the steering channel · [issue #87](https://github.com/boundwright/Boundwright/issues/87) lease owner in the Pod · [issue #95](https://github.com/boundwright/Boundwright/issues/95) the agent image |
-| **Verification** | [verify-supervisor-image.sh](../../scripts/m0/verify-supervisor-image.sh) · [SupervisorControlPlaneOptionsTests](../../tests/unit/ForgeFleet.Supervisor.Tests/SupervisorControlPlaneOptionsTests.cs) · [verify-multiarch.sh](../../scripts/m0/verify-multiarch.sh) · [agent-images.yml](../../.github/workflows/agent-images.yml)                                                                                                     |
+| **Verification** | [verify-supervisor-image.sh](../../scripts/m0/verify-supervisor-image.sh) · [SupervisorControlPlaneOptionsTests](../../tests/unit/Boundwright.Supervisor.Tests/SupervisorControlPlaneOptionsTests.cs) · [verify-multiarch.sh](../../scripts/m0/verify-multiarch.sh) · [agent-images.yml](../../.github/workflows/agent-images.yml)                                                                                                     |
 
 ## Context
 
@@ -20,7 +20,7 @@ Two problems made that shape wrong for the product, not merely for the build:
 1. **The agent and the Supervisor would share a uid and a PID namespace.** The Supervisor authenticates to the
    Control Plane with a bearer token. A process's environment is readable by its own uid through
    `/proc/<pid>/environ` on Linux, so a command the model runs in the same container could read the token from the
-   Supervisor's environment and impersonate it. [PiProcessTransport](../../src/ForgeFleet.Supervisor/PiProcessTransport.cs)
+   Supervisor's environment and impersonate it. [PiProcessTransport](../../src/Boundwright.Supervisor/PiProcessTransport.cs)
    (then `PiProcessFactory`) already gives the *child* Pi an allowlisted environment; that defends the child, not the sibling.
    [SPEC §6.2](../../SPEC.md#62-what-talks-to-what) says "nothing in `ws-per-attempt` talks to the cloud host
    directly", and a same-container Supervisor is the largest version of that exception.
@@ -77,7 +77,7 @@ volume to mount; a path that does not exist throws at startup rather than starti
 
 ## Verification
 
-`./scripts/m0/verify-supervisor-image.sh`, and `dotnet test ForgeFleet.sln`, with these failing without the change:
+`./scripts/m0/verify-supervisor-image.sh`, and `dotnet test Boundwright.sln`, with these failing without the change:
 
 - The Supervisor image runs as uid 10001, contains no key material or `auth.json`, and the same scan finds a planted
   canary, so a clean result means something.

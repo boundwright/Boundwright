@@ -6,7 +6,7 @@
 | **Date**    | 2026-12-06                                                                                                                                                                                                                                                                                                                                                                 |
 | **Spec**    | [§12.3 Control Plane API](../../SPEC.md#123-control-plane-api--agent-runs) · [§16.4 Delivery and reconciliation](../../SPEC.md#164-delivery-and-reconciliation) · [§10 Data model](../../SPEC.md#10-data-model)                                                                                                                                                                                      |
 | **Related** | [ADR-0022](0022-command-delivery-pull.md) delivery rows are written on first hand-over · [ADR-0030](0030-project-binding-and-scoped-run-reads.md) project scoping · [ADR-0032](0032-run-list-cursor-paging.md) the sibling cursor list · [#56](https://github.com/boundwright/Boundwright/issues/56) |
-| **Verification** | [CommandListEndpointTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/CommandListEndpointTests.cs)                                                                                                                                                                                                                                                                  |
+| **Verification** | [CommandListEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/CommandListEndpointTests.cs)                                                                                                                                                                                                                                                                  |
 
 ## Context
 
@@ -69,7 +69,7 @@ scans rather than the persisted row ([ADR-0032](0032-run-list-cursor-paging.md))
 
 ## Verification
 
-[CommandListEndpointTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/CommandListEndpointTests.cs) asserts
+[CommandListEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/CommandListEndpointTests.cs) asserts
 one command is `Accepted` with no `leaseEpoch` before any pull and `Delivered` with the epoch after one, a
 command refused at submit is `Rejected` from both the list and the inspection, pages by sequence across two
 pages, filters by each effective status including alongside a `max` bound so a filtered page stays full,

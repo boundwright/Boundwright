@@ -9,7 +9,7 @@ chart owns.
 | **Status**  | P1 chart — renders and is asserted by `make egress-chart-check`; not deployed to a cluster yet                                                                                                                                             |
 | **Spec**    | [§17 SEC-02/SEC-03](../../SPEC.md#17-security-and-managed-egress) · [§18](../../SPEC.md#18-egress-profiles-and-credentials)                                                                                                                |
 | **Related** | [Egress profiles](../../docs/egress-profiles.md) · [Infrastructure management §8, §9.1](../../docs/architecture/infrastructure-management.md#8-egress-architecture-and-ownership) · [Threat model T9](../../docs/security/threat-model.md) |
-| **Code**    | [SquidAclCompiler](../../src/ForgeFleet.Contracts/Egress/SquidAclCompiler.cs) · [EgressProfileSet](../../src/ForgeFleet.Contracts/Egress/EgressProfileSet.cs) · [verify script](../../scripts/egress/verify-egress-chart.sh)               |
+| **Code**    | [SquidAclCompiler](../../src/Boundwright.Contracts/Egress/SquidAclCompiler.cs) · [EgressProfileSet](../../src/Boundwright.Contracts/Egress/EgressProfileSet.cs) · [verify script](../../scripts/egress/verify-egress-chart.sh)               |
 
 ```bash
 helm install forgefleet-egress charts/forgefleet-egress   # into the platform namespace

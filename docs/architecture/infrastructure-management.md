@@ -385,7 +385,7 @@ audit event. The full profile model — inheritance, wildcard semantics, tempora
 starter catalogue — is [egress profiles](../egress-profiles.md); the effective policy and the Squid
 ACL are produced by
 `EgressProfileSet` and `SquidAclCompiler` in
-[src/ForgeFleet.Contracts/Egress](../../src/ForgeFleet.Contracts/Egress). The Worker fetches desired state over the authenticated channel. The policy reconciler
+[src/Boundwright.Contracts/Egress](../../src/Boundwright.Contracts/Egress). The Worker fetches desired state over the authenticated channel. The policy reconciler
 compiles deterministic ACLs, validates the Squid config, stages the update, reloads, runs allow/deny
 probes, and only then reports `appliedRevision`. There is no applied acknowledgement before
 verification. A failed expansion keeps the last known-good restrictive config; a failed restrictive

@@ -6,7 +6,7 @@
 | **Date**         | 2026-12-01                                                                                                                                                                                                                                                                           |
 | **Spec**         | [§15 LLM Gateway](../../SPEC.md#15-llm-gateway-and-budget-accounting) · [LLM-01…LLM-05](../../SPEC.md#151-functional-requirements) · [§15.2 Gateway MUSTs](../../SPEC.md#152-gateway-musts-lifecycle-accounting) · [§17 Security](../../SPEC.md#17-security-and-managed-egress)      |
 | **Related**      | [ADR index](README.md) · [ADR-0001](0001-dotnet-modular-monolith.md) · [ADR-0003](0003-development-jwt-authentication.md) · [M0 evidence](../m0-poc.md)                                                                                                                              |
-| **Verification** | [ModelAccessGrantTests](../../tests/unit/ForgeFleet.Contracts.Tests/ModelAccessGrantTests.cs) · [AttemptTokenTests](../../tests/unit/ForgeFleet.Contracts.Tests/AttemptTokenTests.cs) · [GatewayMeteringTests](../../tests/unit/ForgeFleet.LlmGateway.Tests/GatewayMeteringTests.cs) |
+| **Verification** | [ModelAccessGrantTests](../../tests/unit/Boundwright.Contracts.Tests/ModelAccessGrantTests.cs) · [AttemptTokenTests](../../tests/unit/Boundwright.Contracts.Tests/AttemptTokenTests.cs) · [GatewayMeteringTests](../../tests/unit/Boundwright.LlmGateway.Tests/GatewayMeteringTests.cs) |
 
 ## Context
 
@@ -108,7 +108,7 @@ issuer; selecting one remains open under [ADR-0003](0003-development-jwt-authent
 
 ## Verification
 
-`dotnet test ForgeFleet.sln`. The `Contracts` tests cover each refusal reason and the precedence
+`dotnet test Boundwright.sln`. The `Contracts` tests cover each refusal reason and the precedence
 between them; the `LlmGateway` tests boot the real pipeline and cover a forwarded request, an
 unknown/expired/revoked token, a model outside the grant, the request cap, budget refusal before
 forwarding, usage settlement, unknown-usage holding, provider transport failure, the output clamp,

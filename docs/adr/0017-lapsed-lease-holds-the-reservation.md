@@ -7,7 +7,7 @@
 | **Gap closed**   | Fixes the expiry under-count reported in [#15](https://github.com/boundwright/Boundwright/issues/15): the reservation was returned before a request that was still running could settle it.                                                                                                                                 |
 | **Spec**         | [§15.2 Gateway MUSTs](../../SPEC.md#152-gateway-musts-lifecycle-accounting) · [LLM-02, LLM-03, LLM-04](../../SPEC.md#151-functional-requirements)                                                                                                                                                                           |
 | **Related**      | [ADR index](README.md) · [ADR-0012 in-flight leases](0012-crash-safe-in-flight-request-accounting.md) · [ADR-0015 claim-scoped reservations](0015-claim-scoped-budget-reservations.md) · [ADR-0016 cancel/failure charges the reservation](0016-cancel-and-failure-charge-the-reservation.md) · [M0 evidence](../m0-poc.md) |
-| **Verification** | [PostgresGrantStoreTests](../../tests/unit/ForgeFleet.LlmGateway.Tests/PostgresGrantStoreTests.cs) · [GatewayMeteringTests](../../tests/unit/ForgeFleet.LlmGateway.Tests/GatewayMeteringTests.cs)                                                                                                                           |
+| **Verification** | [PostgresGrantStoreTests](../../tests/unit/Boundwright.LlmGateway.Tests/PostgresGrantStoreTests.cs) · [GatewayMeteringTests](../../tests/unit/Boundwright.LlmGateway.Tests/GatewayMeteringTests.cs)                                                                                                                           |
 
 ## Context
 
@@ -107,7 +107,7 @@ longer deadline passes.**
 
 ## Verification
 
-`dotnet test ForgeFleet.sln`. The fix is proven against real PostgreSQL via Testcontainers, and
+`dotnet test Boundwright.sln`. The fix is proven against real PostgreSQL via Testcontainers, and
 each test fails when the prune is reverted to releasing at the lease expiry:
 
 - `PostgresGrantStoreTests.ALapsedClaim_KeepsItsReservation_SoALateSettleCharges` — a claim is taken,

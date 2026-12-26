@@ -18,7 +18,7 @@ Run it on a loopback port, then point the opt-in test at `http://127.0.0.1:<port
     FORGEFLEET_PI_GATEWAY_BASE_URL=http://127.0.0.1:8099/v1 \
     FORGEFLEET_PI_MODEL=test-model \
     FORGEFLEET_PI_ATTEMPT_TOKEN=stub-token \
-    dotnet test tests/unit/ForgeFleet.Supervisor.Tests --filter FullyQualifiedName~RealPi
+    dotnet test tests/unit/Boundwright.Supervisor.Tests --filter FullyQualifiedName~RealPi
 """
 
 import json

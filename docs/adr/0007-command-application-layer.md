@@ -6,7 +6,7 @@
 | **Date**         | 2026-12-01                                                                                                                                                                                                                                                                                                                                       |
 | **Spec**         | [§9.1 Command precedence](../../SPEC.md#91-command-authorization-and-precedence) · [§11.2 AgentRun](../../SPEC.md#112-agentrun) · [§12.3 Control Plane API](../../SPEC.md#123-control-plane-api--agent-runs) · [§16.2 Commands](../../SPEC.md#162-commands) · [§16.4 Delivery and reconciliation](../../SPEC.md#164-delivery-and-reconciliation) |
 | **Related**      | [ADR index](README.md) · [ADR-0001](0001-dotnet-modular-monolith.md) · [ADR-0004 storage](0004-postgresql-storage.md)                                                                                                                                                                   |
-| **Verification** | [AgentCommandApplierTests](../../tests/unit/ForgeFleet.Contracts.Tests/AgentCommandApplierTests.cs) · [AgentCommandEndpointTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/AgentCommandEndpointTests.cs)                                                                                                                                   |
+| **Verification** | [AgentCommandApplierTests](../../tests/unit/Boundwright.Contracts.Tests/AgentCommandApplierTests.cs) · [AgentCommandEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/AgentCommandEndpointTests.cs)                                                                                                                                   |
 
 ## Context
 
@@ -72,7 +72,7 @@ applier.
 
 ## Verification
 
-`dotnet test ForgeFleet.sln`. The Contracts tests cover each rejection and conflict reason,
+`dotnet test Boundwright.sln`. The Contracts tests cover each rejection and conflict reason,
 the check ordering, and that a duplicate does not advance state or version; the endpoint
 tests boot the real pipeline and cover 202/409/422/404/401/400 plus sequence stability
 across a redelivery.

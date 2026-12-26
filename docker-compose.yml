@@ -3,7 +3,7 @@
 # is published on 127.0.0.1, so the database is not reachable from another host.
 #
 #   docker compose up -d
-#   dotnet run --project src/ForgeFleet.ControlPlane
+#   dotnet run --project src/Boundwright.ControlPlane
 #
 # `make dev-stack` runs this container together with the three host processes (ADR-0046).
 # The Control Plane reads ConnectionStrings:ControlPlane (see appsettings.Development.json).

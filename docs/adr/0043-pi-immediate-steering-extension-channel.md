@@ -6,7 +6,7 @@
 | **Date**         | 2026-12-10                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | **Spec**         | [§16.3 Steering modes](../../SPEC.md#163-steering-modes) · [§16.7 Supervisor and runtime adapter](../../SPEC.md#167-agent-supervisor-and-runtime-adapter-net) · [§27 Contract status](../../SPEC.md#27-contract-status)                                                                                                                                                                                                                                        |
 | **Related**      | [ADR-0041](0041-pi-rpc-runtime-adapter.md) the Pi RPC adapter · [ADR-0008](0008-attempt-scoped-llm-tokens.md) attempt-scoped credentials · [issue #110](https://github.com/boundwright/Boundwright/issues/110) · [issue #117](https://github.com/boundwright/Boundwright/issues/117) deployment evidence · [issue #94](https://github.com/boundwright/Boundwright/issues/94)                                                                                   |
-| **Verification** | [PiRpcAgentRuntimeTests](../../tests/unit/ForgeFleet.Supervisor.Tests/PiRpcAgentRuntimeTests.cs) · [SteerKeyTests](../../tests/unit/ForgeFleet.Contracts.Tests/SteerKeyTests.cs) · [SupervisorRuntimeOptionsTests](../../tests/unit/ForgeFleet.Supervisor.Tests/SupervisorRuntimeOptionsTests.cs) · [verify-agent-image.sh](../../scripts/m0/verify-agent-image.sh) · [FakeSteerExtension](../../tests/unit/ForgeFleet.Supervisor.Tests/FakeSteerExtension.cs) |
+| **Verification** | [PiRpcAgentRuntimeTests](../../tests/unit/Boundwright.Supervisor.Tests/PiRpcAgentRuntimeTests.cs) · [SteerKeyTests](../../tests/unit/Boundwright.Contracts.Tests/SteerKeyTests.cs) · [SupervisorRuntimeOptionsTests](../../tests/unit/Boundwright.Supervisor.Tests/SupervisorRuntimeOptionsTests.cs) · [verify-agent-image.sh](../../scripts/m0/verify-agent-image.sh) · [FakeSteerExtension](../../tests/unit/Boundwright.Supervisor.Tests/FakeSteerExtension.cs) |
 
 ## Context
 
@@ -129,7 +129,7 @@ port 80 or 443. The extension is loaded with `-e` rather than discovered from a 
 
 ## Verification
 
-`dotnet test ForgeFleet.sln`, with these tests failing without the change:
+`dotnet test Boundwright.sln`, with these tests failing without the change:
 
 - `Immediate_WhenTheExtensionIsReachable_IsAppliedThroughTheChannel_AndNeverReachesStdin` starts a loopback extension
   stub, observes `-e` and the non-secret environment values, asserts `session.Capabilities` and

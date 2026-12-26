@@ -57,22 +57,22 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: src/ForgeFleet.Console/package-lock.json
+          cache-dependency-path: src/Boundwright.Console/package-lock.json
 
       - name: Install console dependencies
-        working-directory: src/ForgeFleet.Console
+        working-directory: src/Boundwright.Console
         run: npm ci
 
       - name: Type-check console
-        working-directory: src/ForgeFleet.Console
+        working-directory: src/Boundwright.Console
         run: npm run lint
 
       - name: Test console
-        working-directory: src/ForgeFleet.Console
+        working-directory: src/Boundwright.Console
         run: npm test
 
       - name: Build console
-        working-directory: src/ForgeFleet.Console
+        working-directory: src/Boundwright.Console
         run: npm run build
 
       # The agent container's Node app has guards a .NET test cannot see: which environment a start frame may name, and
@@ -95,13 +95,13 @@ jobs:
         run: ruby scripts/ci/check-frontmatter.rb
 
       - name: Restore
-        run: dotnet restore ForgeFleet.sln
+        run: dotnet restore Boundwright.sln
 
       - name: Build (warnings are errors)
-        run: dotnet build ForgeFleet.sln -warnaserror --no-restore
+        run: dotnet build Boundwright.sln -warnaserror --no-restore
 
       - name: Verify formatting
-        run: dotnet format ForgeFleet.sln --verify-no-changes --no-restore
+        run: dotnet format Boundwright.sln --verify-no-changes --no-restore
 
       # The build above already fails on any analyzer finding solution-wide, because
       # `-warnaserror` plus the Sonar category elevation in .editorconfig makes every Sonar rule
@@ -114,7 +114,7 @@ jobs:
 
       - name: Test
         run: >
-          dotnet test ForgeFleet.sln
+          dotnet test Boundwright.sln
           --no-build
           --logger "trx;LogFileName=test-results.trx"
           --results-directory artifacts/test-results

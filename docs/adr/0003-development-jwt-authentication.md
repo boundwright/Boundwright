@@ -6,7 +6,7 @@
 | **Date**         | 2026-12-01                                                                                                                                                                      |
 | **Spec**         | [§9.1 Command authorization and precedence](../../SPEC.md#91-command-authorization-and-precedence) · [§12.3 Control Plane API](../../SPEC.md#123-control-plane-api--agent-runs) |
 | **Related**      | [ADR index](README.md) · [ADR-0007](0007-command-application-layer.md) · [ADR-0047](0047-console-users-in-identity.md)                                                                                                          |
-| **Verification** | [AgentCommandEndpointTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/AgentCommandEndpointTests.cs) · [LoginEndpointTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/LoginEndpointTests.cs) · [ConsoleServingTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/ConsoleServingTests.cs) |
+| **Verification** | [AgentCommandEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/AgentCommandEndpointTests.cs) · [LoginEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/LoginEndpointTests.cs) · [ConsoleServingTests](../../tests/unit/Boundwright.ControlPlane.Tests/ConsoleServingTests.cs) |
 
 ## Context
 

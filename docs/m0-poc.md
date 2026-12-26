@@ -10,8 +10,8 @@ means it is described and was not executed.
 
 | Gate                                | Status                                                    | Evidence                                                                                                                 |
 | ----------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| 1. Copilot BYOK through the Gateway | Partly verified — automated; no real provider in this run | [ADR-0008](adr/0008-attempt-scoped-llm-tokens.md), `ForgeFleet.LlmGateway.Tests`                                         |
-| 2. GitHub App installation token    | Partly verified — automated; no real GitHub in this run   | [ADR-0010](adr/0010-github-app-installation-tokens.md), `ForgeFleet.Integrations.Tests`                                  |
+| 1. Copilot BYOK through the Gateway | Partly verified — automated; no real provider in this run | [ADR-0008](adr/0008-attempt-scoped-llm-tokens.md), `Boundwright.LlmGateway.Tests`                                         |
+| 2. GitHub App installation token    | Partly verified — automated; no real GitHub in this run   | [ADR-0010](adr/0010-github-app-installation-tokens.md), `Boundwright.Integrations.Tests`                                  |
 | 3. Cross-architecture images        | Verified locally                                          | [verify-multiarch.sh](../scripts/m0/verify-multiarch.sh)                                                                 |
 | 4. BuildKit sandbox                 | Verified locally                                          | [ADR-0009](adr/0009-buildkit-sandbox-profile.md), [verify-buildkit-sandbox.sh](../scripts/m0/verify-buildkit-sandbox.sh) |
 | 5. Agent image (Pi)                 | Partly verified — offline checks and one real completion  | [verify-agent-image.sh](../scripts/m0/verify-agent-image.sh)                                                             |
@@ -20,8 +20,8 @@ means it is described and was not executed.
 
 | Gate | Code                                                                                                         | ADR                                                | Check                                                                  |
 | ---- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- | ---------------------------------------------------------------------- |
-| 1    | [src/ForgeFleet.LlmGateway](../src/ForgeFleet.LlmGateway) · [Contracts/Llm](../src/ForgeFleet.Contracts/Llm) | [0008](adr/0008-attempt-scoped-llm-tokens.md)      | `dotnet test tests/unit/ForgeFleet.LlmGateway.Tests`                   |
-| 2    | [src/ForgeFleet.Integrations](../src/ForgeFleet.Integrations)                                                | [0010](adr/0010-github-app-installation-tokens.md) | `dotnet test tests/unit/ForgeFleet.Integrations.Tests`                 |
+| 1    | [src/Boundwright.LlmGateway](../src/Boundwright.LlmGateway) · [Contracts/Llm](../src/Boundwright.Contracts/Llm) | [0008](adr/0008-attempt-scoped-llm-tokens.md)      | `dotnet test tests/unit/Boundwright.LlmGateway.Tests`                   |
+| 2    | [src/Boundwright.Integrations](../src/Boundwright.Integrations)                                                | [0010](adr/0010-github-app-installation-tokens.md) | `dotnet test tests/unit/Boundwright.Integrations.Tests`                 |
 | 3    | [images/gateway](../images/gateway)                                                                          | [0008](adr/0008-attempt-scoped-llm-tokens.md)      | [verify-multiarch.sh](../scripts/m0/verify-multiarch.sh)               |
 | 4    | [images/buildkit-sandbox](../images/buildkit-sandbox)                                                        | [0009](adr/0009-buildkit-sandbox-profile.md)       | [verify-buildkit-sandbox.sh](../scripts/m0/verify-buildkit-sandbox.sh) |
 
@@ -147,10 +147,10 @@ surface.
 **Not run here.** A request to a real provider. To run it:
 
 ```bash
-cp src/ForgeFleet.LlmGateway/appsettings.local.json.example \
-   src/ForgeFleet.LlmGateway/appsettings.local.json
+cp src/Boundwright.LlmGateway/appsettings.local.json.example \
+   src/Boundwright.LlmGateway/appsettings.local.json
 # fill in OperatorToken (openssl rand -hex 32) and Provider:ApiKey, then:
-cd src/ForgeFleet.LlmGateway
+cd src/Boundwright.LlmGateway
 ASPNETCORE_ENVIRONMENT=Development dotnet run
 ```
 
@@ -203,11 +203,11 @@ broad personal access token.
 **Not run here.** App registration and a real token exchange. To run it, register a GitHub App
 with the permissions in `GitHubPermission.AttemptDefaults`, put the `.pem` outside the checkout at
 mode `0600`, and set `Integrations:GitHub:App:AppId`, `InstallationId`, and `PrivateKeyPath` in
-`src/ForgeFleet.Integrations/appsettings.local.json` — nested under `App`, the shape the Control Plane
+`src/Boundwright.Integrations/appsettings.local.json` — nested under `App`, the shape the Control Plane
 binds too ([dev setup](dev-setup.md#github-app), [ADR-0039](adr/0039-installation-token-sealed-at-rest.md)). Then:
 
 ```bash
-cd src/ForgeFleet.Integrations
+cd src/Boundwright.Integrations
 ASPNETCORE_ENVIRONMENT=Development dotnet run -- issue --repo <owner>/<name>
 ```
 

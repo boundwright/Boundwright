@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+    <ItemGroup>
+    <Compile Include="$(RepositoryRoot)src/Shared/LocalSettingsFileExtensions.cs" Link="Shared/LocalSettingsFileExtensions.cs" />
+  </ItemGroup>
+
+<ItemGroup>
+    <ProjectReference Include="../Boundwright.Contracts/Boundwright.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>

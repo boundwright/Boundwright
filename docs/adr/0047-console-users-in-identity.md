@@ -6,7 +6,7 @@
 | **Date**         | 2026-12-10                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | **Spec**         | [§9.1 Capabilities and authorization](../../SPEC.md#91-capabilities-and-authorization) · [§10 Data model](../../SPEC.md#10-data-model) · [§7 Deployment topology](../../SPEC.md#7-deployment-topology-and-sizing) · [§27 Contract status](../../SPEC.md#27-contract-status)                                                                                                                                                                                        |
 | **Related**      | [ADR-0003](0003-development-jwt-authentication.md) the Development issuer · [ADR-0030](0030-project-binding-and-scoped-run-reads.md) project binding · [ADR-0031](0031-capabilities-as-authorization-policies.md) capability names · [ADR-0046](0046-local-dev-stack.md) the local stack · [issue #118](https://github.com/boundwright/Boundwright/issues/118)                                                                                                     |
-| **Verification** | [UserStoreTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/UserStoreTests.cs) against real PostgreSQL: a created user authenticates, the row holds Identity's hash rather than the password, a wrong password and an unknown user are the same answer, the username is unique, the seed never rotates a password. [LoginEndpointTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/LoginEndpointTests.cs) drive the endpoint and the real bearer pipeline. |
+| **Verification** | [UserStoreTests](../../tests/unit/Boundwright.ControlPlane.Tests/UserStoreTests.cs) against real PostgreSQL: a created user authenticates, the row holds Identity's hash rather than the password, a wrong password and an unknown user are the same answer, the username is unique, the seed never rotates a password. [LoginEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/LoginEndpointTests.cs) drive the endpoint and the real bearer pipeline. |
 
 ## Context
 
@@ -31,7 +31,7 @@ credential cannot outlive the project it names.
 Login is one lookup plus `CheckPasswordAsync`. An unknown user and a wrong password both answer `401`: the endpoint
 does not distinguish them, and Identity's verification runs for a found user either way.
 
-**The `users` verb of the Control Plane host creates and deletes them.** `dotnet run --project src/ForgeFleet.ControlPlane
+**The `users` verb of the Control Plane host creates and deletes them.** `dotnet run --project src/Boundwright.ControlPlane
 -- users list|create|delete|provision`, reached as `make users-list`, `users-create`, and `users-delete`. It is the host
 binary's own command over the same connection string and the same `UserManager` a sign-in uses, so there is no second
 writer of the schema, no second password rule, and no second connection string to drift. `provision` is the stack's

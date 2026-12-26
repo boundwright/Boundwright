@@ -6,7 +6,7 @@
 | **Date**         | 2026-12-01                                                                                                                                                                                                                                                                                                                                                                                |
 | **Spec**         | [§15.2 Gateway MUSTs](../../SPEC.md#152-gateway-musts-lifecycle-accounting) · [LLM-01, LLM-04](../../SPEC.md#151-functional-requirements) · [LC-11](../../SPEC.md#202-lifecycle-lc)                                                                                                                                                                                                       |
 | **Related**      | [ADR index](README.md) · [ADR-0011 stateless services](0011-stateless-services-and-grant-persistence.md) · [ADR-0015 claim-scoped budget reservations](0015-claim-scoped-budget-reservations.md) · [ADR-0017 lapsed lease holds the reservation](0017-lapsed-lease-holds-the-reservation.md) · [ADR-0008 gateway tokens](0008-attempt-scoped-llm-tokens.md) · [M0 evidence](../m0-poc.md) |
-| **Verification** | [PostgresGrantStoreTests](../../tests/unit/ForgeFleet.LlmGateway.Tests/PostgresGrantStoreTests.cs) · [GatewayMeteringTests](../../tests/unit/ForgeFleet.LlmGateway.Tests/GatewayMeteringTests.cs) · [InFlightLeaseSetTests](../../tests/unit/ForgeFleet.Contracts.Tests/InFlightLeaseSetTests.cs)                                                                                         |
+| **Verification** | [PostgresGrantStoreTests](../../tests/unit/Boundwright.LlmGateway.Tests/PostgresGrantStoreTests.cs) · [GatewayMeteringTests](../../tests/unit/Boundwright.LlmGateway.Tests/GatewayMeteringTests.cs) · [InFlightLeaseSetTests](../../tests/unit/Boundwright.Contracts.Tests/InFlightLeaseSetTests.cs)                                                                                         |
 
 ## Context
 
@@ -36,7 +36,7 @@ and every read-modify-write in one locked transaction.
 - The `llm_grant_claims` table holds one row per claimed slot: `ClaimId`, owning `TokenHash`, and
   an `ExpiresAt` instant. The stored `InFlight` column is removed. The number of slots in use is
   *derived* by counting rows whose lease has not passed, exactly as
-  [`InFlightLeaseSet`](../../src/ForgeFleet.Contracts/Llm/InFlightLeaseSet.cs) defines it.
+  [`InFlightLeaseSet`](../../src/Boundwright.Contracts/Llm/InFlightLeaseSet.cs) defines it.
 - `TryBeginRequestAsync` runs in one transaction that locks the grant row, **deletes expired claims
   for that grant, counts the remaining rows, and inserts the new claim** before it commits. Sweeping
   and claiming are therefore the same observation: a slot whose owner died stops counting the moment
@@ -45,7 +45,7 @@ and every read-modify-write in one locked transaction.
   while the provider call is in flight, and stops renewing when the request ends. `RenewRequestAsync`
   is a single conditional `UPDATE … WHERE "ExpiresAt" > now`, so "is it live" and "extend it" are
   atomic and a late beat cannot revive a slot another request may already hold.
-- The arithmetic lives in [`Contracts`](../../src/ForgeFleet.Contracts/Llm/InFlightLeaseSet.cs) as a
+- The arithmetic lives in [`Contracts`](../../src/Boundwright.Contracts/Llm/InFlightLeaseSet.cs) as a
   pure function over an immutable snapshot, like the budget. The store only reads rows and persists
   the outcome, so the live-count rule is unit-tested without a database.
 
@@ -97,7 +97,7 @@ between beats fails closed rather than running.
 
 ## Verification
 
-`dotnet test ForgeFleet.sln`. The two directions are proven in `PostgresGrantStoreTests` against real
+`dotnet test Boundwright.sln`. The two directions are proven in `PostgresGrantStoreTests` against real
 PostgreSQL via Testcontainers:
 
 - `AClaimWhoseOwnerDied_IsRecoveredOnceItsLeaseExpires` — a claim taken and never released still

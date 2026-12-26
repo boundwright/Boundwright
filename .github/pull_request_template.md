@@ -44,9 +44,9 @@ Closes #
 -->
 
 ```text
-dotnet build ForgeFleet.sln -warnaserror
-dotnet test ForgeFleet.sln
-dotnet format ForgeFleet.sln --verify-no-changes
+dotnet build Boundwright.sln -warnaserror
+dotnet test Boundwright.sln
+dotnet format Boundwright.sln --verify-no-changes
 ./scripts/ci/check-analyzers.sh
 ```
 

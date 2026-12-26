@@ -6,7 +6,7 @@
 | **Date**      | 2026-12-06                                                                                                                                                                                                                                                                                                                                   |
 | **Spec**      | [§12.3 Control Plane API](../../SPEC.md#123-control-plane-api--agent-runs) · [§10 Data model](../../SPEC.md#10-data-model) · [§9.1 Command authorization and precedence](../../SPEC.md#91-command-authorization-and-precedence)                                                                                                              |
 | **Related**   | [ADR-0030](0030-project-binding-and-scoped-run-reads.md) project scoping · [ADR-0023](0023-durable-agent-event-log.md) event history paging · [ADR-0004](0004-postgresql-storage.md) PostgreSQL storage · [#41](https://github.com/boundwright/Boundwright/issues/41) the runs list · [#56](https://github.com/boundwright/Boundwright/issues/56)/[#57](https://github.com/boundwright/Boundwright/issues/57) sibling lists |
-| **Verification** | [AgentRunListEndpointTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/AgentRunListEndpointTests.cs) · [PostgresAgentRunStoreTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/PostgresAgentRunStoreTests.cs)                                                                                                                          |
+| **Verification** | [AgentRunListEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/AgentRunListEndpointTests.cs) · [PostgresAgentRunStoreTests](../../tests/unit/Boundwright.ControlPlane.Tests/PostgresAgentRunStoreTests.cs)                                                                                                                          |
 
 ## Context
 
@@ -76,11 +76,11 @@ parameter — there is no unscoped list.
 
 ## Verification
 
-[AgentRunListEndpointTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/AgentRunListEndpointTests.cs)
+[AgentRunListEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/AgentRunListEndpointTests.cs)
 creates runs through the endpoint, pages them, inserts one while paging and asserts the paged set is
 exactly the pre-existing runs with no skip or repeat, exercises each filter, asserts the summary omits the
 inspection-only fields, and proves an anonymous caller is `401`, another project's runs are invisible, and a
 negative cursor is `400`.
-[PostgresAgentRunStoreTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/PostgresAgentRunStoreTests.cs)
+[PostgresAgentRunStoreTests](../../tests/unit/Boundwright.ControlPlane.Tests/PostgresAgentRunStoreTests.cs)
 drives the store directly and explains the SQL it actually sends, asserting the plan uses
 `IX_agent_runs_ProjectId_RunId` and not a sequential scan.

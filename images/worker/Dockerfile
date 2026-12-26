@@ -24,13 +24,13 @@ WORKDIR /source
 
 # Restore inputs first, so a source edit does not re-restore the package cache.
 COPY --from=repo Directory.Build.props Directory.Packages.props global.json ./
-COPY --from=repo src/ForgeFleet.Worker/ForgeFleet.Worker.csproj src/ForgeFleet.Worker/
-COPY --from=repo src/ForgeFleet.ControlPlaneClients/ForgeFleet.ControlPlaneClients.csproj src/ForgeFleet.ControlPlaneClients/
-COPY --from=repo src/ForgeFleet.Contracts/ForgeFleet.Contracts.csproj src/ForgeFleet.Contracts/
-RUN dotnet restore src/ForgeFleet.Worker/ForgeFleet.Worker.csproj -r linux-${TARGETARCH}
+COPY --from=repo src/Boundwright.Worker/Boundwright.Worker.csproj src/Boundwright.Worker/
+COPY --from=repo src/Boundwright.ControlPlaneClients/Boundwright.ControlPlaneClients.csproj src/Boundwright.ControlPlaneClients/
+COPY --from=repo src/Boundwright.Contracts/Boundwright.Contracts.csproj src/Boundwright.Contracts/
+RUN dotnet restore src/Boundwright.Worker/Boundwright.Worker.csproj -r linux-${TARGETARCH}
 
 COPY --from=repo src/ src/
-RUN dotnet publish src/ForgeFleet.Worker/ForgeFleet.Worker.csproj \
+RUN dotnet publish src/Boundwright.Worker/Boundwright.Worker.csproj \
     --configuration Release \
     --no-restore \
     -r linux-${TARGETARCH} \
@@ -54,4 +54,4 @@ ENV DOTNET_CONTENTROOT=/app \
     DOTNET_NOLOGO=1 \
     DOTNET_CLI_TELEMETRY_OPTOUT=1
 
-ENTRYPOINT ["dotnet", "/app/ForgeFleet.Worker.dll"]
+ENTRYPOINT ["dotnet", "/app/Boundwright.Worker.dll"]

@@ -6,7 +6,7 @@
 | **Date**         | 2026-12-09                                                                                                                                                                                                                                                                                                                                                                                               |
 | **Spec**         | [§6.2 What talks to what](../../SPEC.md#62-what-talks-to-what) · [§15 LLM Gateway](../../SPEC.md#15-llm-gateway-and-budget-accounting) · [§17 SEC-03](../../SPEC.md#17-security-and-managed-egress) · [§19 Reliability](../../SPEC.md#19-reliability-data-and-operations) · [§25 Open decisions](../../SPEC.md#25-open-decisions-and-adr-backlog)                                                       |
 | **Related**      | [ADR-0028](0028-worker-workspace-reconciler.md) the attempt namespace template this amends (in part) · [ADR-0024](0024-egress-proxy-chart-and-single-policy.md) one chart per policy · [ADR-0008](0008-attempt-scoped-llm-tokens.md) the attempt token that authenticates the call · [ADR-0011](0011-stateless-services-and-grant-persistence.md) budget state in PostgreSQL                              |
-| **Verification** | [WorkspaceTemplateTests](../../tests/unit/ForgeFleet.Worker.Tests/WorkspaceTemplateTests.cs) · [WorkspaceObjectRendererTests](../../tests/unit/ForgeFleet.Worker.Tests/WorkspaceObjectRendererTests.cs) · [verify-gateway-chart.sh](../../scripts/gateway/verify-gateway-chart.sh) · [charts/forgefleet-gateway](../../charts/forgefleet-gateway/README.md)                                        |
+| **Verification** | [WorkspaceTemplateTests](../../tests/unit/Boundwright.Worker.Tests/WorkspaceTemplateTests.cs) · [WorkspaceObjectRendererTests](../../tests/unit/Boundwright.Worker.Tests/WorkspaceObjectRendererTests.cs) · [verify-gateway-chart.sh](../../scripts/gateway/verify-gateway-chart.sh) · [charts/forgefleet-gateway](../../charts/forgefleet-gateway/README.md)                                        |
 
 ## Context
 
@@ -97,7 +97,7 @@ inter-host path is the worker's outbound control connection" does not allow. The
 
 ## Verification
 
-`dotnet test ForgeFleet.sln`, and `make gateway-chart-check` through
+`dotnet test Boundwright.sln`, and `make gateway-chart-check` through
 [verify-gateway-chart.sh](../../scripts/gateway/verify-gateway-chart.sh):
 
 - `WorkspaceTemplateTests.AnEnabledWorkspaceWithoutAGatewayPeer_IsRefusedAtStartup` and

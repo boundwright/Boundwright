@@ -6,7 +6,7 @@
 | **Date**         | 2026-12-10                                                                                                                                                                                                                                                                                                           |
 | **Spec**         | [§10 Data model](../../SPEC.md#10-data-model) · [§12.3 Control Plane API](../../SPEC.md#123-control-plane-api--agent-runs) · [§16.11 Events and observability](../../SPEC.md#1611-events-and-observability) · [§19 Reliability, data, and operations](../../SPEC.md#19-reliability-data-and-operations) · [§27 Contract status](../../SPEC.md#27-contract-status) |
 | **Related**      | [ADR index](README.md) · [ADR-0023](0023-durable-agent-event-log.md) the event log · [ADR-0034](0034-durable-audit-trail.md) audit rows · [ADR-0037](0037-metrics-from-durable-tables.md) the event-count gauge · [#54](https://github.com/boundwright/Boundwright/issues/54) |
-| **Verification** | [PostgresEventRetentionStoreTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/PostgresEventRetentionStoreTests.cs) · [AgentEventEndpointTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/AgentEventEndpointTests.cs)                                                                                       |
+| **Verification** | [PostgresEventRetentionStoreTests](../../tests/unit/Boundwright.ControlPlane.Tests/PostgresEventRetentionStoreTests.cs) · [AgentEventEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/AgentEventEndpointTests.cs)                                                                                       |
 
 ## Context
 

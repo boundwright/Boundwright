@@ -6,7 +6,7 @@
 | **Date**         | 2026-12-06                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | **Spec**         | [§9.1 Command authorization and precedence](../../SPEC.md#91-command-authorization-and-precedence) · [§12.3 Control Plane API](../../SPEC.md#123-control-plane-api--agent-runs) · [§16.2 Commands](../../SPEC.md#162-commands) · [LC-08](../../SPEC.md#202-lifecycle-lc) · [§27 Contract status](../../SPEC.md#27-contract-status)                                                                                                                                                     |
 | **Related**      | [ADR index](README.md) · [ADR-0003](0003-development-jwt-authentication.md) development JWT · [ADR-0026](0026-control-plane-attempt-credential-lifecycle.md) the credential lifecycle this narrows · [#43](https://github.com/boundwright/Boundwright/issues/43) · [#58](https://github.com/boundwright/Boundwright/issues/58) the audit half of LC-08 · [ADR-0022](0022-command-delivery-pull.md) delivery · [ADR-0030](0030-project-binding-and-scoped-run-reads.md) project scoping |
-| **Verification** | [AgentCommandEndpointTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/AgentCommandEndpointTests.cs) · [ProjectScopingTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/ProjectScopingTests.cs)                                                                                                                                                                                                                                                                                |
+| **Verification** | [AgentCommandEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/AgentCommandEndpointTests.cs) · [ProjectScopingTests](../../tests/unit/Boundwright.ControlPlane.Tests/ProjectScopingTests.cs)                                                                                                                                                                                                                                                                                |
 
 ## Context
 
@@ -31,10 +31,10 @@ not for a caller who is not allowed to ask. A missing capability is an authoriza
 
 `builder.Services.AddAuthorization` registers one policy per capability — `budget`, `kill`, `steer`, `checkpoint`,
 `finalize`, and (since task intake) `tasks`
-([`ControlPlaneCapabilities`](../../src/ForgeFleet.ControlPlane/Authorization/ControlPlaneCapabilities.cs)) —
-each requiring an authenticated user and a [`CapabilityRequirement`](../../src/ForgeFleet.ControlPlane/Authorization/CapabilityRequirement.cs).
-[`CapabilityAuthorizationHandler`](../../src/ForgeFleet.ControlPlane/Authorization/CapabilityAuthorizationHandler.cs)
-answers it through the existing [`OperatorIdentity.HasCapability`](../../src/ForgeFleet.ControlPlane/OperatorIdentity.cs),
+([`ControlPlaneCapabilities`](../../src/Boundwright.ControlPlane/Authorization/ControlPlaneCapabilities.cs)) —
+each requiring an authenticated user and a [`CapabilityRequirement`](../../src/Boundwright.ControlPlane/Authorization/CapabilityRequirement.cs).
+[`CapabilityAuthorizationHandler`](../../src/Boundwright.ControlPlane/Authorization/CapabilityAuthorizationHandler.cs)
+answers it through the existing [`OperatorIdentity.HasCapability`](../../src/Boundwright.ControlPlane/OperatorIdentity.cs),
 so the `capabilities`/`scope` claim reading is unchanged and the Development issuer ([ADR-0003](0003-development-jwt-authentication.md))
 does not need a new claim shape.
 
@@ -42,7 +42,7 @@ does not need a new claim shape.
 
 `POST /v1/agent-runs/{id}/commands` is one endpoint for nine command types, so a single static policy cannot name
 the capability: the body does. The endpoint is marked with `RequireCommandCapabilityMetadata`, and
-[`CommandCapabilityMiddleware`](../../src/ForgeFleet.ControlPlane/Authorization/CommandCapabilityMiddleware.cs)
+[`CommandCapabilityMiddleware`](../../src/Boundwright.ControlPlane/Authorization/CommandCapabilityMiddleware.cs)
 resolves the capability and calls `IAuthorizationService.AuthorizeAsync` with the policy name **before** the handler
 runs. The middleware deserializes the body into the *same* `SubmitCommandRequest` with the *same* `JsonSerializerOptions`
 the endpoint binds it with, so the gate and the handler can never disagree about which command was submitted: a
@@ -102,7 +102,7 @@ reserved for a command the Contracts applier rejects. The two ADRs do not both g
 
 ## Verification
 
-[AgentCommandEndpointTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/AgentCommandEndpointTests.cs) proves a
+[AgentCommandEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/AgentCommandEndpointTests.cs) proves a
 token without `budget` is refused `403 CapabilityRequired` carrying the capability name, and that no command row is
 persisted and the run version is unchanged — so the handler never ran; a token without `kill` is refused the same
 way; a token with no capability claim at all is refused, not granted anonymous access; a substitute policy that
@@ -110,5 +110,5 @@ maps nothing (`UnmappedCommandCapabilityPolicy`) refuses `403 CapabilityPolicyMi
 undefined numeric `type` is refused `403` rather than answered `422`. `DifferentlyCasedTypeKey_IsGated_GateAndHandlerAgree`
 and `DuplicateTypeKey_IsGatedOnWhatTheHandlerBinds` prove a `Type` key and a last-wins duplicate are gated on what the
 handler binds; `NullType_Is400_NamingTheMissingField_Not403` proves a JSON `null` is the endpoint's `400`.
-[ProjectScopingTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/ProjectScopingTests.cs) still passes, so the
+[ProjectScopingTests](../../tests/unit/Boundwright.ControlPlane.Tests/ProjectScopingTests.cs) still passes, so the
 capability policy does not disturb the project-scoped `404`.

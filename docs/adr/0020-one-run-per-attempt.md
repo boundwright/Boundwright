@@ -6,7 +6,7 @@
 | **Date**         | 2026-12-04                                                                                                                                                                                                                                                                                                |
 | **Spec**         | [§10 Data model](../../SPEC.md#10-data-model) · [§12.3 Control Plane API](../../SPEC.md#123-control-plane-api--agent-runs) · [§16.4 Delivery and reconciliation](../../SPEC.md#164-delivery-and-reconciliation)                                                                                           |
 | **Related**      | [ADR index](README.md) · [ADR-0004](0004-postgresql-storage.md) storage · [ADR-0011](0011-stateless-services-and-grant-persistence.md) stateless services · [ADR-0007](0007-command-application-layer.md) command application                                                                             |
-| **Verification** | [PostgresAgentRunStoreTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/PostgresAgentRunStoreTests.cs) · [AgentRunEndpointTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/AgentRunEndpointTests.cs) · [AgentRunCreateTests](../../tests/unit/ForgeFleet.Contracts.Tests/AgentRunCreateTests.cs) |
+| **Verification** | [PostgresAgentRunStoreTests](../../tests/unit/Boundwright.ControlPlane.Tests/PostgresAgentRunStoreTests.cs) · [AgentRunEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/AgentRunEndpointTests.cs) · [AgentRunCreateTests](../../tests/unit/Boundwright.Contracts.Tests/AgentRunCreateTests.cs) |
 
 ## Context
 
@@ -93,7 +93,7 @@ a lease decision in the endpoint that owns no lease.
   until then a constant is honest. When a ledger is attached, the lookup is already available.
 - **`capabilities` is absent from the inspection body, deliberately.** SPEC §12.3 lists "state,
   budget, deadline, capabilities" for `GET /v1/agent-runs/{id}`. There is no worker adapter yet
-  ([`IAgentRuntime`](../../src/ForgeFleet.Contracts/Runtime/IAgentRuntime.cs) has no implementation),
+  ([`IAgentRuntime`](../../src/Boundwright.Contracts/Runtime/IAgentRuntime.cs) has no implementation),
   so there is nothing honest to advertise. Reporting `RuntimeCapabilities.None` would be a claim
   about the runtime, not an empty field; §16.3 requires a missing capability to be named rather than
   substituted, so the field is omitted and the omission is recorded here and in SPEC §27 rather than
@@ -103,7 +103,7 @@ a lease decision in the endpoint that owns no lease.
 
 ## Verification
 
-`dotnet test ForgeFleet.sln`. The store tests run against real PostgreSQL and cover: a create
+`dotnet test Boundwright.sln`. The store tests run against real PostgreSQL and cover: a create
 persisting exactly one run and one `RunStarted` event; a same-key retry replaying without a second
 row; a second key for one attempt conflicting without a write; a replay of an expired run conflicting
 without reviving it; a fresh run with a past deadline rejected without a write; and a trigger-forced

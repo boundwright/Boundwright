@@ -7,7 +7,7 @@
 | **Gap closed**   | Fixes the cancellation under-count reported in [#12](https://github.com/boundwright/Boundwright/issues/12); the direction [ADR-0015](0015-claim-scoped-budget-reservations.md) left implicit when it separated release from settlement.                                                                                                                                                            |
 | **Spec**         | [§15.2 Gateway MUSTs](../../SPEC.md#152-gateway-musts-lifecycle-accounting) · [LLM-02, LLM-03, LLM-04](../../SPEC.md#151-functional-requirements)                                                                                                                                                                                                                                                  |
 | **Related**      | [ADR index](README.md) · [ADR-0011 stateless services](0011-stateless-services-and-grant-persistence.md) · [ADR-0012 in-flight leases](0012-crash-safe-in-flight-request-accounting.md) · [ADR-0015 claim-scoped reservations](0015-claim-scoped-budget-reservations.md) · [ADR-0017 lapsed lease holds the reservation](0017-lapsed-lease-holds-the-reservation.md) · [M0 evidence](../m0-poc.md) |
-| **Verification** | [PostgresGrantStoreTests](../../tests/unit/ForgeFleet.LlmGateway.Tests/PostgresGrantStoreTests.cs) · [GatewayMeteringTests](../../tests/unit/ForgeFleet.LlmGateway.Tests/GatewayMeteringTests.cs) · [RunBudgetStateTests](../../tests/unit/ForgeFleet.Contracts.Tests/RunBudgetStateTests.cs)                                                                                                      |
+| **Verification** | [PostgresGrantStoreTests](../../tests/unit/Boundwright.LlmGateway.Tests/PostgresGrantStoreTests.cs) · [GatewayMeteringTests](../../tests/unit/Boundwright.LlmGateway.Tests/GatewayMeteringTests.cs) · [RunBudgetStateTests](../../tests/unit/Boundwright.Contracts.Tests/RunBudgetStateTests.cs)                                                                                                      |
 
 ## Context
 
@@ -103,7 +103,7 @@ return budget.**
 
 ## Verification
 
-`dotnet test ForgeFleet.sln`. The cancellation and failure directions are proven against real
+`dotnet test Boundwright.sln`. The cancellation and failure directions are proven against real
 PostgreSQL via Testcontainers:
 
 - `GatewayMeteringTests.ACancelledInFlightRequest_ChargesTheReservationRatherThanReleasingIt` —

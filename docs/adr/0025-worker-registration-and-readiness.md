@@ -6,7 +6,7 @@
 | **Date**         | 2026-12-04                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | **Spec**         | [§10 Data model](../../SPEC.md#10-data-model) · [§12.3 Control Plane API](../../SPEC.md#123-control-plane-api--agent-runs) · [§19 Reliability](../../SPEC.md#19-reliability-data-and-operations) · [§19.1 Non-functional targets](../../SPEC.md#191-non-functional-targets-mvp-goals) · [LC-09](../../SPEC.md#202-lifecycle-lc) · [SEC-06](../../SPEC.md#17-security-and-managed-egress)                                                                                                 |
 | **Related**      | [ADR index](README.md) · [ADR-0003](0003-development-jwt-authentication.md) development auth · [ADR-0011](0011-stateless-services-and-grant-persistence.md) stateless services · [ADR-0021](0021-lease-lifecycle-and-expiry.md) lease lifecycle · [ADR-0023](0023-durable-agent-event-log.md) durable event log · [ADR-0004](0004-postgresql-storage.md) storage                                                |
-| **Verification** | [WorkerReadinessTests](../../tests/unit/ForgeFleet.Contracts.Tests/WorkerReadinessTests.cs) · [PostgresWorkerStoreTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/PostgresWorkerStoreTests.cs) · [WorkerEndpointTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/WorkerEndpointTests.cs) · [LeaseEndpointTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/LeaseEndpointTests.cs) · [WorkerLoopTests](../../tests/unit/ForgeFleet.Worker.Tests/WorkerLoopTests.cs) |
+| **Verification** | [WorkerReadinessTests](../../tests/unit/Boundwright.Contracts.Tests/WorkerReadinessTests.cs) · [PostgresWorkerStoreTests](../../tests/unit/Boundwright.ControlPlane.Tests/PostgresWorkerStoreTests.cs) · [WorkerEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/WorkerEndpointTests.cs) · [LeaseEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/LeaseEndpointTests.cs) · [WorkerLoopTests](../../tests/unit/Boundwright.Worker.Tests/WorkerLoopTests.cs) |
 
 ## Context
 
@@ -162,7 +162,7 @@ back and leaves the registry.
 
 ## Verification
 
-`dotnet test ForgeFleet.sln`. Against real PostgreSQL through Testcontainers:
+`dotnet test Boundwright.sln`. Against real PostgreSQL through Testcontainers:
 
 - `Register_CreatesTheRow_...` and `Register_IsIdempotent_AndKeepsTheOriginalRegistrationInstant` —
   the unique key makes a restart a refresh, not a second worker.

@@ -44,16 +44,16 @@ WORKDIR /source
 
 # Restore inputs first, so a source edit does not re-restore the package cache.
 COPY --from=repo Directory.Build.props Directory.Packages.props global.json ./
-COPY --from=repo src/ForgeFleet.Supervisor/ForgeFleet.Supervisor.csproj src/ForgeFleet.Supervisor/
-COPY --from=repo src/ForgeFleet.ControlPlaneClients/ForgeFleet.ControlPlaneClients.csproj src/ForgeFleet.ControlPlaneClients/
-COPY --from=repo src/ForgeFleet.Contracts/ForgeFleet.Contracts.csproj src/ForgeFleet.Contracts/
+COPY --from=repo src/Boundwright.Supervisor/Boundwright.Supervisor.csproj src/Boundwright.Supervisor/
+COPY --from=repo src/Boundwright.ControlPlaneClients/Boundwright.ControlPlaneClients.csproj src/Boundwright.ControlPlaneClients/
+COPY --from=repo src/Boundwright.Contracts/Boundwright.Contracts.csproj src/Boundwright.Contracts/
 
 RUN set -eu; \
     case "${TARGETARCH:-$(dpkg --print-architecture)}" in \
         amd64) runtime=linux-x64 ;; \
         arm64) runtime=linux-arm64 ;; \
     esac; \
-    dotnet restore src/ForgeFleet.Supervisor/ForgeFleet.Supervisor.csproj -r "$runtime"
+    dotnet restore src/Boundwright.Supervisor/Boundwright.Supervisor.csproj -r "$runtime"
 
 COPY --from=repo src/ src/
 
@@ -65,7 +65,7 @@ RUN set -eu; \
         amd64) runtime=linux-x64 ;; \
         arm64) runtime=linux-arm64 ;; \
     esac; \
-    dotnet publish src/ForgeFleet.Supervisor/ForgeFleet.Supervisor.csproj \
+    dotnet publish src/Boundwright.Supervisor/Boundwright.Supervisor.csproj \
         --configuration Release \
         --no-restore \
         -r "$runtime" \
@@ -83,12 +83,12 @@ WORKDIR /opt/forge-fleet/supervisor
 #
 # One layer for both steps: they are the same lifecycle — place the binary and drop privileges — and splitting them
 # only adds a layer, since no instruction between them changes an input.
-COPY --from=build /app/ForgeFleet.Supervisor /opt/forge-fleet/supervisor/ForgeFleet.Supervisor
+COPY --from=build /app/Boundwright.Supervisor /opt/forge-fleet/supervisor/Boundwright.Supervisor
 COPY appsettings.json /opt/forge-fleet/supervisor/appsettings.json
 RUN set -eu; \
-    chmod 0755 /opt/forge-fleet/supervisor/ForgeFleet.Supervisor; \
+    chmod 0755 /opt/forge-fleet/supervisor/Boundwright.Supervisor; \
     chmod 0644 /opt/forge-fleet/supervisor/appsettings.json; \
-    test -x /opt/forge-fleet/supervisor/ForgeFleet.Supervisor; \
+    test -x /opt/forge-fleet/supervisor/Boundwright.Supervisor; \
     groupadd --gid 10001 agent 2>/dev/null || groupmod --gid 10001 "$(getent group 10001 | cut -d: -f1)"; \
     useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin agent 2>/dev/null \
         || usermod --uid 10001 --gid 10001 "$(getent passwd 10001 | cut -d: -f1)"; \
@@ -106,4 +106,4 @@ ENV DOTNET_CONTENTROOT=/opt/forge-fleet/supervisor \
     DOTNET_NOLOGO=1 \
     DOTNET_CLI_TELEMETRY_OPTOUT=1
 
-ENTRYPOINT ["/opt/forge-fleet/supervisor/ForgeFleet.Supervisor", "--contentRoot", "/opt/forge-fleet/supervisor"]
+ENTRYPOINT ["/opt/forge-fleet/supervisor/Boundwright.Supervisor", "--contentRoot", "/opt/forge-fleet/supervisor"]

@@ -6,7 +6,7 @@
 | **Date**         | 2026-12-10                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | **Spec**         | [§16.3 Steering modes](../../SPEC.md#163-steering-modes) · [§16.7 Supervisor and runtime adapter](../../SPEC.md#167-agent-supervisor-and-runtime-adapter-net) · [§21 Roadmap](../../SPEC.md#21-roadmap) · [§15 LLM Gateway](../../SPEC.md#15-llm-gateway-and-budget-accounting) · [§27 Contract status](../../SPEC.md#27-contract-status)                                                                                                                                                                                                                                                      |
 | **Related**      | [ADR-0029](0029-supervisor-fake-runtime-adapter.md) the Supervisor and its fake adapter · [ADR-0008](0008-attempt-scoped-llm-tokens.md) attempt-scoped tokens · [ADR-0040](0040-the-llm-gateway-is-a-direct-attempt-peer.md) the Gateway as the attempt's peer · ADR-0006 the open Copilot SDK/CLI decision · [issue #94](https://github.com/boundwright/Boundwright/issues/94)                                                                                                                                                                                                      |
-| **Verification** | [PiRpcAgentRuntimeTests](../../tests/unit/ForgeFleet.Supervisor.Tests/PiRpcAgentRuntimeTests.cs) · [PiRpcJsonLineReaderTests](../../tests/unit/ForgeFleet.Supervisor.Tests/PiRpcJsonLineReaderTests.cs) · [SupervisorRuntimeOptionsTests](../../tests/unit/ForgeFleet.Supervisor.Tests/SupervisorRuntimeOptionsTests.cs) · [FakeAgentRuntimeTests](../../tests/unit/ForgeFleet.Supervisor.Tests/FakeAgentRuntimeTests.cs) · [SupervisorLoopTests](../../tests/unit/ForgeFleet.Supervisor.Tests/SupervisorLoopTests.cs) |
+| **Verification** | [PiRpcAgentRuntimeTests](../../tests/unit/Boundwright.Supervisor.Tests/PiRpcAgentRuntimeTests.cs) · [PiRpcJsonLineReaderTests](../../tests/unit/Boundwright.Supervisor.Tests/PiRpcJsonLineReaderTests.cs) · [SupervisorRuntimeOptionsTests](../../tests/unit/Boundwright.Supervisor.Tests/SupervisorRuntimeOptionsTests.cs) · [FakeAgentRuntimeTests](../../tests/unit/Boundwright.Supervisor.Tests/FakeAgentRuntimeTests.cs) · [SupervisorLoopTests](../../tests/unit/Boundwright.Supervisor.Tests/SupervisorLoopTests.cs) |
 
 ## Context
 
@@ -179,7 +179,7 @@ Pi writes only when stdin close was enough, with a grace long enough not to depe
 
 ## Verification
 
-`dotnet test ForgeFleet.sln`, with these tests failing without the change:
+`dotnet test Boundwright.sln`, with these tests failing without the change:
 
 - `PiRpcAgentRuntimeTests.Start_SpawnsPiWithTheProtocolArguments_...` observes the exact arguments, the task working
   directory, the `0700` agent directory, and a `models.json` that contains the attempt token and the Gateway URL but no

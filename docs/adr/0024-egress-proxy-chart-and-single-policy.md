@@ -6,7 +6,7 @@
 | **Date**         | 2026-12-04                                                                                                                                                                                                                                                                              |
 | **Spec**         | [§17 Security and managed egress](../../SPEC.md#17-security-and-managed-egress) · [SEC-02](../../SPEC.md#17-security-and-managed-egress) · [SEC-03](../../SPEC.md#17-security-and-managed-egress) · [§18 Egress profiles](../../SPEC.md#18-egress-profiles-and-credentials)             |
 | **Related**      | [ADR index](README.md) · [ADR-0013](0013-argocd-gitops.md) · [ADR-0014](0014-bounded-research-gateway.md) · [egress profiles](../egress-profiles.md) · [infrastructure management §8, §9.1](../architecture/infrastructure-management.md#9-registry-builder-and-preview-infrastructure) |
-| **Verification** | [verify-egress-chart.sh](../../scripts/egress/verify-egress-chart.sh) · [chart README](../../charts/forgefleet-egress/README.md) · [SquidAclCompiler tests](../../tests/unit/ForgeFleet.Contracts.Tests/SquidAclCompilerTests.cs)                                                       |
+| **Verification** | [verify-egress-chart.sh](../../scripts/egress/verify-egress-chart.sh) · [chart README](../../charts/forgefleet-egress/README.md) · [SquidAclCompiler tests](../../tests/unit/Boundwright.Contracts.Tests/SquidAclCompilerTests.cs)                                                       |
 
 ## Context
 
@@ -19,7 +19,7 @@ by the next person:
 
 1. **Subchart or separate chart?** A subchart of `charts/forgefleet` would share values and release
    state with the foundation chart.
-2. **One policy or many?** [`SquidAclCompiler.Compile`](../../src/ForgeFleet.Contracts/Egress/SquidAclCompiler.cs)
+2. **One policy or many?** [`SquidAclCompiler.Compile`](../../src/Boundwright.Contracts/Egress/SquidAclCompiler.cs)
    renders a policy for **one** workload and ends it with a terminal `http_access deny all`. The
    issue forbids inferring the workload from a header or a claimed workspace ID
    ([§8](../architecture/infrastructure-management.md#8-egress-architecture-and-ownership)), and

@@ -7,7 +7,7 @@
 | **Gap closed**   | The `InFlight` counter gap noted below is closed by [ADR-0012](0012-crash-safe-in-flight-request-accounting.md), which replaces the counter with per-claim leases. The budget-reservation gap it records is closed by [ADR-0015](0015-claim-scoped-budget-reservations.md), which scopes the reservation to the claim; [ADR-0017](0017-lapsed-lease-holds-the-reservation.md) then holds it past a lapsed lease. |
 | **Spec**         | [§7 Deployment and stateless services](../../SPEC.md#7-deployment-topology-and-sizing) · [§10 Data model](../../SPEC.md#10-data-model) · [§15.2 Gateway MUSTs](../../SPEC.md#152-gateway-musts-lifecycle-accounting) · [§3 Required properties](../../SPEC.md#3-required-properties) · [§19.1 targets](../../SPEC.md#191-non-functional-targets-mvp-goals)                                                                                |
 | **Related**      | [ADR index](README.md) · [ADR-0004 storage](0004-postgresql-storage.md) · [ADR-0008 gateway tokens](0008-attempt-scoped-llm-tokens.md) · [M0 evidence](../m0-poc.md)                                                                                                                                                                             |
-| **Verification** | [PostgresGrantStoreTests](../../tests/unit/ForgeFleet.LlmGateway.Tests/PostgresGrantStoreTests.cs) · [RunBudgetTests](../../tests/unit/ForgeFleet.Contracts.Tests/RunBudgetTests.cs) · [GatewayMeteringTests](../../tests/unit/ForgeFleet.LlmGateway.Tests/GatewayMeteringTests.cs)                                                              |
+| **Verification** | [PostgresGrantStoreTests](../../tests/unit/Boundwright.LlmGateway.Tests/PostgresGrantStoreTests.cs) · [RunBudgetTests](../../tests/unit/Boundwright.Contracts.Tests/RunBudgetTests.cs) · [GatewayMeteringTests](../../tests/unit/Boundwright.LlmGateway.Tests/GatewayMeteringTests.cs)                                                              |
 
 ## Context
 
@@ -79,7 +79,7 @@ deployment does.
 
 ## Verification
 
-`dotnet test ForgeFleet.sln`. `PostgresGrantStoreTests` runs against real PostgreSQL via
+`dotnet test Boundwright.sln`. `PostgresGrantStoreTests` runs against real PostgreSQL via
 Testcontainers and constructs a **separate store per instance** over separate contexts, then asserts
 that two instances racing for one concurrency slot or one request slot produce exactly one winner,
 that reservations accumulate in one ledger, that settlement on one instance is visible to the next,

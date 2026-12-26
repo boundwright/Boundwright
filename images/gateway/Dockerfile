@@ -28,12 +28,12 @@ WORKDIR /source
 
 # Restore inputs first so the layer cache survives source edits.
 COPY Directory.Build.props Directory.Packages.props global.json ./
-COPY src/ForgeFleet.LlmGateway/ForgeFleet.LlmGateway.csproj src/ForgeFleet.LlmGateway/
-COPY src/ForgeFleet.Contracts/ForgeFleet.Contracts.csproj src/ForgeFleet.Contracts/
-RUN dotnet restore src/ForgeFleet.LlmGateway/ForgeFleet.LlmGateway.csproj -r linux-${TARGETARCH}
+COPY src/Boundwright.LlmGateway/Boundwright.LlmGateway.csproj src/Boundwright.LlmGateway/
+COPY src/Boundwright.Contracts/Boundwright.Contracts.csproj src/Boundwright.Contracts/
+RUN dotnet restore src/Boundwright.LlmGateway/Boundwright.LlmGateway.csproj -r linux-${TARGETARCH}
 
 COPY src/ src/
-RUN dotnet publish src/ForgeFleet.LlmGateway/ForgeFleet.LlmGateway.csproj \
+RUN dotnet publish src/Boundwright.LlmGateway/Boundwright.LlmGateway.csproj \
     --configuration Release \
     --no-restore \
     -r linux-${TARGETARCH} \
@@ -59,4 +59,4 @@ EXPOSE 8080
 # A Docker HEALTHCHECK would need curl in the runtime image, which this image deliberately
 # does not install.
 
-ENTRYPOINT ["/app/ForgeFleet.LlmGateway"]
+ENTRYPOINT ["/app/Boundwright.LlmGateway"]

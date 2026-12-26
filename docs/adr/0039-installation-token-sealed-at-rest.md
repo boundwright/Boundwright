@@ -6,7 +6,7 @@
 | **Date**         | 2026-12-09                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | **Spec**         | [§9.1 Command authorization](../../SPEC.md#91-command-authorization-and-precedence) · [§10 Data model](../../SPEC.md#10-data-model) · [§11.3 Leases and fencing](../../SPEC.md#113-leases-and-fencing) · [§18.1 GitHub token lifecycle](../../SPEC.md#181-github-token-lifecycle) · [§19 Reliability](../../SPEC.md#19-reliability-data-and-operations) · [§20.2 LC-11](../../SPEC.md#202-lifecycle-lc)                                                                                                                                                                                                                                                 |
 | **Related**      | [ADR-0010](0010-github-app-installation-tokens.md) the mint itself · [ADR-0026](0026-control-plane-attempt-credential-lifecycle.md) the LLM credential this mirrors · [ADR-0021](0021-lease-lifecycle-and-expiry.md) lease claim · [ADR-0027](0027-run-deadline-reconciler.md) the deadline reconciler · [ADR-0030](0030-project-binding-and-scoped-run-reads.md) project binding                                                                                                                                                                                                                                                                       |
-| **Verification** | [GitHubTokenClaimTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/GitHubTokenClaimTests.cs) · [GitHubCredentialSealingTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/GitHubCredentialSealingTests.cs) · [GitHubConfigurationTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/GitHubConfigurationTests.cs) · [SealedCredentialTests](../../tests/unit/ForgeFleet.Integrations.Tests/SealedCredentialTests.cs) · [GitHubTokenBrokerTests](../../tests/unit/ForgeFleet.Integrations.Tests/GitHubTokenBrokerTests.cs) · [GitHubRepositoryReferenceTests](../../tests/unit/ForgeFleet.Integrations.Tests/GitHubRepositoryReferenceTests.cs) |
+| **Verification** | [GitHubTokenClaimTests](../../tests/unit/Boundwright.ControlPlane.Tests/GitHubTokenClaimTests.cs) · [GitHubCredentialSealingTests](../../tests/unit/Boundwright.ControlPlane.Tests/GitHubCredentialSealingTests.cs) · [GitHubConfigurationTests](../../tests/unit/Boundwright.ControlPlane.Tests/GitHubConfigurationTests.cs) · [SealedCredentialTests](../../tests/unit/Boundwright.Integrations.Tests/SealedCredentialTests.cs) · [GitHubTokenBrokerTests](../../tests/unit/Boundwright.Integrations.Tests/GitHubTokenBrokerTests.cs) · [GitHubRepositoryReferenceTests](../../tests/unit/Boundwright.Integrations.Tests/GitHubRepositoryReferenceTests.cs) |
 
 ## Context
 
@@ -55,7 +55,7 @@ nonce per seal (GCM's one hard requirement), and an authenticated tag so a tampe
 open instead of decrypting to something that looks like a token. `SealedCredential.TryOpen` reports failure as
 a value, because a reader that throws on one unreadable row would fail a whole sweep.
 
-**Mint and revoke go through one `IGitHubTokenBroker`, resolved by both hosts.** `ForgeFleet.Integrations`
+**Mint and revoke go through one `IGitHubTokenBroker`, resolved by both hosts.** `Boundwright.Integrations`
 owns the broker; the Control Plane references that assembly and the CLI resolves the same interface, so the
 one-shot `issue` command and the claim path cannot drift into two implementations of the mint sequence. The
 attempt's permissions are fixed in the broker — `metadata:read`, `contents:write`, `pull_requests:write`,
@@ -126,7 +126,7 @@ coordinate. Starting and answering each claim with a `503` is the silent degrada
 
 ## Verification
 
-`dotnet test ForgeFleet.sln`. Against real PostgreSQL through Testcontainers and the real host:
+`dotnet test Boundwright.sln`. Against real PostgreSQL through Testcontainers and the real host:
 
 - `GitHubTokenClaimTests.Claim_carries_an_installation_token_for_the_bound_repository` — a claim for a run
   with a repository binding returns the token, once.

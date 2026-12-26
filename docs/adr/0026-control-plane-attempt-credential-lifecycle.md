@@ -6,7 +6,7 @@
 | **Date**         | 2026-12-05                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | **Spec**         | [§9.1 Command authorization and precedence](../../SPEC.md#91-command-authorization-and-precedence) · [§11.3 Leases and fencing](../../SPEC.md#113-leases-and-fencing) · [§15.2 Gateway MUSTs](../../SPEC.md#152-gateway-musts-lifecycle-accounting) · [§16.2 Commands](../../SPEC.md#162-commands) · [§16.4 Delivery and reconciliation](../../SPEC.md#164-delivery-and-reconciliation) · [§16.5 Budgets and soft termination](../../SPEC.md#165-budgets-and-soft-termination) · [§19 Reliability](../../SPEC.md#19-reliability-data-and-operations) · [§27 Contract status](../../SPEC.md#27-contract-status)                                                                                                                                                                                 |
 | **Related**      | [ADR index](README.md) · [ADR-0018](0018-finalization-credential-spends-the-reserve.md) the finalization credential · [ADR-0019](0019-per-credential-request-counting.md) per-credential request allowance · [ADR-0021](0021-lease-lifecycle-and-expiry.md) leases and fencing · [ADR-0022](0022-command-delivery-pull.md) command delivery pull · [ADR-0023](0023-durable-agent-event-log.md) durable event log · [ADR-0008](0008-attempt-scoped-llm-tokens.md) attempt-scoped tokens · [ADR-0011](0011-stateless-services-and-grant-persistence.md) stateless services · [ADR-0004](0004-postgresql-storage.md) storage                                                                                                                                                                      |
-| **Verification** | [PostgresLeaseStoreTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/PostgresLeaseStoreTests.cs) · [PostgresAgentRunStoreTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/PostgresAgentRunStoreTests.cs) · [PostgresCommandDeliveryStoreTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/PostgresCommandDeliveryStoreTests.cs) · [GatewayConfigurationTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/GatewayConfigurationTests.cs) · [HttpLifecycleGatewayClientTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/HttpLifecycleGatewayClientTests.cs) · [PostgresGrantStoreTests](../../tests/unit/ForgeFleet.LlmGateway.Tests/PostgresGrantStoreTests.cs) · [AgentCommandEndpointTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/AgentCommandEndpointTests.cs) |
+| **Verification** | [PostgresLeaseStoreTests](../../tests/unit/Boundwright.ControlPlane.Tests/PostgresLeaseStoreTests.cs) · [PostgresAgentRunStoreTests](../../tests/unit/Boundwright.ControlPlane.Tests/PostgresAgentRunStoreTests.cs) · [PostgresCommandDeliveryStoreTests](../../tests/unit/Boundwright.ControlPlane.Tests/PostgresCommandDeliveryStoreTests.cs) · [GatewayConfigurationTests](../../tests/unit/Boundwright.ControlPlane.Tests/GatewayConfigurationTests.cs) · [HttpLifecycleGatewayClientTests](../../tests/unit/Boundwright.ControlPlane.Tests/HttpLifecycleGatewayClientTests.cs) · [PostgresGrantStoreTests](../../tests/unit/Boundwright.LlmGateway.Tests/PostgresGrantStoreTests.cs) · [AgentCommandEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/AgentCommandEndpointTests.cs) |
 
 ## Context
 
@@ -56,10 +56,10 @@ already owns, and the endpoint answers `503` with `reason: CredentialMintFailed`
 granted without a credential, and nothing is silently failed without a requeue.
 
 The raw token is returned to the caller only in the `201` claim body
-([`LeaseResponse.AttemptToken`](../../src/ForgeFleet.ControlPlane/Leases/LeaseResponse.cs)); the run row
+([`LeaseResponse.AttemptToken`](../../src/Boundwright.ControlPlane/Leases/LeaseResponse.cs)); the run row
 persists **metadata only** — `CredentialExpiresAt`, `CredentialRequestLimit`,
 `CredentialMaxConcurrentRequests`, `CredentialInputTokenLimit`, `CredentialOutputTokenLimit`
-([`AgentRunRecord`](../../src/ForgeFleet.ControlPlane/Persistence/AgentRunRecord.cs)). The token is never
+([`AgentRunRecord`](../../src/Boundwright.ControlPlane/Persistence/AgentRunRecord.cs)). The token is never
 written to a column, an event payload, or a log line; the Gateway likewise stores only its hash. That is
 the same "confine the credential to the process that uses it" shape [ADR-0008](0008-attempt-scoped-llm-tokens.md)
 chose.
@@ -82,7 +82,7 @@ choice, not an oversight:
   Minting again on every retry would mint credentials faster than anyone can revoke them.
 - The finalization credential is delivered **once**, in the first delivery of a `Finalize` command on a
   run still in `Finalizing`
-  ([`MintFinalizationCredentialAsync`](../../src/ForgeFleet.ControlPlane/Deliveries/PostgresCommandDeliveryStore.cs)).
+  ([`MintFinalizationCredentialAsync`](../../src/Boundwright.ControlPlane/Deliveries/PostgresCommandDeliveryStore.cs)).
   A redelivery of the same command carries `Attempt = 2` or more and no token; the mint is keyed to
   `delivery.Attempt == 1`, so the pull can retry the *delivery row* without ever minting twice.
 
@@ -100,13 +100,13 @@ A mint failure for a finalization credential is **not** a one-shot loss either: 
 so the next poll retries the first delivery and re-mints. A retry that mints a second finalization
 credential supersedes the first — the Gateway withdraws the attempt's earlier finalization credential and
 recomputes the attempt-wide request ceiling from the **live** credentials only — so a re-mint never
-compounds the ceiling ([`PostgresGrantStore.RegisterAsync`](../../src/ForgeFleet.LlmGateway/Persistence/PostgresGrantStore.cs));
+compounds the ceiling ([`PostgresGrantStore.RegisterAsync`](../../src/Boundwright.LlmGateway/Persistence/PostgresGrantStore.cs));
 `RepeatedFinalizationMintDoesNotCompoundTheRequestCeiling` fails without it.
 
 ### Revocation follows the transition, and only a real revoke emits an event
 
 `PostgresAgentRunStore` decides a command, then asks the Gateway to revoke before it commits the new
-state ([`RevokeCredentialAsync`](../../src/ForgeFleet.ControlPlane/AgentRuns/PostgresAgentRunStore.cs)):
+state ([`RevokeCredentialAsync`](../../src/Boundwright.ControlPlane/AgentRuns/PostgresAgentRunStore.cs)):
 
 - `Running/Paused → Finalizing` revokes the **ordinary** scope. The finalization credential that the
   following `Finalize` delivery mints is what replaces it ([ADR-0018](0018-finalization-credential-spends-the-reserve.md)).
@@ -128,7 +128,7 @@ every revoke call site — the claim's re-claim revoke, the compensating revoke 
 write, and the transition revoke in `SubmitAsync` — catches that type alongside a transport exception, so
 it requeues or rolls back rather than escaping as an unhandled `500` that would strand a committed lease.
 The event vocabulary already had the name
-([`AgentEventNames`](../../src/ForgeFleet.Contracts/Events/AgentEventNames.cs)); this change gives it a
+([`AgentEventNames`](../../src/Boundwright.Contracts/Events/AgentEventNames.cs)); this change gives it a
 producer for the two scopes.
 
 ### A `Finalize` overtaken by `Kill` is `Superseded`, never delivered, never minted
@@ -139,7 +139,7 @@ not be handed over: handing it over would mint a finalization credential on a ru
 killed, which is exactly the "immediate access revocation" [§16.2](../../SPEC.md#162-commands) says `Kill`
 is. The pull therefore checks the run state under its row lock and, for a `Finalize` whose run is no longer
 `Finalizing`, advances the delivery to the terminal `Superseded` status with
-`Result = "StaleAfterTermination"` ([`TerminalOutcome`](../../src/ForgeFleet.ControlPlane/Deliveries/PostgresCommandDeliveryStore.cs)).
+`Result = "StaleAfterTermination"` ([`TerminalOutcome`](../../src/Boundwright.ControlPlane/Deliveries/PostgresCommandDeliveryStore.cs)).
 `Superseded` is terminal in the cursor: the command is never re-offered in this epoch or a successor, and
 it is reported as `CommandFailed` with status `Superseded` so history says "accepted, will never run"
 rather than leaving it looking pending.
@@ -149,11 +149,11 @@ rather than leaving it looking pending.
 `LlmGateway:Enabled` defaults to false. When it is true, the host validates at construction
 (`IOptions<GatewayOptions>.ValidateOnStart`) that `LlmGateway:BaseUrl` is an absolute URI and
 `LlmGateway:OperatorToken` is present
-([`Program.cs`](../../src/ForgeFleet.ControlPlane/Program.cs)). Missing coordinates are a **startup
+([`Program.cs`](../../src/Boundwright.ControlPlane/Program.cs)). Missing coordinates are a **startup
 failure**, not a runtime `503` on every claim: a Control Plane configured to mint but unable to
 authenticate would answer every claim with a credential failure, which [§19](../../SPEC.md#19-reliability-data-and-operations)
 calls out as the silent degradation to avoid. Disabled means the fail-closed
-[`DisabledLifecycleGatewayClient`](../../src/ForgeFleet.ControlPlane/DisabledLifecycleGatewayClient.cs)
+[`DisabledLifecycleGatewayClient`](../../src/Boundwright.ControlPlane/DisabledLifecycleGatewayClient.cs)
 answers "no credential", and a claim still succeeds because this build's Worker does not present one yet.
 
 ### `ExtendBudget` is capability-gated, validated before the Gateway, and serialized on the run row
@@ -179,11 +179,11 @@ Past that gate, the ordering is three steps in one run-row lock:
    widen policy the mint path would not ([§15.2](../../SPEC.md#152-gateway-musts-lifecycle-accounting)). The
    `200` response carries the limits the Gateway **enforced**, and the Control Plane records those, not the
    request, so `GET /v1/agent-runs/{id}` never advertises a ceiling above the ledger
-   ([`HttpLifecycleGatewayClient`](../../src/ForgeFleet.ControlPlane/HttpLifecycleGatewayClient.cs)). A
+   ([`HttpLifecycleGatewayClient`](../../src/Boundwright.ControlPlane/HttpLifecycleGatewayClient.cs)). A
    transport failure or a non-`409` failure maps to `Unavailable`, rolls back, and answers `503` — never a
    silent success.
 3. **The run-row lock spans all of it.** Command submissions take `SELECT … FOR UPDATE` on the run row
-   before deciding ([`RowLocks.LockRunAsync`](../../src/ForgeFleet.ControlPlane/Persistence/RowLocks.cs)),
+   before deciding ([`RowLocks.LockRunAsync`](../../src/Boundwright.ControlPlane/Persistence/RowLocks.cs)),
    so a competing command waits for a Gateway mutation to commit and then validates against the new
    version. Without the lock, a `Kill` could decide from a version the extension is about to replace and
    mutate the ledger out of order.
@@ -207,15 +207,15 @@ without a second Gateway call.
   trade: a run that cannot be shown to have lost its access is not reported as terminated. The retry is
   the operator's, and the state stays where it was.
 - **Out of scope, stated plainly.** The Worker parses `AttemptToken` and `FinalizationToken` from the claim
-  and command responses ([`WorkerLease`](../../src/ForgeFleet.Worker/WorkerLease.cs),
-  [`WorkerCommand`](../../src/ForgeFleet.Worker/WorkerCommand.cs)) and carries them no further: it does not
+  and command responses ([`WorkerLease`](../../src/Boundwright.Worker/WorkerLease.cs),
+  [`WorkerCommand`](../../src/Boundwright.Worker/WorkerCommand.cs)) and carries them no further: it does not
   inject either token into a runtime, because no Pod or adapter exists to receive one. Streaming usage
   accounting and Kubernetes lifecycle are likewise unchanged. [§27](../../SPEC.md#27-contract-status) says
   so rather than implying a live path.
 
 ## Verification
 
-`dotnet test ForgeFleet.sln`. Against real PostgreSQL through Testcontainers and the real Gateway pipeline:
+`dotnet test Boundwright.sln`. Against real PostgreSQL through Testcontainers and the real Gateway pipeline:
 
 - `ClaimMintsOrdinaryCredentialAndReclaimRevokesPreviousBeforeMintingAgain` — the first claim mints
   `Ordinary`; the re-claim at the next epoch revokes **all** before it mints again, in that order.

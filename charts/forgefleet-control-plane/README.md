@@ -6,7 +6,7 @@ The Control Plane API and the console SPA it serves: **one image, one origin**.
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Status** | Chart — renders; not deployed to a cluster yet                                                                                             |
 | **Spec**   | [§12.3](../../SPEC.md#123-control-plane-api--agent-runs) · [§16.10](../../SPEC.md#1610-telegram-and-ui) · [ADR-0003](../../docs/adr/0003-development-jwt-authentication.md) |
-| **Code**   | [Control Plane](../../src/ForgeFleet.ControlPlane) · [console](../../src/ForgeFleet.Console) · [image](../../images/control-plane/Dockerfile) |
+| **Code**   | [Control Plane](../../src/Boundwright.ControlPlane) · [console](../../src/Boundwright.Console) · [image](../../images/control-plane/Dockerfile) |
 
 ```bash
 kubectl create namespace forgefleet
@@ -26,7 +26,7 @@ The alternative was a separate static host. It would need a second deployment, a
 CORS policy that trusts the API origin, while buying nothing in this milestone. The
 [image](../../images/control-plane/Dockerfile) builds Vite's `dist/` into `wwwroot`, so the page and
 the API share an origin and the same bearer token reaches `GET /v1/projects/{id}/tasks`. Vite's dev
-server remains the local workflow; see the [console README](../../src/ForgeFleet.Console) and
+server remains the local workflow; see the [console README](../../src/Boundwright.Console) and
 [dev-setup](../../docs/dev-setup.md#operator-console).
 
 The SPA stores the token in memory only. It does not derive authorization: the API's authorization
