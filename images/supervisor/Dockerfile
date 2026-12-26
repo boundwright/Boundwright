@@ -85,9 +85,14 @@ WORKDIR /opt/boundwright/supervisor
 # only adds a layer, since no instruction between them changes an input.
 COPY --from=build /app/Boundwright.Supervisor /opt/boundwright/supervisor/Boundwright.Supervisor
 COPY appsettings.json /opt/boundwright/supervisor/appsettings.json
+# The container notes Pi loads as a context file for every repository (images/agent-pi/container-notes.md). The
+# Supervisor writes the per-session agent directory, and a supplied `Supervisor:Runtime:AgentDirectoryPath` does not
+# pass through the agent image's entrypoint — so without this copy that deployment shape would run with no warning
+# about the missing Docker daemon or database at all. One source file, two carriers, no second wording to drift.
+COPY --from=repo images/agent-pi/container-notes.md /opt/boundwright/supervisor/container-notes.md
 RUN set -eu; \
     chmod 0755 /opt/boundwright/supervisor/Boundwright.Supervisor; \
-    chmod 0644 /opt/boundwright/supervisor/appsettings.json; \
+    chmod 0644 /opt/boundwright/supervisor/appsettings.json /opt/boundwright/supervisor/container-notes.md; \
     test -x /opt/boundwright/supervisor/Boundwright.Supervisor; \
     groupadd --gid 10001 agent 2>/dev/null || groupmod --gid 10001 "$(getent group 10001 | cut -d: -f1)"; \
     useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin agent 2>/dev/null \

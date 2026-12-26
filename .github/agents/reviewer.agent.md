@@ -31,6 +31,12 @@ at the PR head. A probe that needs a source edit runs in a throwaway worktree at
 `dotnet build`, `dotnet test`, `git diff`, and `gh pr view`. A source write goes in the probe
 worktree, never the reviewed checkout — not to fix the finding, not to prove one.
 
+In the agent container there is no Docker daemon and no PostgreSQL, so the two Testcontainers-backed
+projects cannot run: use `./examples/agent-pi-dotnet/check.sh all` for the half that can, and CI's
+check for the exact reviewed SHA for the other half
+([constrained-Pi validation mode](../../AGENTS.md#the-constrained-pi-validation-mode)). Report the
+split; a project this container could not run is not verified, and it is not a finding.
+
 ## What a finding must carry
 
 Every finding names the rule it violates — a SPEC requirement ID, an ADR number, or an AGENTS.md

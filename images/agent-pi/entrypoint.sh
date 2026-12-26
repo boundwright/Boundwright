@@ -43,6 +43,10 @@
 #                                       PI_API_KEY/PI_BASE_URL/PI_MODEL into a 0700 temp directory,
 #                                       and that directory is removed on exit.
 #
+# A generated directory also receives the image's container notes as AGENTS.md, so every repository
+# in this image is told which infrastructure is absent (see images/agent-pi/container-notes.md). A
+# supplied directory keeps its own instructions untouched.
+#
 # In modes 1 and 2 the directory carries its own credential, so no environment key is read and none
 # is required — requiring one there would be a fake check. `--no-approve` is added to the command
 # line in every mode: it is a CLI override, so a supplied settings.json cannot make a cloned
@@ -150,7 +154,16 @@ JSON
 }
 JSON
 
-    chmod 600 "$agent_dir/models.json" "$agent_dir/settings.json"
+    # AGENTS.md in the agent directory is a Pi *context file*: it applies to every working directory
+    # this process runs in, and it needs no project trust. That makes it the correct place for the one
+    # thing true of every repository in this image — which infrastructure is absent — so a developer
+    # of a different project gets the same warning without editing that project.
+    #
+    # It is copied, not symlinked: the agent directory is generated per start and removed on exit, and
+    # a link would dangle the moment anything else touched the source.
+    cp /opt/boundwright/container-notes.md "$agent_dir/AGENTS.md"
+
+    chmod 600 "$agent_dir/models.json" "$agent_dir/settings.json" "$agent_dir/AGENTS.md"
 }
 
 cleanup() {

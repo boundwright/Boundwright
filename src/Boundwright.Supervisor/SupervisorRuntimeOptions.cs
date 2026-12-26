@@ -74,6 +74,14 @@ public sealed class SupervisorRuntimeOptions
     public string AgentDirectoryPath { get; set; } = "/var/run/boundwright/agent";
 
     /// <summary>
+    /// The container notes the session directory receives as <c>AGENTS.md</c>, the file Pi loads as a context file for
+    /// every working directory. This deployment shape does not pass through the agent image's entrypoint, so the
+    /// Supervisor installs the same file itself (images/supervisor/Dockerfile). A missing file is a warning, not a
+    /// refusal: it carries no credential and no behaviour the session depends on.
+    /// </summary>
+    public string ContainerNotesPath { get; set; } = "/opt/boundwright/supervisor/container-notes.md";
+
+    /// <summary>
     /// The mount point of the shared attempt volume in the Supervisor container. The per-session directory is created
     /// beneath it, so the path this host writes to and the <see cref="AgentDirectoryPath"/> it sends in the frame are
     /// the same file under two mounts. Used only by <see cref="TransportBridge"/>. ADR-0045.

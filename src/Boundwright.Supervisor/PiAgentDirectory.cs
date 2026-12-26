@@ -36,6 +36,28 @@ internal sealed class PiAgentDirectory(ILogger logger)
         return directory;
     }
 
+    /// <summary>
+    /// Copies the image's container notes into the session directory as <c>AGENTS.md</c>, which Pi loads as a context
+    /// file for every working directory. That is the one instruction true of this container whatever repository it is
+    /// asked to work on, so it must not depend on a project's own file. A missing source is not fatal: a Supervisor
+    /// started without the notes should run the session, not refuse it over a courtesy paragraph.
+    /// </summary>
+    public static void WriteContainerNotes(string agentDirectory, string notesPath, ILogger logger)
+    {
+        try
+        {
+            var content = File.ReadAllText(notesPath);
+            File.WriteAllText(Path.Combine(agentDirectory, "AGENTS.md"), content);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(
+                exception,
+                "container notes at {NotesPath} could not be installed; Pi will start without them",
+                notesPath);
+        }
+    }
+
     public static async Task WriteModelsJsonAsync(
         string agentDirectory,
         string attemptToken,

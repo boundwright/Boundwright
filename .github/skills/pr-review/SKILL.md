@@ -114,6 +114,14 @@ Follow the order. Each step exists because skipping it produced a wrong review s
    ```
    If any is red, that is the first finding and the rest is secondary. If they are green, say so — a green
    build means the findings are about behaviour, not compilation, and the review should say which.
+
+   **In the agent container there is no Docker daemon and no PostgreSQL**, so `dotnet test` cannot
+   run the two Testcontainers-backed projects. That is the
+   [constrained-Pi validation mode][constrained-pi]: run
+   `./examples/agent-pi-dotnet/check.sh all`, which builds, formats, and tests the four runnable
+   projects, and take CI's "Build, test, format" result for the exact reviewed SHA as the evidence for
+   the other two. Report the split. A PostgreSQL project this container could not run is **not
+   verified**, and it is not a finding about the PR either.
 3. **Trace the requirements the PR claims.** For every requirement the PR body cites, find the code and
    the test that prove it. "Proven by test X" is a claim: open X and check it would fail without the
    change. A test that passes for the wrong reason is worse than no test, because it is cited as evidence.
@@ -267,8 +275,9 @@ skill only supplies the findings; that CI skill supplies the packaging.
   file is not this skill's job.
 - **Anchor to the right line.** A finding on the line that needs to change, not on the nearest
   convenient line; an anchor on the wrong line reads as a different complaint.
-- **Separate what you could not verify from what passed.** A sandbox denial, a missing runner tool, or a
-  check on another SHA is "not verified", never "green".
+- **Separate what you could not verify from what passed.** A sandbox denial, a missing runner tool, a
+  PostgreSQL test the agent container cannot run, or a check on another SHA is "not verified", never
+  "green".
 
 ## Cleanup
 
@@ -280,7 +289,7 @@ skill only supplies the findings; that CI skill supplies the packaging.
 
 ## Reporting back
 
-Summarise in the session: the PR, the head SHA reviewed, the mode, what the gate showed and where that
+Summarize in the session: the PR, the head SHA reviewed, the mode, what the gate showed and where that
 result came from, the findings by severity, and what was verified fixed since the last review. Keep it
 short; the detail lives in the posted review.
 
@@ -301,3 +310,4 @@ short; the detail lives in the posted review.
 [output-rule]: ../../../AGENTS.md#output-brief-prose-full-evidence
 [database-rules]: ../../../AGENTS.md#working-with-the-database
 [style-rules]: ../../../AGENTS.md#style
+[constrained-pi]: ../../../AGENTS.md#the-constrained-pi-validation-mode

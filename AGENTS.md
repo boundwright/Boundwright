@@ -130,10 +130,37 @@ A change to an agent, a skill, or their frontmatter also runs
 `ruby scripts/ci/check-frontmatter.rb`. CI runs it in the required job; the failure it prevents is a
 skill that silently does not load.
 
-A change to the agent container's Node app ([images/agent-pi/agent](images/agent-pi/agent)) also runs
+A change to the agent container's Node app ([images/agent-pi/agent](images/agent-pi/agent)) or to the
+interactive workflow ([examples/agent-pi-dotnet](examples/agent-pi-dotnet)) also runs
 `node --test tests/agent-pi/*.test.mjs`. An explicit glob, not the directory: Node 24 resolves a directory argument as a module path and fails with `MODULE_NOT_FOUND`. It needs Node and nothing else — no Docker, no cluster, no Pi — and it asserts
-what a .NET test cannot see: the start-frame environment allowlist and the address the bridge binds. CI runs
+what a .NET test cannot see: the start-frame environment allowlist, the address the bridge binds, and
+the workflow's role prompts, task preparation, argument forwarding, and failure reporting. The workflow
+tests stub `gh`, `kubectl`, and `pi`, so they read and write nothing outside a temp directory. CI runs
 it in the required job.
+
+### The constrained-Pi validation mode
+
+An interactive session in the agent container is the same repository with less infrastructure: no
+Docker daemon, no PostgreSQL server, so Testcontainers cannot start. That is a property of the
+container, not of this repository — the image states it in
+[images/agent-pi/container-notes.md](images/agent-pi/container-notes.md), which Pi loads as a context
+file for **every** repository, so a developer of another project gets the same warning without
+editing that project. The
+[example workflow](examples/agent-pi-dotnet/README.md#task-modes) states it again at startup, and
+[the Supervisor writes it](src/Boundwright.Supervisor/PiAgentDirectory.cs) into a session's agent
+directory for the deployment shape that never runs the entrypoint. In that mode:
+
+- Run `./examples/agent-pi-dotnet/check.sh all`. It runs the build, the format check, the analyzer
+  diff, and the four test projects that need no infrastructure — `Contracts`, `Integrations`,
+  `Worker`, `Supervisor` — and prints one line per step, keeping the full log outside the checkout.
+  `check.sh list` prints what it runs and what it delegates, so the claim is checkable.
+- **The two PostgreSQL-backed projects** — `ControlPlane` and `LlmGateway` — are delegated to CI and
+  reported as delegated. Never report them as passing locally, and never treat their absence as a
+  finding about the change.
+- Integration tests are still **written** in that mode when a criterion requires one; they are simply
+  proven by CI. A change that needs one is not made smaller to fit the container.
+- CI's `Build, test, format` job and the `main` ruleset are unchanged by this mode. A local green run
+  is evidence for the half it ran, nothing more.
 
 `dotnet build -warnaserror` is also the analyzer gate. [SonarAnalyzer.CSharp](Directory.Packages.props)
 runs the same rules SonarLint reports standalone in the IDE, so there is no SonarQube server and no
@@ -589,6 +616,12 @@ explicitly set to ask.
 Four roles have their own agent definitions under [.github/agents](.github/agents). The preferred
 model for each lives in the agent body and in the table below, not in frontmatter — see
 [portability](#portability) for why.
+
+The interactive Pi workflow ([examples/agent-pi-dotnet](examples/agent-pi-dotnet/README.md#task-modes))
+loads exactly one of these roles at a time, plus a short container note, through Pi's
+`--append-system-prompt`. It does not load all four: the other roles' instructions are a token cost
+that buys nothing on a task that can only be one of them. The role file points at the agent definition
+in the checkout, which the model reads once.
 
 | Agent                                                            | Preferred model                                                  | Use                                                                                                                          |
 | ---------------------------------------------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |

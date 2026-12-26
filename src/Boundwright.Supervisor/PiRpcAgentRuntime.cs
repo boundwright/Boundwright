@@ -80,6 +80,8 @@ public sealed class PiRpcAgentRuntime : IAgentRuntime
 
         try
         {
+            PiAgentDirectory.WriteContainerNotes(agentDirectory, _options.ContainerNotesPath, _logger);
+
             await PiAgentDirectory.WriteModelsJsonAsync(agentDirectory, attemptToken, _configuration, cancellationToken)
                 .ConfigureAwait(false);
 

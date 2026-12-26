@@ -4,19 +4,15 @@
 # `examples/` rather than in the chart the platform applies.
 #
 # Usage:
-#   ./start.sh                    # interactive pod, then a prepared shell
-#   ./start.sh chat               # interactive pod, then Pi's TUI, ready to type
-#   ./start.sh once               # one-shot run, print logs, delete the Pod (KEEP=1 to inspect)
-#   ./start.sh rpc                # interactive pod, then Pi RPC over stdin
-#   ./start.sh list               # pods this example owns, with their phase
-#   ./start.sh delete [all]       # remove the pod (or every instance) and the Secrets
+#   ./start.sh help              every call this script accepts, with what each is for
 #
-# Run more than one agent at once by naming the instance:
-#   INSTANCE=1 ./start.sh chat    # pod agent-pi-dotnet-1
-#   INSTANCE=2 ./start.sh chat    # pod agent-pi-dotnet-2, same Secrets
-#   ./start.sh delete all         # all instances and both Secrets
+# The short version: `chat`, `rpc`, `once`, and a bare invocation open a session by hand; `developer`,
+# `reviewer`, `fix`, and `re-review` prepare a numbered task and start Pi with a role prompt; `clean`,
+# `list`, and `delete` manage the Pods and the prepared state. `./start.sh help` is authoritative and
+# is what a bad mode prints, so the two cannot drift.
 #
-# CONTEXT=microk8s ./start.sh     # another cluster
+# Every interactive mode allocates its own Pod and its own workspace, so concurrent agents cannot share
+# a checkout. A fresh session is the default; RESUMED=1 resumes this task's previous one.
 set -euo pipefail
 
 context="${CONTEXT:-docker-desktop}"
@@ -51,7 +47,7 @@ allocate_instance() {
 
 if [[ -z "$instance" ]]; then
     case "$mode" in
-        debug|chat|rpc) instance="$(allocate_instance)" ;;
+        debug|chat|rpc|developer|reviewer|fix|re-review) instance="$(allocate_instance)" ;;
     esac
 fi
 
@@ -71,6 +67,47 @@ fi
 # pod spec, so that variable is absent there and `pi` reports "No models available". Discover
 # the directory the entrypoint made and put the variable back before the shell runs.
 kube() { kubectl --context "$context" "$@"; }
+
+# usage prints every call this script accepts, with the one thing each is for. One place, so `help`, a
+# bad mode, and a missing task number cannot describe the script differently.
+usage() {
+    cat >&2 <<'USAGE'
+Apply the example Pod and enter it, or prepare a role session inside it.
+
+Session modes (each allocates its own Pod and its own /workspace):
+  ./start.sh                     idle Pod, then a prepared shell (debug)
+  ./start.sh chat [args...]      idle Pod, then Pi's TUI; extra args go to pi
+  ./start.sh rpc                 idle Pod, then Pi RPC over stdin, no session saved
+  ./start.sh once                one-shot run, print the logs, delete the Pod (KEEP=1 keeps it)
+
+Task modes (prepare the task, write the role prompt, start Pi with both):
+  ./start.sh developer <n>       issue #n     -> branch, change, tests, pull request
+  ./start.sh reviewer <n>        PR #n        -> one review with inline findings
+  ./start.sh fix <n>             PR #n        -> apply the previous review's findings, push
+  ./start.sh re-review <n>       PR #n        -> verify the fixes since the previous review
+  ./start.sh re-review <n> --full            -> force a full review instead of an incremental one
+
+Task state:
+  ./start.sh clean <n>           remove prepared task text and session files for #n
+  ./start.sh list                the Pods this example owns, with their phase
+  ./start.sh delete [all]        remove one Pod (INSTANCE=<id>) or every Pod and both Secrets
+
+This help:
+  ./start.sh help | -h | --help  print this text and exit
+
+Environment:
+  INSTANCE=<id>     reuse a named Pod instead of allocating one
+  RESUMED=1         resume this task's previous Pi session instead of starting a fresh one
+  KEEP=1            with `once`, keep the Pod so the filesystem can be inspected
+  CONTEXT=<name>    kubectl context (default docker-desktop)
+
+Examples:
+  ./start.sh chat --model boundwright/deepseek-v4.1-flash:cloud
+  ./start.sh developer 123
+  INSTANCE=2 ./start.sh chat
+  RESUMED=1 ./start.sh reviewer 136
+USAGE
+}
 
 # prepare_agent_env: the entrypoint exports PI_CODING_AGENT_DIR, GH_TOKEN, and the git credential
 # helper variables for the process it starts. `kubectl exec` starts a NEW process from the pod spec,
@@ -131,6 +168,10 @@ apply_interactive() {
 }
 
 case "$mode" in
+    help|-h|--help)
+        usage
+        exit 0
+        ;;
     debug)
         apply_interactive
         exec kubectl --context "$context" exec -it "$pod" -- \
@@ -182,6 +223,31 @@ case "$mode" in
             kube delete pod "$pod" --ignore-not-found >/dev/null
         fi
         ;;
+    clean)
+        # Prepared task text and session history live in /tmp inside the pod, not in the checkout, so
+        # they outlive `delete`. Removing them by number keeps one task's text from being read by the
+        # next session that reuses the directory.
+        number="${1:-}"
+        [[ "$number" =~ ^[0-9]+$ ]] || { echo "usage: $0 clean <issue-or-pr-number>" >&2; exit 2; }
+        target="$(kube get pods -l "$label" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)"
+        if [[ -z "$target" ]]; then
+            echo "no pod from this example is running; nothing to clean" >&2
+            exit 0
+        fi
+        # The number is passed as a positional argument, not interpolated into the script: it is the
+        # one value here that comes from the command line.
+        kube exec "$target" -- bash -lc '
+            set -u
+            found=0
+            for dir in /tmp/boundwright-sessions/*-"$1"; do
+                [ -d "$dir" ] || continue
+                echo "removing $dir"
+                rm -rf -- "$dir"
+                found=1
+            done
+            [ "$found" = 1 ] || echo "no prepared state for #$1"
+        ' bash "$number"
+        ;;
     list)
         kube get pods -l "$label" -o custom-columns='NAME:.metadata.name,PHASE:.status.phase,AGE:.metadata.creationTimestamp' || true
         ;;
@@ -203,8 +269,67 @@ case "$mode" in
             exit 2
         fi
         ;;
+    developer|reviewer|fix|re-review)
+        # The number is the task. A mode without one has nothing to prepare, so it is refused rather
+        # than started as a chat with no context.
+        number="${1:-}"
+        shift || true
+        if [[ ! "$number" =~ ^[0-9]+$ ]]; then
+            echo "usage: $0 $mode <issue-or-pr-number>" >&2
+            case "$mode" in
+                developer) echo "  for example: $0 developer 123   (an issue)" >&2 ;;
+                reviewer)  echo "  for example: $0 reviewer 136    (a pull request)" >&2 ;;
+                fix)       echo "  for example: $0 fix 136         (a pull request with review findings)" >&2 ;;
+                re-review) echo "  for example: $0 re-review 136   (a pull request with fixes to verify)" >&2 ;;
+            esac
+            exit 2
+        fi
+        case "$mode" in
+            developer) role=developer; intent=review ;;
+            fix)       role=developer; intent=fix ;;
+            reviewer)  role=reviewer;  intent=review ;;
+            re-review) role=reviewer;  intent=re-review ;;
+        esac
+        full=0
+        for extra in "$@"; do
+            case "$extra" in
+                --full) full=1 ;;
+                *) echo "unknown option for $mode: $extra" >&2; exit 2 ;;
+            esac
+        done
+
+        # The helpers are copied into the pod on every start, so a host edit takes effect without a
+        # rebuild. They land in /tmp, not /workspace: the checkout stays exactly the code under work.
+        apply_interactive
+        tar -C "$dir" -cf - check.sh pi-context.sh pi-task.sh task-session.sh \
+            | kube exec -i "$pod" -- tar -C /tmp -xf - || {
+                echo "copying the task helpers into the pod failed" >&2
+                exit 1
+            }
+        kube exec "$pod" -- chmod 700 /tmp/check.sh /tmp/pi-context.sh /tmp/pi-task.sh /tmp/task-session.sh
+
+        term="${TERM:-xterm-256color}"
+        case "$term" in dumb) term=xterm-256color ;; esac
+        # PI_EXTRA_ARGS is passed newline-separated so one argument containing a space stays one
+        # argument. `--full` is ours, not Pi's: it is consumed above and must not reach the TUI.
+        extra_args=""
+        for extra in "$@"; do
+            [[ "$extra" == "--full" ]] && continue
+            extra_args+="$extra"$'\n'
+        done
+        exec kubectl --context "$context" exec -it "$pod" -- \
+            env "TERM=$term" "FORGE_FLEET_PREAMBLE=$prepare_agent_env" \
+                "TASK_ROLE=$role" "TASK_INTENT=$intent" "TASK_NUMBER=$number" \
+                "TASK_FULL=$full" "TASK_RESUME=${RESUMED:-0}" "PI_EXTRA_ARGS=$extra_args" \
+            bash -lc '
+                eval "$FORGE_FLEET_PREAMBLE"
+                exec /tmp/task-session.sh
+            '
+        ;;
     *)
-        echo "usage: [INSTANCE=<id>] $0 [chat|debug|once|rpc|list|delete [all]]" >&2
+        echo "unknown mode: $mode" >&2
+        echo >&2
+        usage
         exit 2
         ;;
 esac
