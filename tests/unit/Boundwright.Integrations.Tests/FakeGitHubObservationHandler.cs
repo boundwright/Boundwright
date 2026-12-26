@@ -19,6 +19,12 @@ public sealed class FakeGitHubObservationHandler : HttpMessageHandler
     public string CheckRunsJson { get; set; } =
         """{ "total_count": 1, "check_runs": [{ "status": "completed", "conclusion": "success" }] }""";
 
+    public string PullRequestJson { get; set; } =
+        """{ "number": 7, "head": { "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" } }""";
+
+    /// <summary>Optional per-read pull-request bodies, so a test can move the head between two reads.</summary>
+    public Queue<string> PullRequestResponses { get; } = new();
+
     public string Diff { get; set; } = "diff --git a/a.cs b/a.cs";
 
     public string ReviewsJson { get; set; } =
@@ -35,6 +41,8 @@ public sealed class FakeGitHubObservationHandler : HttpMessageHandler
     public HttpStatusCode PullRequestsStatusCode { get; set; } = HttpStatusCode.OK;
 
     public HttpStatusCode ChecksStatusCode { get; set; } = HttpStatusCode.OK;
+
+    public HttpStatusCode PullRequestStatusCode { get; set; } = HttpStatusCode.OK;
 
     public HttpStatusCode ReviewsStatusCode { get; set; } = HttpStatusCode.OK;
 
@@ -78,8 +86,18 @@ public sealed class FakeGitHubObservationHandler : HttpMessageHandler
         }
         else if (path.Contains("/pulls/", StringComparison.Ordinal))
         {
-            status = DiffStatusCode;
-            body = Diff;
+            if (request.Headers.Accept.Any(value => value.MediaType == "application/vnd.github.v3.diff"))
+            {
+                status = DiffStatusCode;
+                body = Diff;
+            }
+            else
+            {
+                status = PullRequestStatusCode;
+                body = PullRequestResponses.Count > 0
+                    ? PullRequestResponses.Dequeue()
+                    : PullRequestJson;
+            }
         }
         else if (path.Contains("/pulls", StringComparison.Ordinal))
         {

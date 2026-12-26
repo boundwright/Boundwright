@@ -93,7 +93,8 @@ public sealed class GitHubRepositoryClient(
         if (!integration.Value.Enabled)
         {
             return new GitHubPullRequestReviewOutcome.Unavailable(
-                "GitHub integration is not configured, so the pull request cannot be read.");
+                "GitHub integration is not configured, so the pull request cannot be read.",
+                Retryable: false);
         }
 
         if (GitHubRepositoryReference.Parse(repositoryUrl) is not { } repository)
@@ -152,6 +153,19 @@ public sealed class GitHubRepositoryClient(
         var repositoryPath = Uri.EscapeDataString(repository.Owner) + "/" + Uri.EscapeDataString(repository.Name);
         var pullRequestPath = $"repos/{repositoryPath}/pulls/{pullRequestNumber.ToString(CultureInfo.InvariantCulture)}";
 
+        var before = await ReadPullRequestHeadAsync(pullRequestPath, token, cancellationToken);
+        if (before.Failure is { } beforeFailure)
+        {
+            return beforeFailure;
+        }
+
+        if (before.HeadSha is not { } beforeHead)
+        {
+            return new GitHubPullRequestReviewOutcome.Unavailable(
+                "GitHub returned no pull request head to review.",
+                Retryable: false);
+        }
+
         using var diffResponse = await SendAsync(token, pullRequestPath, cancellationToken, DiffMediaType);
         if (!diffResponse.IsSuccessStatusCode)
         {
@@ -173,11 +187,50 @@ public sealed class GitHubRepositoryClient(
             return commentFailure;
         }
 
+        var after = await ReadPullRequestHeadAsync(pullRequestPath, token, cancellationToken);
+        if (after.Failure is { } afterFailure)
+        {
+            return afterFailure;
+        }
+
+        if (after.HeadSha is not { } afterHead)
+        {
+            return new GitHubPullRequestReviewOutcome.Unavailable(
+                "GitHub returned no pull request head after the review context was read.",
+                Retryable: false);
+        }
+
+        if (!string.Equals(beforeHead, afterHead, StringComparison.Ordinal))
+        {
+            return new GitHubPullRequestReviewOutcome.Unavailable(
+                "GitHub's pull request head moved while its review context was being read.",
+                Retryable: true);
+        }
+
         return new GitHubPullRequestReviewOutcome.Observed(new PullRequestReviewContext(
             pullRequestNumber,
+            beforeHead,
             diff,
             reviews.Reviews,
             comments.Comments));
+    }
+
+    private async Task<HeadRead> ReadPullRequestHeadAsync(
+        string pullRequestPath,
+        string token,
+        CancellationToken cancellationToken)
+    {
+        using var response = await SendAsync(token, pullRequestPath, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            var unavailable = StatusUnavailable("pull request", response);
+            return HeadRead.Unavailable(unavailable.Reason, unavailable.Retryable);
+        }
+
+        var pullRequest = await response.Content.ReadFromJsonAsync<PullRequestPayload>(cancellationToken);
+        return pullRequest?.Head?.Sha is { } headSha && IsSha(headSha)
+            ? HeadRead.Complete(headSha)
+            : HeadRead.Unavailable("GitHub returned a pull request without a valid head SHA.", retryable: false);
     }
 
     private async Task<ReviewsRead> ReadReviewsAsync(
@@ -287,6 +340,16 @@ public sealed class GitHubRepositoryClient(
         "PENDING" => PullRequestReviewState.Pending,
         _ => PullRequestReviewState.Unknown,
     };
+
+    private readonly record struct HeadRead(
+        string? HeadSha,
+        GitHubPullRequestReviewOutcome.Unavailable? Failure)
+    {
+        public static HeadRead Complete(string headSha) => new(headSha, null);
+
+        public static HeadRead Unavailable(string reason, bool retryable) =>
+            new(null, new GitHubPullRequestReviewOutcome.Unavailable(reason, retryable));
+    }
 
     private sealed record ReviewsRead(
         IReadOnlyList<PullRequestReview> Reviews,

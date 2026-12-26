@@ -9,7 +9,8 @@ namespace Boundwright.Contracts.Tasks;
 /// A round names the developer run that implemented it and, once started, the reviewer run that judged it. The
 /// reviewed target SHA and the pull-request number are recorded when the reviewer starts, so the reviewer's
 /// instruction and the audit trail name the same evidence. <see cref="Verdict"/> is set only after the platform
-/// read GitHub's decisive review; <see cref="Outcome"/> records a stop that is not a verdict, such as the round cap.
+/// read GitHub's decisive review; <see cref="Outcome"/> records a stop that is not a verdict, such as the round cap,
+/// a superseding requirements revision, or a permanent review-read refusal.
 /// </remarks>
 public sealed record TaskIteration
 {

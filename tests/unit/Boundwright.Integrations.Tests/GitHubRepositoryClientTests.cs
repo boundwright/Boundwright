@@ -261,6 +261,7 @@ public sealed class GitHubRepositoryClientTests
         var observed = Assert.IsType<GitHubPullRequestReviewOutcome.Observed>(outcome);
         Assert.Equal("diff --git a/a.cs b/a.cs", observed.Context.Diff);
         Assert.Equal(7, observed.Context.PullRequestNumber);
+        Assert.Equal(new string('b', 40), observed.Context.HeadSha);
 
         var review = Assert.Single(observed.Context.Reviews);
         Assert.Equal(PullRequestReviewState.Approved, review.State);
@@ -276,6 +277,27 @@ public sealed class GitHubRepositoryClientTests
         Assert.Contains(
             handler.Requests,
             request => request.Headers.Accept.Any(value => value.MediaType == "application/vnd.github.v3.diff"));
+    }
+
+    [Fact]
+    public async Task A_pull_request_head_that_moves_while_reading_is_unavailable()
+    {
+        const string other = "cccccccccccccccccccccccccccccccccccccccc";
+        var handler = new FakeGitHubObservationHandler();
+        handler.PullRequestResponses.Enqueue(
+            """{ "number": 7, "head": { "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" } }""");
+        handler.PullRequestResponses.Enqueue(
+            $$"""{ "number": 7, "head": { "sha": "{{other}}" } }""");
+        var client = Client(handler, new RecordingBroker());
+
+        var outcome = await client.ReadReviewContextAsync(
+            "https://github.com/acme/repo",
+            pullRequestNumber: 7,
+            CancellationToken.None);
+
+        var unavailable = Assert.IsType<GitHubPullRequestReviewOutcome.Unavailable>(outcome);
+        Assert.True(unavailable.Retryable);
+        Assert.Contains("head moved", unavailable.Reason, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -309,7 +331,8 @@ public sealed class GitHubRepositoryClientTests
             pullRequestNumber: 7,
             CancellationToken.None);
 
-        Assert.IsType<GitHubPullRequestReviewOutcome.Unavailable>(outcome);
+        var unavailable = Assert.IsType<GitHubPullRequestReviewOutcome.Unavailable>(outcome);
+        Assert.False(unavailable.Retryable);
         Assert.Empty(broker.Minted);
         Assert.Empty(handler.Requests);
     }

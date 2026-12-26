@@ -1,26 +1,6 @@
 namespace Boundwright.Contracts.GitHub;
 
 /// <summary>
-/// The consensus the dev↔review loop reaches from GitHub's own answers. It is deliberately a pure function over
-/// reviews, the observed head SHA, and the check state, so the same rule is testable without a database, GitHub,
-/// or a Control Plane instance. SPEC §5 steps 7–9.
-/// </summary>
-public enum ReviewConsensusDecision
-{
-    /// <summary>No decisive review, a still-pending check, or a non-decisive comment: keep waiting.</summary>
-    AwaitingVerdict,
-
-    /// <summary>The latest decisive review targeted a different SHA than the one observed now. Ignore it.</summary>
-    StaleVerdict,
-
-    /// <summary>An approval on the current head SHA, with the required check green on that SHA.</summary>
-    Approved,
-
-    /// <summary>A review that requested changes, or an approval whose required check failed.</summary>
-    ChangesRequested,
-}
-
-/// <summary>
 /// The one consensus rule: an <c>APPROVED</c> review on the current head SHA and a green required check on that
 /// same SHA. A stale SHA is ignored rather than inherited, so a force-push cannot keep an old approval alive;
 /// anything else that is decisive starts another developer round. SPEC §5 steps 7–9.
@@ -29,13 +9,20 @@ public enum ReviewConsensusDecision
 /// The newest decisive review wins. A comment, a pending review, or a dismissed review does not erase an earlier
 /// approval or rejection, because GitHub keeps the earlier verdict in force. A review is decisive only when it is
 /// <see cref="PullRequestReviewState.Approved"/> or <see cref="PullRequestReviewState.ChangesRequested"/>.
+/// When <paramref name="submittedAfter"/> is supplied, a review submitted before that instant is ignored as well:
+/// that is how the loop excludes an approval the developer posted on its own pull request before the reviewer run
+/// existed. A review without a submission time cannot be bound to the reviewer and is ignored.
 /// </remarks>
 public static class ReviewConsensus
 {
+    /// <param name="submittedAfter">
+    /// The reviewer run's start instant, or <see langword="null"/> when the caller has no run to bind to.
+    /// </param>
     public static ReviewConsensusDecision Decide(
         IReadOnlyList<PullRequestReview>? reviews,
         string observedHeadSha,
-        PullRequestCheckState checkState)
+        PullRequestCheckState checkState,
+        DateTimeOffset? submittedAfter = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(observedHeadSha);
 
@@ -50,6 +37,14 @@ public static class ReviewConsensus
         {
             if (review.State is not (PullRequestReviewState.Approved or PullRequestReviewState.ChangesRequested))
             {
+                continue;
+            }
+
+            if (review.SubmittedAt is not { } submittedAt
+                || submittedAfter is { } bound && submittedAt < bound)
+            {
+                // A verdict posted before this reviewer run cannot be its judgment. The developer holds write
+                // access on its own pull request, so an earlier approval must not satisfy consensus. SPEC §5 step 7.
                 continue;
             }
 

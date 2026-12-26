@@ -237,6 +237,151 @@ public sealed class PostgresTaskIterationStoreTests(PostgresFixture fixture)
     }
 
     [Fact]
+    public async Task An_approval_submitted_before_the_reviewer_run_is_ignored()
+    {
+        var seed = await SeedRoundAsync(
+            TaskState.Review,
+            round: 1,
+            withReviewer: true,
+            finishReviewer: true);
+        await using var db = await fixture.CreateDbContextAsync();
+        var github = new ScriptedGitHubRepositoryClient();
+        github.EnqueueReview(ObservedReview(
+            Diff,
+            ReviewState.Approved,
+            submittedAt: Now.AddMinutes(-1)));
+
+        var changed = await Store(db, Observation(ReviewCheck.Success), github)
+            .ReconcileAsync(Now, maxIterations: 10, CancellationToken.None);
+
+        Assert.Equal(0, changed);
+
+        var task = await db.Tasks.SingleAsync(t => t.TaskId == seed.TaskId);
+        Assert.Equal(TaskState.Review, task.State);
+
+        var iteration = await db.TaskIterations.SingleAsync(i => i.TaskId == seed.TaskId);
+        Assert.Null(iteration.Verdict);
+        Assert.Null(iteration.Outcome);
+        Assert.Equal(0, await db.AgentRuns.CountAsync(r => r.TaskId == seed.TaskId && r.Round == 2));
+    }
+
+    [Fact]
+    public async Task A_reviewer_is_not_started_when_github_head_moved_past_the_observation()
+    {
+        var seed = await SeedRoundAsync(TaskState.Ready, round: 1, withReviewer: false);
+        await using var db = await fixture.CreateDbContextAsync();
+        var github = new ScriptedGitHubRepositoryClient();
+        github.EnqueueReview(ObservedReview(Diff, contextHeadSha: new string('b', 40)));
+
+        var changed = await Store(db, Observation(ReviewCheck.Success), github)
+            .ReconcileAsync(Now, maxIterations: 10, CancellationToken.None);
+
+        Assert.Equal(0, changed);
+        Assert.Equal(0, await db.AgentRuns.CountAsync(r =>
+            r.TaskId == seed.TaskId && r.IterationRole == IterationRole.Reviewer));
+
+        var task = await db.Tasks.SingleAsync(t => t.TaskId == seed.TaskId);
+        Assert.Equal(TaskState.Ready, task.State);
+    }
+
+    [Fact]
+    public async Task A_verdict_is_not_read_when_github_head_moved_past_the_observation()
+    {
+        var seed = await SeedRoundAsync(
+            TaskState.Review,
+            round: 1,
+            withReviewer: true,
+            finishReviewer: true);
+        await using var db = await fixture.CreateDbContextAsync();
+        var github = new ScriptedGitHubRepositoryClient();
+        github.EnqueueReview(ObservedReview(
+            Diff,
+            ReviewState.Approved,
+            contextHeadSha: new string('b', 40)));
+
+        var changed = await Store(db, Observation(ReviewCheck.Success), github)
+            .ReconcileAsync(Now, maxIterations: 10, CancellationToken.None);
+
+        Assert.Equal(0, changed);
+
+        var task = await db.Tasks.SingleAsync(t => t.TaskId == seed.TaskId);
+        Assert.Equal(TaskState.Review, task.State);
+
+        var iteration = await db.TaskIterations.SingleAsync(i => i.TaskId == seed.TaskId);
+        Assert.Null(iteration.Verdict);
+        Assert.Equal(0, await db.AgentRuns.CountAsync(r => r.TaskId == seed.TaskId && r.Round == 2));
+    }
+
+    [Fact]
+    public async Task A_permanent_review_read_failure_stops_the_round()
+    {
+        var seed = await SeedRoundAsync(
+            TaskState.Review,
+            round: 1,
+            withReviewer: true,
+            finishReviewer: true);
+        await using var db = await fixture.CreateDbContextAsync();
+        var github = new ScriptedGitHubRepositoryClient();
+        github.EnqueueReview(new GitHubPullRequestReviewOutcome.Unavailable(
+            "GitHub will not grant pull-request read access.",
+            Retryable: false));
+
+        var changed = await Store(db, Observation(ReviewCheck.Success), github)
+            .ReconcileAsync(Now, maxIterations: 10, CancellationToken.None);
+
+        Assert.Equal(1, changed);
+
+        var task = await db.Tasks.SingleAsync(t => t.TaskId == seed.TaskId);
+        Assert.Equal(TaskState.Review, task.State);
+
+        var iteration = await db.TaskIterations.SingleAsync(i => i.TaskId == seed.TaskId);
+        Assert.Equal(TaskIterationOutcome.ReviewUnavailable, iteration.Outcome);
+        Assert.Null(iteration.Verdict);
+        Assert.Equal(0, await db.AgentRuns.CountAsync(r => r.TaskId == seed.TaskId && r.Round == 2));
+    }
+
+    [Fact]
+    public async Task An_old_requirements_revision_is_stopped_before_it_can_finish_the_task()
+    {
+        var seed = await SeedRoundAsync(
+            TaskState.Review,
+            round: 1,
+            withReviewer: true,
+            finishReviewer: true);
+        await using (var db = await fixture.CreateDbContextAsync())
+        {
+            db.TaskRevisions.Add(new TaskRevisionRecord
+            {
+                TaskId = seed.TaskId,
+                RequirementsRevision = seed.RequirementsRevision + 1,
+                Instruction = "Use the new requirements.",
+                RepositoryUrl = TestTasks.RepositoryUrl,
+                Branch = TestTasks.Branch,
+                CreatedAt = Now,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await using var verify = await fixture.CreateDbContextAsync();
+        var github = new ScriptedGitHubRepositoryClient();
+        github.EnqueueReview(ObservedReview(Diff, ReviewState.Approved));
+
+        var changed = await Store(verify, Observation(ReviewCheck.Success), github)
+            .ReconcileAsync(Now, maxIterations: 10, CancellationToken.None);
+
+        Assert.Equal(0, changed);
+
+        var task = await verify.Tasks.SingleAsync(t => t.TaskId == seed.TaskId);
+        Assert.Equal(TaskState.Review, task.State);
+
+        var iteration = await verify.TaskIterations.SingleAsync(i => i.TaskId == seed.TaskId);
+        Assert.Equal(TaskIterationOutcome.Superseded, iteration.Outcome);
+        Assert.Null(iteration.Verdict);
+        Assert.Equal(0, await verify.AgentRuns.CountAsync(r =>
+            r.TaskId == seed.TaskId && r.Round == 2));
+    }
+
+    [Fact]
     public async Task Two_instances_cannot_start_two_reviewers_for_one_round()
     {
         var seed = await SeedRoundAsync(TaskState.Ready, round: 1, withReviewer: false);
@@ -386,7 +531,9 @@ public sealed class PostgresTaskIterationStoreTests(PostgresFixture fixture)
         ReviewState state = ReviewState.None,
         string? reviewBody = null,
         string? comment = null,
-        string commitSha = Head)
+        string commitSha = Head,
+        string? contextHeadSha = null,
+        DateTimeOffset? submittedAt = null)
     {
         var reviewState = state == ReviewState.Approved
             ? PullRequestReviewState.Approved
@@ -399,7 +546,7 @@ public sealed class PostgresTaskIterationStoreTests(PostgresFixture fixture)
                 reviewState,
                 commitSha,
                 reviewBody,
-                Now.AddMinutes(1))];
+                submittedAt ?? Now.AddMinutes(1))];
 
         var comments = comment is null
             ? new List<PullRequestReviewComment>()
@@ -412,7 +559,12 @@ public sealed class PostgresTaskIterationStoreTests(PostgresFixture fixture)
                 Now.AddMinutes(2))];
 
         return new GitHubPullRequestReviewOutcome.Observed(
-            new PullRequestReviewContext(PullRequestNumber, diff, reviews, comments));
+            new PullRequestReviewContext(
+                PullRequestNumber,
+                contextHeadSha ?? Head,
+                diff,
+                reviews,
+                comments));
     }
 
     private async Task<Seed> SeedRoundAsync(

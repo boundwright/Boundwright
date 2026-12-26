@@ -71,6 +71,28 @@ public sealed class ReviewConsensusTests
     }
 
     [Fact]
+    public void An_approval_submitted_before_the_reviewer_run_is_not_consensus()
+    {
+        var decision = ReviewConsensus.Decide(
+            [Review(PullRequestReviewState.Approved, Head)],
+            Head,
+            PullRequestCheckState.Success,
+            submittedAfter: DateTimeOffset.UnixEpoch.AddMinutes(1));
+
+        Assert.Equal(ReviewConsensusDecision.AwaitingVerdict, decision);
+    }
+
+    [Fact]
+    public void A_review_without_a_submission_time_is_not_bound_to_the_reviewer()
+    {
+        var review = Review(PullRequestReviewState.Approved, Head) with { SubmittedAt = null };
+
+        Assert.Equal(
+            ReviewConsensusDecision.AwaitingVerdict,
+            ReviewConsensus.Decide([review], Head, PullRequestCheckState.Success));
+    }
+
+    [Fact]
     public void The_newest_decisive_review_wins_and_a_comment_does_not_erase_it()
     {
         var review = Review(PullRequestReviewState.Approved, Head) with

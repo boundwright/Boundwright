@@ -7,6 +7,7 @@ using Boundwright.ControlPlane.Persistence;
 using Boundwright.ControlPlane.RunObservations;
 using Boundwright.Integrations;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using WorkTask = Boundwright.Contracts.Tasks.Task;
 
 namespace Boundwright.ControlPlane.Iterations;
@@ -124,7 +125,7 @@ public sealed class PostgresTaskIterationStore(
                     changed++;
                 }
             }
-            catch (DbUpdateException ex)
+            catch (DbUpdateException ex) when (IsLostRoundRace(ex))
             {
                 db.ChangeTracker.Clear();
                 if (logger.IsEnabled(LogLevel.Debug))
@@ -234,6 +235,11 @@ public sealed class PostgresTaskIterationStore(
             return false;
         }
 
+        if (await StopSupersededAsync(key, now, cancellationToken))
+        {
+            return false;
+        }
+
         var devRun = await db.AgentRuns
             .AsNoTracking()
             .Where(r => r.RunId == iteration.DevRunId)
@@ -261,12 +267,21 @@ public sealed class PostgresTaskIterationStore(
             return false;
         }
 
-        var reviewerFinished = await db.AgentRuns
+        var reviewer = await db.AgentRuns
             .AsNoTracking()
-            .AnyAsync(r => r.RunId == iteration.ReviewerRunId && r.State == AgentRunState.Finished, cancellationToken);
+            .Where(r => r.RunId == iteration.ReviewerRunId)
+            .Select(r => new { r.State, r.StartedAt, r.CreatedAt })
+            .SingleOrDefaultAsync(cancellationToken);
 
-        return reviewerFinished
-            && await DecideVerdictAsync(key, devRun.RunId, devRun.ProjectId, devRun.RepositoryUrl, now, cancellationToken);
+        return reviewer is { State: AgentRunState.Finished }
+            && await DecideVerdictAsync(
+                key,
+                devRun.RunId,
+                devRun.ProjectId,
+                devRun.RepositoryUrl,
+                reviewer.StartedAt ?? reviewer.CreatedAt,
+                now,
+                cancellationToken);
     }
 
     private async Task<bool> StartReviewerAsync(
@@ -294,6 +309,16 @@ public sealed class PostgresTaskIterationStore(
         var reviewOutcome = await github.ReadReviewContextAsync(repositoryUrl, pullRequestNumber, cancellationToken);
         if (reviewOutcome is not GitHubPullRequestReviewOutcome.Observed reviewed)
         {
+            if (reviewOutcome is GitHubPullRequestReviewOutcome.Unavailable { Retryable: false } permanent)
+            {
+                logger.LogWarning(
+                    "Stopping task {TaskId} round {Round}: GitHub will not provide the review context: {Reason}",
+                    key.TaskId,
+                    key.Round,
+                    permanent.Reason);
+                return await StopIterationAsync(key, TaskIterationOutcome.ReviewUnavailable, now, cancellationToken);
+            }
+
             var unavailable = reviewOutcome as GitHubPullRequestReviewOutcome.Unavailable;
             logger.LogWarning(
                 "Could not read pull request #{PullRequest} for task {TaskId} round {Round}: {Reason}",
@@ -301,6 +326,19 @@ public sealed class PostgresTaskIterationStore(
                 key.TaskId,
                 key.Round,
                 unavailable?.Reason ?? "GitHub returned no review context.");
+            return false;
+        }
+
+        if (!string.Equals(reviewed.Context.HeadSha, headSha, StringComparison.Ordinal))
+        {
+            if (logger.IsEnabled(LogLevel.Debug))
+            {
+                logger.LogDebug(
+                    "GitHub head moved from the observed SHA for task {TaskId} round {Round}; waiting for the observation refresh.",
+                    key.TaskId,
+                    key.Round);
+            }
+
             return false;
         }
 
@@ -344,6 +382,13 @@ public sealed class PostgresTaskIterationStore(
                 return false;
             }
 
+            if (await MarkSupersededIfNeededAsync(iteration, key, now, cancellationToken))
+            {
+                await db.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                return false;
+            }
+
             var devRunRecord = await RowLocks.LockRunAsync(db, devRunId, cancellationToken);
             if (devRunRecord is null || devRunRecord.State != AgentRunState.Finished)
             {
@@ -374,7 +419,7 @@ public sealed class PostgresTaskIterationStore(
             await transaction.CommitAsync(cancellationToken);
             return true;
         }
-        catch (DbUpdateException ex)
+        catch (DbUpdateException ex) when (IsLostRoundRace(ex))
         {
             db.ChangeTracker.Clear();
             if (logger.IsEnabled(LogLevel.Debug))
@@ -390,6 +435,7 @@ public sealed class PostgresTaskIterationStore(
         long devRunId,
         long projectId,
         string repositoryUrl,
+        DateTimeOffset reviewerStartedAt,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
@@ -408,6 +454,16 @@ public sealed class PostgresTaskIterationStore(
         var reviewOutcome = await github.ReadReviewContextAsync(repositoryUrl, pullRequestNumber, cancellationToken);
         if (reviewOutcome is not GitHubPullRequestReviewOutcome.Observed reviewed)
         {
+            if (reviewOutcome is GitHubPullRequestReviewOutcome.Unavailable { Retryable: false } permanent)
+            {
+                logger.LogWarning(
+                    "Stopping task {TaskId} round {Round}: GitHub will not provide the reviews: {Reason}",
+                    key.TaskId,
+                    key.Round,
+                    permanent.Reason);
+                return await StopIterationAsync(key, TaskIterationOutcome.ReviewUnavailable, now, cancellationToken);
+            }
+
             var unavailable = reviewOutcome as GitHubPullRequestReviewOutcome.Unavailable;
             logger.LogWarning(
                 "Could not read reviews for pull request #{PullRequest} of task {TaskId} round {Round}: {Reason}",
@@ -418,7 +474,24 @@ public sealed class PostgresTaskIterationStore(
             return false;
         }
 
-        var decision = ReviewConsensus.Decide(reviewed.Context.Reviews, headSha, observed.CheckState);
+        if (!string.Equals(reviewed.Context.HeadSha, headSha, StringComparison.Ordinal))
+        {
+            if (logger.IsEnabled(LogLevel.Debug))
+            {
+                logger.LogDebug(
+                    "GitHub head moved from the observed SHA for task {TaskId} round {Round}; waiting for the observation refresh.",
+                    key.TaskId,
+                    key.Round);
+            }
+
+            return false;
+        }
+
+        var decision = ReviewConsensus.Decide(
+            reviewed.Context.Reviews,
+            headSha,
+            observed.CheckState,
+            reviewerStartedAt);
 
         return decision switch
         {
@@ -461,6 +534,13 @@ public sealed class PostgresTaskIterationStore(
             || iteration.Outcome is not null
             || iteration.ReviewerRunId is not { } reviewerRunId)
         {
+            await transaction.CommitAsync(cancellationToken);
+            return false;
+        }
+
+        if (await MarkSupersededIfNeededAsync(iteration, key, now, cancellationToken))
+        {
+            await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return false;
         }
@@ -560,6 +640,13 @@ public sealed class PostgresTaskIterationStore(
                 return false;
             }
 
+            if (await MarkSupersededIfNeededAsync(iteration, key, now, cancellationToken))
+            {
+                await db.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                return false;
+            }
+
             if (await RowLocks.LockRunAsync(db, reviewerRunId, cancellationToken) is null)
             {
                 await transaction.CommitAsync(cancellationToken);
@@ -620,7 +707,7 @@ public sealed class PostgresTaskIterationStore(
             await transaction.CommitAsync(cancellationToken);
             return true;
         }
-        catch (DbUpdateException ex)
+        catch (DbUpdateException ex) when (IsLostRoundRace(ex))
         {
             db.ChangeTracker.Clear();
             if (logger.IsEnabled(LogLevel.Debug))
@@ -669,6 +756,13 @@ public sealed class PostgresTaskIterationStore(
             return false;
         }
 
+        if (await MarkSupersededIfNeededAsync(iteration, key, now, cancellationToken))
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return false;
+        }
+
         if (await RowLocks.LockRunAsync(db, reviewerRunId, cancellationToken) is null)
         {
             await transaction.CommitAsync(cancellationToken);
@@ -707,6 +801,103 @@ public sealed class PostgresTaskIterationStore(
         await transaction.CommitAsync(cancellationToken);
         return true;
     }
+
+    private async Task<bool> StopSupersededAsync(
+        IterationKey key,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        var task = await RowLocks.LockTaskAsync(db, key.TaskId, cancellationToken);
+        var iteration = await RowLocks.LockIterationAsync(
+            db,
+            key.TaskId,
+            key.RequirementsRevision,
+            key.Round,
+            cancellationToken);
+
+        if (task is null
+            || iteration is null
+            || iteration.Outcome is not null
+            || !await HasNewerRevisionAsync(key, cancellationToken))
+        {
+            await transaction.CommitAsync(cancellationToken);
+            return false;
+        }
+
+        iteration.Outcome = TaskIterationOutcome.Superseded;
+        iteration.UpdatedAt = now;
+
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return true;
+    }
+
+    private async Task<bool> MarkSupersededIfNeededAsync(
+        TaskIterationRecord iteration,
+        IterationKey key,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (!await HasNewerRevisionAsync(key, cancellationToken))
+        {
+            return false;
+        }
+
+        iteration.Outcome = TaskIterationOutcome.Superseded;
+        iteration.UpdatedAt = now;
+        return true;
+    }
+
+    private Task<bool> HasNewerRevisionAsync(IterationKey key, CancellationToken cancellationToken) =>
+        db.TaskRevisions.AnyAsync(
+            revision => revision.TaskId == key.TaskId
+                && revision.RequirementsRevision > key.RequirementsRevision,
+            cancellationToken);
+
+    private async Task<bool> StopIterationAsync(
+        IterationKey key,
+        TaskIterationOutcome outcome,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        var task = await RowLocks.LockTaskAsync(db, key.TaskId, cancellationToken);
+        var iteration = await RowLocks.LockIterationAsync(
+            db,
+            key.TaskId,
+            key.RequirementsRevision,
+            key.Round,
+            cancellationToken);
+
+        if (task is null || iteration is null || iteration.Outcome is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+            return false;
+        }
+
+        iteration.Outcome = outcome;
+        iteration.UpdatedAt = now;
+
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return true;
+    }
+
+    /// <summary>
+    /// Whether a <see cref="DbUpdateException"/> is one of the unique violations this loop expects when another
+    /// instance wins the same round. Any other constraint failure is a bug and is surfaced, not reported as a race.
+    /// </summary>
+    private static bool IsLostRoundRace(DbUpdateException exception) =>
+        exception.InnerException is PostgresException postgres
+        && postgres.SqlState == PostgresErrorCodes.UniqueViolation
+        && postgres.ConstraintName is "PK_task_iterations"
+            or "IX_agent_runs_AttemptId"
+            or "IX_agent_runs_TaskId_RequirementsRevision_Round_IterationRole"
+            or "IX_task_iterations_DevRunId"
+            or "IX_task_iterations_ReviewerRunId";
 
     /// <summary>
     /// Moves a task to <see cref="TaskState.Review"/> through the closed table, appending one event per edge. A task

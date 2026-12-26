@@ -12,13 +12,3 @@ public enum ReviewVerdict
     /// <summary>The reviewer requested changes, so the next round is a developer run. SPEC §5 step 9.</summary>
     ChangesRequested,
 }
-
-/// <summary>
-/// Why a round stopped without reaching a verdict. The only terminal outcome today is the round cap, which leaves
-/// the task in <see cref="TaskState.Review"/> and starts nothing. SPEC §5 step 9.
-/// </summary>
-public enum TaskIterationOutcome
-{
-    /// <summary>The configured round cap was reached; the task remains in review and no further run is created.</summary>
-    RoundCapReached,
-}
