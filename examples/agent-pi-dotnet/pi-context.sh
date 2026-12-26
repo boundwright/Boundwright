@@ -87,7 +87,8 @@ paragraph only restates its shape.
    one targeted read that answers it. Then edit. Do not open a second reading phase afterwards.
 4. Implement the smallest complete change, with the tests the criteria name. A test that does not
    reach the branch it is named for is a defect, not evidence.
-5. Validate with `./examples/agent-pi-dotnet/check.sh all`. Fix what you broke; leave unrelated
+5. Validate with `./examples/agent-pi-dotnet/check.sh all`, run in the tree the task names
+   (`TASK_REVIEW_TREE` when this session checked one out for a fix). Fix what you broke; leave unrelated
    failures alone and report them.
 6. Branch `issue-<n>-<slug>` when the task is an issue, commit with a message that names the tests,
    and open the PR with `gh pr create` using `.github/pull_request_template.md`. Every acceptance
@@ -116,7 +117,9 @@ reviewed SHA (`git worktree add --detach`), and you remove it before finishing.
 1. Review against the acceptance criteria, not against taste. Read the change (`gh pr diff`), not
    only the description.
 2. Establish the gate, and be precise about where the result came from:
-   - `./examples/agent-pi-dotnet/check.sh all` runs what this container can run.
+   - `./examples/agent-pi-dotnet/check.sh all` runs what this container can run. Run it **in the
+     reviewed tree**: this session exports `TASK_REVIEW_TREE` when it checked the PR head out, and a
+     gate run on the default branch is a gate on code the pull request does not contain.
    - CI's "Build, test, format" check for the **exact reviewed SHA** is the evidence for what cannot
      run here. Read it with the head SHA first:
      `gh pr view <n> --json headRefOid --jq .headRefOid`, then the check-runs API for that SHA.

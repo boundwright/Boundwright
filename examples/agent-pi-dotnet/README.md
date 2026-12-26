@@ -93,6 +93,7 @@ one repository in the platform, your own token here.
 ./start.sh list     # the pods this example owns, with their phase
 ./start.sh delete [all]
 CONTEXT=microk8s ./start.sh
+./start.sh help     # every call, with what each is for; also printed by a bad mode
 ```
 
 Four task modes prepare a real piece of work instead of opening a blank session — see
@@ -118,9 +119,23 @@ The four modes that do work, rather than give you a shell:
 ./start.sh re-review 136      # verify the fixes; incremental when the previous SHA is an ancestor
 ./start.sh re-review 136 --full   # force a full review
 ./start.sh clean 136          # remove the prepared task text and session files for #136
+INSTANCE=2 ./start.sh clean 136   # the same, on another instance's Pod
 ```
 
-Each gets its own Pod and its own `/workspace`, so two developers cannot share a checkout. A **fresh
+Each gets its own Pod and its own `/workspace`, so two developers cannot share a checkout.
+
+**The task modes need a checkout.** `pod.yaml` mounts an `emptyDir`, so the Pod starts empty; without
+a repository the task cannot be fetched and the session opens with role instructions only. Point the
+Pod at one, in `pod.yaml`:
+
+```yaml
+        - { name: REPOSITORY_URL,    value: "https://github.com/boundwright/boundwright.git" }
+        - { name: REPOSITORY_BRANCH, value: "main" }   # optional; the remote default otherwise
+```
+
+The entrypoint clones once and reuses the checkout afterwards, so a restart keeps the previous
+round's work. `gh` reaches the repository through the remote the clone leaves behind, which is also how
+`pi-task.sh` knows which project to read. A **fresh
 session is the default** — continuing a conversation about different code carries its stale
 conclusions into the new task. `RESUMED=1 ./start.sh developer 123` resumes that task's previous
 session, which is what you want when a terminal died, not when the task changed.
@@ -165,10 +180,16 @@ Nothing is written into the checkout, so `git status` after a session shows only
 
 - **developer** reads the issue's acceptance criteria, branches `issue-<n>-<slug>`, implements, runs
   `check.sh all`, and opens the PR from the repository template.
-- **reviewer** reviews the exact head SHA against the criteria, and takes CI's check for **that SHA**
-  as the evidence for what the container cannot run.
-- **fix** reads the same review history but is told it is not a review: it applies the findings to the
-  PR's branch and pushes.
+- **reviewer** fetches `refs/pull/<n>/head`, checks **that** revision out into a detached worktree under
+  the session's state directory, reviews it against the criteria, and takes CI's check for **that SHA**
+  as the evidence for what the container cannot run. The session exports `TASK_REVIEW_TREE`, so
+  `check.sh` builds the reviewed tree rather than the default branch — a gate on the wrong tree is
+  worse than no gate, because it looks like evidence. The ancestry test for an incremental re-review
+  reads the same fetch, which is why it can succeed at all.
+- **fix** reads the same review history — bodies **and** the inline findings, which is where this
+  repository's reviews actually put their work — but is told it is not a review: it applies the
+  findings to the PR's branch and pushes. A first review fetches no threads, because it has no
+  previous findings to read.
 - **re-review** checks whether the previous findings are fixed at the new head. It reads only the
   intervening change (`git diff <prev-sha>..<head>`) when the previous SHA is an ancestor, and
   **falls back to a full review** — saying which reason applied — when the previous review is
@@ -196,9 +217,18 @@ are the commands' own.
 ## Measuring a run
 
 ```bash
-./usage-report.sh                 # a table per session: tokens, cache reads, tool calls, compactions
+# Inside the pod (or from a directory that holds a copy of the sessions):
+./usage-report.sh                 # every session under /tmp/boundwright-sessions
 ./usage-report.sh --json          # one JSON object per session
+
+# One task only, from the host, after copying its sessions out:
+kubectl --context docker-desktop cp agent-pi-dotnet-1:/tmp/boundwright-sessions/developer-123-review ./123
+./usage-report.sh --session-dir ./123/sessions
 ```
+
+The default matches the producer: `task-session.sh` writes
+`/tmp/boundwright-sessions/<role>-<n>[-<intent>]/sessions`. Sessions started with `chat` use Pi's own
+default directory instead, so measure a task mode or pass `--session-dir`.
 
 Everything comes from Pi's own session files; nothing is estimated and no prompt text is printed.
 `rpc` and `once` run with `--no-session` and cannot be measured — that is stated rather than guessed.
@@ -215,7 +245,7 @@ provider cache, because a cold cache moves `in` more than any prompt change does
 
 # New: the prepared role session.
 ./start.sh developer 123
-./usage-report.sh --session-dir <the task's sessions directory>
+./usage-report.sh --session-dir /tmp/boundwright-sessions/developer-123-review/sessions
 ```
 
 Three tasks make a useful set, and they are the ones the workflow targets: a **first

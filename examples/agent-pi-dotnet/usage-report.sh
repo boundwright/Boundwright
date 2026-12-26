@@ -12,7 +12,8 @@
 # runs of the *same task* is what makes the numbers meaningful; a single run is not "savings".
 #
 # Usage:
-#   ./usage-report.sh                    # every session in this example's session directory
+#   ./usage-report.sh                    # every session under /tmp/boundwright-sessions
+#   ./usage-report.sh --session-dir /tmp/boundwright-sessions/developer-123-review/sessions
 #   ./usage-report.sh --session-dir DIR  # another directory (a session dir from an older run)
 #   ./usage-report.sh --json             # machine-readable, one object per session
 #
@@ -20,7 +21,10 @@
 # rather than guessed.
 set -euo pipefail
 
-session_dir="${BOUNDWRIGHT_SESSION_DIR:-${TMPDIR:-/tmp}/boundwright-sessions-$(id -u)}"
+# The default is the producer's own layout: `task-session.sh` writes
+# /tmp/boundwright-sessions/<key>/sessions, and that tree is the parent of both. A default nothing writes
+# would make the documented command report "no session directory" on a machine full of sessions.
+session_dir="${BOUNDWRIGHT_SESSION_DIR:-/tmp/boundwright-sessions}"
 format=table
 
 while [[ $# -gt 0 ]]; do

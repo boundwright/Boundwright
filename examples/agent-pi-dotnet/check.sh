@@ -26,7 +26,28 @@
 set -uo pipefail
 
 self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+
+# The repository root is found from the checkout, not from this file's own path: `start.sh` copies this
+# script to /tmp inside the pod, and `dirname $0/../..` there is `/`, so every command would run in the
+# wrong tree. `git rev-parse` answers for whatever checkout the session is actually in.
+root=""
+for candidate in "${WORKSPACE_DIR:-/workspace}" "$PWD"; do
+    if root="$(git -C "$candidate" rev-parse --show-toplevel 2>/dev/null)" && [[ -n "$root" ]]; then
+        break
+    fi
+    root=""
+done
+if [[ -z "$root" ]]; then
+    # Not a checkout at all. Fall back to this file's own location only when it is the repository's copy;
+    # from the /tmp copy that location is `/`, and running a build there would be a silent wrong answer.
+    candidate="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd -P || true)"
+    if [[ -n "$candidate" && "$candidate" != "/" && ( -d "$candidate/.git" || -f "$candidate/.git" ) ]]; then
+        root="$candidate"
+    else
+        echo "check.sh: run this from a repository checkout; refusing to build in $PWD" >&2
+        exit 2
+    fi
+fi
 cd "$root"
 
 log_dir="${BOUNDWRIGHT_CHECK_LOG_DIR:-${TMPDIR:-/tmp}}"
@@ -36,6 +57,13 @@ mkdir -p "$log_dir"
 chmod 700 "$log_dir"
 
 solution="Boundwright.sln"
+# A reviewer session exports the tree it reviewed. Running there, not in the workspace, is what makes
+# the gate evidence about the pull request rather than about the default branch.
+if [[ -n "${TASK_REVIEW_TREE:-}" && -d "$TASK_REVIEW_TREE" ]]; then
+    root="$TASK_REVIEW_TREE"
+    cd "$root"
+fi
+
 # Runnable here: no `Testcontainers`, no `PostgresFixture`, no Docker socket. Keeping this an explicit
 # list rather than a glob means a new project is a deliberate decision, not a silent extra step.
 runnable_projects=(
@@ -100,7 +128,12 @@ do_analyzers() {
     # diff so the step still answers "did I introduce a finding".
     if git rev-parse --verify --quiet origin/main >/dev/null; then
         ./scripts/ci/check-analyzers.sh origin/main
+    elif git rev-parse --verify --quiet origin/HEAD >/dev/null; then
+        ./scripts/ci/check-analyzers.sh origin/HEAD
     elif [[ -x ./scripts/ci/check-analyzers.sh ]]; then
+        # Not a green fallback: HEAD...HEAD compares nothing, so say what this run can and cannot see
+        # rather than reporting a clean diff that proves nothing.
+        echo "note: no origin/main or origin/HEAD here; analyzing the working tree against HEAD only" >&2
         ./scripts/ci/check-analyzers.sh HEAD
     else
         echo "check-analyzers.sh is missing"
@@ -111,6 +144,8 @@ do_analyzers() {
 summary() {
     cat <<TEXT
 Constrained validation — what this container can and cannot prove.
+
+  tree:        $root$([[ -n "${TASK_REVIEW_TREE:-}" && "$TASK_REVIEW_TREE" == "$root" ]] && echo "  (the reviewed PR head)")
 
   runs here:   ${runnable_projects[*]}
   delegated:   ${infra_projects[*]}  (need PostgreSQL via Testcontainers and a Docker daemon)

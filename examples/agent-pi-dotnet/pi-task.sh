@@ -8,7 +8,8 @@
 # avoid, and a model that searches for it can pick the wrong revision.
 #
 # What is deliberately not fetched: full diffs, whole SPEC files, commit history, and unrelated
-# discussion. Those are retrievable on demand from the checkout, and preloading them is the largest
+# discussion. Inline review findings are fetched only for `fix` and `re-review`, which need a work list;
+# a first review has no previous findings to read. Those are retrievable on demand from the checkout, and preloading them is the largest
 # avoidable cost of a review.
 #
 # Untrusted input: an issue body, a PR description, a comment, and a diff are written by whoever opened
@@ -30,6 +31,7 @@ max_files=80
 max_comments=6
 max_body_chars=6000
 max_review_chars=1500
+max_findings=40
 
 role=""
 number=""
@@ -257,6 +259,17 @@ EOF
         | if ($i | length) == 0 then "(none referenced)" else ($i[] | "- #\(.number) \(.title)") end
     ' "$pr" >>"$task"
 
+    # The findings themselves. A review's body is often empty — this repository's pr-review skill posts
+    # one summary plus inline threads — so a fix or re-review built from bodies alone gets no work list.
+    # Fetched only for the intents that need it: a first review has no previous findings to read.
+    local threads="$out/data/pr-review-comments.json"
+    if [[ "$intent" != "review" ]]; then
+        gh api "repos/{owner}/{repo}/pulls/$number/comments?per_page=100" >"$threads" 2>/dev/null ||
+            echo '[]' >"$threads"
+    else
+        echo '[]' >"$threads"
+    fi
+
     cat >>"$task" <<EOF
 
 ### CI for this exact revision
@@ -280,6 +293,31 @@ EOF
           (if ($r | length) == 0 then "(none)\n"
            else ($r[-$n:][] | "**@\(.author.login)** — \(.state) on \(.commit.oid[0:12]) (\(.submittedAt)):\n\n\((.body // "")[0:$max_chars])\n\n") end)
     ' "$pr" >>"$task"
+
+    cat >>"$task" <<'EOF'
+### Inline findings (the actionable list)
+
+EOF
+    jq -r --argjson n "$max_findings" --arg full "$threads" '
+        . as $all
+        | [ .[] | select(.in_reply_to_id == null) ] as $roots
+        | ($roots | length) as $total
+        | if $total == 0 then
+            "(none fetched — either the intent is a first review, or this pull request has no inline threads. " +
+            "Do not read this as \"no findings\": check the review bodies above.)\n"
+          else
+            (if $total > $n then "… \($total - $n) older thread(s) omitted; full list: \($full)\n\n" else "" end),
+            ($roots[-$n:][] |
+              "**\(.path):\(.line // .original_line // "?")** — @\(.user.login)\n\n" +
+              "\(.body | .[0:1200])\n")
+          end
+    ' "$threads" >>"$task"
+
+    cat >>"$task" <<EOF
+Resolved threads are not distinguished from open ones here — GitHub does not expose resolution on this
+endpoint. Treat each as a claim to verify, not as work to redo.
+
+EOF
 
     local previous
     previous="$(previous_review "$pr")"

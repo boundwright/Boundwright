@@ -63,6 +63,7 @@ function ghStub(fixtureDir) {
     return `case "$1 $2" in
   "auth status") exit 0 ;;
   "api user") echo reviewer-login ;;
+  api*pulls*comments*) cat "${fixtureDir}/review-comments.json" 2>/dev/null || echo "[]" ;;
   "issue view")
     case "$*" in
       *comments*) cat "${fixtureDir}/issue-comments.json" ;;
@@ -330,6 +331,95 @@ test('a fix session reads the history but is told it is not a review', (t) => {
     assert.match(task, /git fetch origin pull\/136\/head/);
 });
 
+test('fix and re-review carry the inline findings, and a first review does not fetch them', (t) => {
+    // This repository's review shape: a summary body plus inline threads. Bodies alone are an empty work
+    // list, which is what `fix` used to receive.
+    const dir = fixture({
+        'pr.json': pullRequest({ reviews: [{ author: { login: 'reviewer-login' }, state: 'COMMENTED', submittedAt: '2026-01-01', commit: { oid: 'a'.repeat(40) }, body: '' }] }),
+        'pr-files.json': files,
+        'review-comments.json': [
+            { path: 'src/A.cs', line: 42, user: { login: 'reviewer-login' }, body: 'P1 — the retry mints a duplicate.' },
+            { path: 'src/A.cs', line: 43, in_reply_to_id: 1, user: { login: 'author' }, body: 'fixed' },
+        ],
+    });
+    const box = sandbox(t, { gh: ghStub(dir) });
+
+    const reReview = path.join(box.root, 'rr');
+    assert.equal(run(box, script('pi-task.sh'), ['--role', 'reviewer', '--intent', 're-review', '--number', '136', '--out', reReview]).status, 0);
+    const task = fs.readFileSync(path.join(reReview, 'task.md'), 'utf8');
+    assert.match(task, /Inline findings/);
+    assert.match(task, /src\/A\.cs:42/);
+    assert.match(task, /the retry mints a duplicate/);
+    // A reply is not a finding of its own; it would double the list.
+    assert.equal(task.includes('fixed\n'), false);
+
+    const first = path.join(box.root, 'first');
+    assert.equal(run(box, script('pi-task.sh'), ['--role', 'reviewer', '--number', '136', '--out', first]).status, 0);
+    assert.match(fs.readFileSync(path.join(first, 'task.md'), 'utf8'), /none fetched/);
+
+    const fix = path.join(box.root, 'fix');
+    assert.equal(run(box, script('pi-task.sh'), ['--role', 'developer', '--intent', 'fix', '--number', '136', '--out', fix]).status, 0);
+    assert.match(fs.readFileSync(path.join(fix, 'task.md'), 'utf8'), /the retry mints a duplicate/);
+});
+
+test('a pull request is checked out at its head, so ancestry and the gate use the right tree', (t) => {
+    const dir = fixture({ 'pr.json': pullRequest(), 'pr-files.json': files });
+    const box = sandbox(t, {
+        gh: ghStub(dir),
+        pi: 'printf "%s\\n" "$@" > "@ARGV@"',
+    });
+
+    // A bare "remote" whose refs/pull/136/head is the reviewed commit, and a workspace clone of it whose
+    // default branch is older. That is the shape the production fetch depends on: a pull-request ref that
+    // the shallow single-branch clone does not have.
+    const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+    const remote = path.join(box.root, 'remote.git');
+    spawnSync('git', ['init', '-q', '--bare', remote]);
+    const staging = path.join(box.root, 'staging');
+    spawnSync('git', ['clone', '-q', remote, staging], { env });
+    const inStaging = (...args) => spawnSync('git', ['-C', staging, ...args], { encoding: 'utf8', env });
+    inStaging('commit', '-q', '--allow-empty', '-m', 'base');
+    inStaging('push', '-q', 'origin', 'HEAD:refs/heads/main');
+    inStaging('commit', '-q', '--allow-empty', '-m', 'reviewed');
+    inStaging('push', '-q', 'origin', 'HEAD:refs/pull/136/head');
+    const head = inStaging('rev-parse', 'HEAD').stdout.trim();
+
+    const git = (...args) => spawnSync('git', ['-C', box.workspace, ...args], { encoding: 'utf8', env });
+    git('remote', 'add', 'origin', remote);
+    git('fetch', '-q', 'origin', 'main');
+    git('checkout', '-q', '-B', 'main', 'FETCH_HEAD');
+
+    const result = run(box, script('task-session.sh'), [], {
+        WORKSPACE_DIR: box.workspace,
+        SESSION_ROOT: path.join(box.root, 's'),
+        TASK_ROLE: 'reviewer',
+        TASK_INTENT: 'review',
+        TASK_NUMBER: '136',
+    });
+    assert.equal(result.status, 0, result.stderr);
+
+    // The tree the reviewer gates is a real checkout of the head, not the default branch by accident.
+    assert.match(result.stdout, /Reviewed tree: /);
+    assert.match(result.stderr, /checked out the reviewed revision/);
+    const tree = result.stdout.match(/Reviewed tree: (\S+)/)[1];
+    assert.notEqual(tree, 'none', 'no reviewed tree was checked out');
+    const treeHead = spawnSync('git', ['-C', tree, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
+    assert.equal(treeHead, head);
+});
+
+test('check.sh refuses to run outside a checkout rather than building in an empty tree', (t) => {
+    const box = sandbox(t);
+    const copy = path.join(box.root, 'elsewhere');
+    fs.mkdirSync(copy, { recursive: true });
+    fs.copyFileSync(script('check.sh'), path.join(copy, 'check.sh'));
+
+    const result = spawnSync('bash', [path.join(copy, 'check.sh'), 'list'], {
+        cwd: path.join(os.tmpdir()), env: box.env, encoding: 'utf8',
+    });
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /refusing to build/);
+});
+
 test('missing GitHub authentication fails preparation instead of preparing an empty task', (t) => {
     const box = sandbox(t, { gh: 'case "$1 $2" in "auth status") exit 1 ;; *) exit 1 ;; esac' });
     const out = path.join(box.root, 'task');
@@ -559,7 +649,8 @@ test('a session directory that does not exist is reported, not silently empty', 
 // ── launcher compatibility ─────────────────────────────────────────────────────────────────────
 
 test('the launcher still refuses an unknown mode and an unusable task number', (t) => {
-    const box = sandbox(t, { kubectl: 'exit 0' });
+    // The task-mode path pipes a tar into `kubectl exec -i`, so the stub drains stdin first.
+    const box = sandbox(t, { kubectl: 'cat >/dev/null 2>&1 || true; printf "<%s>\\n" "$@" >> "@ARGV@"; exit 0' });
     const unknown = run(box, script('start.sh'), ['nonsense']);
     assert.equal(unknown.status, 2);
     assert.match(unknown.stderr, /Session modes/);
@@ -568,9 +659,11 @@ test('the launcher still refuses an unknown mode and an unusable task number', (
     assert.equal(badNumber.status, 2);
     assert.match(badNumber.stderr, /issue-or-pr-number/);
 
-    const badOption = run(box, script('start.sh'), ['reviewer', '136', '--nope']);
-    assert.equal(badOption.status, 2);
-    assert.match(badOption.stderr, /unknown option for reviewer/);
+    // Anything that is not this launcher's own flag is Pi's, and is forwarded rather than refused.
+    const forwarded = run(box, script('start.sh'), ['reviewer', '136', '--nope']);
+    assert.equal(forwarded.status, 0, forwarded.stderr);
+    // The forwarded argument rides inside PI_EXTRA_ARGS, one argument per line, not as its own argv word.
+    assert.match(fs.readFileSync(box.recorder, 'utf8'), /<PI_EXTRA_ARGS=--nope/);
 });
 
 test('chat forwards its arguments and keeps the entrypoint environment restoration', (t) => {
@@ -588,7 +681,7 @@ test('chat forwards its arguments and keeps the entrypoint environment restorati
 
 test('--full forces a full review and is never forwarded to pi as an unknown flag', (t) => {
     const box = sandbox(t, {
-        kubectl: 'cat >/dev/null 2>&1 || true; printf "<%s>\\n" "$@" > "@ARGV@"',
+        kubectl: 'cat >/dev/null 2>&1 || true; printf "<%s>\\n" "$@" >> "@ARGV@"',
     });
     const result = run(box, script('start.sh'), ['re-review', '136', '--full'], { TERM: 'xterm' });
     assert.equal(result.status, 0, result.stderr);
@@ -599,12 +692,21 @@ test('--full forces a full review and is never forwarded to pi as an unknown fla
     assert.equal(argv.includes('<--full>'), false, '--full was forwarded to pi');
 });
 
-test('clean refuses a missing number and accepts a numeric one', (t) => {
-    const box = sandbox(t, { kubectl: 'cat >/dev/null 2>&1 || true; printf "<%s>\\n" "$@" > "@ARGV@"' });
-    // No pod is found, so clean reports nothing to do rather than inventing a target.
+test('clean refuses a missing number and reports a Pod it cannot find', (t) => {
+    // `kube get pod <name>` fails, so clean must report the Pod it looked for rather than inventing a
+    // target. A shell `case` on `$*` is not a substring match, so the test spells the two words out.
+    const box = sandbox(t, {
+        // `kube` puts `--context <name>` first, so the words are searched for rather than positional.
+        kubectl: 'cat >/dev/null 2>&1 || true\ncase " $* " in *" get pod "*) exit 1 ;; esac\nexit 0',
+    });
     const none = run(box, script('start.sh'), ['clean', '136']);
     assert.equal(none.status, 0);
-    assert.match(none.stderr, /no pod from this example is running/);
+    // `clean` does not allocate an instance, so it names the base Pod; INSTANCE= selects another.
+    assert.match(none.stderr, /no pod named agent-pi-dotnet(-\d+)? is running/);
+
+    const withInstance = run(box, script('start.sh'), ['clean', '136'], { INSTANCE: '7' });
+    assert.equal(withInstance.status, 0);
+    assert.match(withInstance.stderr, /no pod named agent-pi-dotnet-7 is running/);
 
     const missing = run(box, script('start.sh'), ['clean']);
     assert.equal(missing.status, 2);

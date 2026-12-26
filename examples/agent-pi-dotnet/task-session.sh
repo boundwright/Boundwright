@@ -52,18 +52,72 @@ cd "$workspace"
 
 # The checkout is the container's, not the host's. Clone once, reuse afterwards: an existing .git
 # may hold the previous round's work, and re-cloning would throw it away.
+#
+# The flags are an array, not one `${VAR:+...}` expansion inside quotes: a quoted expansion is a single
+# word, so `--branch main --single-branch` would reach git as one unknown option.
+clone_args=(clone --depth 1)
+if [[ -n "${REPOSITORY_BRANCH:-}" ]]; then
+    clone_args+=(--branch "$REPOSITORY_BRANCH" --single-branch)
+fi
 if [[ ! -d .git ]] && [[ -n "${REPOSITORY_URL:-}" ]]; then
-    git clone --depth 1 "${REPOSITORY_BRANCH:+--branch "$REPOSITORY_BRANCH" --single-branch}" \
-        "$REPOSITORY_URL" "$workspace" >&2
+    git "${clone_args[@]}" "$REPOSITORY_URL" "$workspace" >&2
 elif [[ ! -d .git ]]; then
     echo "warning: $workspace is not a git checkout and REPOSITORY_URL is unset; role instructions that" >&2
     echo "         reference AGENTS.md and SPEC.md will not resolve" >&2
 fi
 
-# Re-fetch so a re-review sees the head the PR actually has, and so a fix session can switch to it.
-# Failure is reported, not fatal: an offline container is a worse session, not an impossible one.
-if [[ -d .git ]]; then
-    git fetch --quiet --depth 50 origin 2>/dev/null || echo "note: git fetch failed; using the local objects" >&2
+# `gh` resolves its repository from the remote, and refuses to guess outside a clone. The Pod's
+# workspace is an emptyDir that nothing clones into, so a task mode run there would fail at preparation
+# with "not a git repository" — the normal case, not an edge. GH_REPO makes the repository explicit and
+# costs nothing when a remote is already present.
+if [[ -d .git ]] && [[ -z "${GH_REPO:-}" ]]; then
+    remote="$(git remote get-url origin 2>/dev/null || true)"
+    case "$remote" in
+        *github.com[:/]*)
+            slug="${remote##*github.com[:/]}"
+            slug="${slug%.git}"
+            export GH_REPO="$slug"
+            ;;
+    esac
+fi
+
+# A pull-request task needs the reviewed tree, not the default branch. `clone --depth 1` fetches one
+# branch, so without this the PR-head objects are absent: the ancestry check in `pi-task.sh` cannot see
+# the previous reviewed SHA, `git diff base...head` has nothing to read, and the reviewer's mandated
+# gate would run the wrong tree while claiming to have checked the change.
+#
+# A detached worktree, not a switch: the main checkout keeps whatever the previous round left in it,
+# and a fix session can still push its branch from here. Failure is reported and not fatal — the session
+# is useful with a warning, but it must not silently pretend to have the right tree.
+review_sha=""
+if [[ -d .git ]] && [[ "$TASK_ROLE" == "reviewer" || "$TASK_INTENT" == "fix" ]]; then
+    # The pull-request ref is fetched directly into a remote ref. `--quiet` hides the only clue a failure
+    # leaves, so the exit status is what decides — and a failed fetch must not be mistaken for "no PR":
+    # the fallback branch below says so in the log.
+    if git fetch --quiet --depth 50 origin "pull/$TASK_NUMBER/head:refs/remotes/origin/pr-$TASK_NUMBER" 2>/dev/null; then
+        review_sha="$(git rev-parse --verify --quiet "refs/remotes/origin/pr-$TASK_NUMBER" || true)"
+    fi
+    if [[ -z "$review_sha" ]] && git rev-parse --git-dir >/dev/null 2>&1; then
+        # No pull request on GitHub (an already-merged branch, a fork, an offline container): fall back to
+        # the fetched origin HEAD so a diff at least has something to compare, and say which happened.
+        git fetch --quiet --depth 50 origin 2>/dev/null || true
+        review_sha="$(git rev-parse FETCH_HEAD 2>/dev/null || git rev-parse HEAD 2>/dev/null || true)"
+        echo "note: could not fetch pull/$TASK_NUMBER/head (is this a GitHub remote in a shallow clone?);" >&2
+        echo "      reviewing $review_sha instead, which may not be the pull request's head" >&2
+    fi
+
+    if [[ -n "$review_sha" ]]; then
+        export TASK_REVIEW_SHA="$review_sha"
+        review_tree="$state/tree"
+        rm -rf "$review_tree"
+        if git worktree add --quiet --detach "$review_tree" "$review_sha" 2>/dev/null; then
+            echo "checked out the reviewed revision in $review_tree" >&2
+            # The reviewer runs its gate here, so the tree it builds is the tree it read.
+            export TASK_REVIEW_TREE="$review_tree"
+        else
+            echo "warning: could not create a worktree at $review_sha; the gate would run the default branch" >&2
+        fi
+    fi
 fi
 
 # Does the image already carry the container notes? Pi loads <agent-dir>/AGENTS.md as a context file for every
@@ -78,6 +132,7 @@ fi
 echo "──────────────────────────────────────────────────────────────────────────────"
 echo " Role: $TASK_ROLE   Task: $TASK_NUMBER   Intent: $TASK_INTENT"
 echo " Workspace: $workspace   State: $state   Session: $([[ "${TASK_RESUME:-0}" == 1 ]] && echo resumed || echo fresh)"
+echo " Reviewed tree: ${TASK_REVIEW_TREE:-none (the workspace checkout is the tree)}"
 echo " Container limits: $([[ "$has_image_notes" == 1 ]] \
     && echo "from the image's AGENTS.md, loaded by Pi for every repository" \
     || echo "none in the image; the fallback paragraph is appended")"

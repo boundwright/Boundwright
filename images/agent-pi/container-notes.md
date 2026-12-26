@@ -8,7 +8,8 @@ anything project-specific.
 
 - **No Docker daemon and no container runtime.** `docker` fails. Testcontainers cannot start.
 - **No PostgreSQL server**, and no other infrastructure service.
-- **No ability to install them.** Do not try: no `apt-get`, no daemon to start, no socket to mount.
+- **No ability to install them.** You are not root: `apt-get` exists but fails with a permission error,
+  and there is no daemon to start and no socket to mount. Do not spend turns trying.
 
 These are facts, not tasks. Do not spend tool calls probing for a workaround, and do not treat their
 absence as a defect in the repository.

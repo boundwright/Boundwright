@@ -64,6 +64,22 @@ case "$probe" in
     *) fail "the content root is not the shipped directory: $(tr '\n' ';' <<<"${probe:0:400}")" ;;
 esac
 
+echo "== the container notes are shipped at the path the settings name"
+# Both halves, read from the image: the file exists where appsettings.json points, and it carries the
+# absence facts. Without this, a rename inside the Dockerfile or the settings file degrades to a log
+# warning at run time with every unit test green — the tests inject the path, so they cannot see it.
+notes_path="$(docker run --rm --entrypoint sh "$image" -c \
+    "sed -n 's/.*\"ContainerNotesPath\": *\"\([^\"]*\)\".*/\1/p' /opt/boundwright/supervisor/appsettings.json" | head -1)"
+if [[ -z "$notes_path" ]]; then
+    fail "the shipped appsettings.json names no ContainerNotesPath"
+elif ! docker run --rm --entrypoint sh "$image" -c "test -f '$notes_path'" >/dev/null 2>&1; then
+    fail "ContainerNotesPath names '$notes_path', which the image does not contain"
+elif docker run --rm --entrypoint sh "$image" -c "grep -q 'No Docker daemon' '$notes_path'" >/dev/null 2>&1; then
+    pass "the image ships '$notes_path' with the absent-infrastructure note"
+else
+    fail "'$notes_path' does not carry the absent-infrastructure note"
+fi
+
 echo "== a Supervisor with no Control Plane fails closed"
 if docker run --rm "$image" >/dev/null 2>&1; then
     fail "started without a Control Plane (SPEC §19 LC-09)"

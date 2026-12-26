@@ -229,23 +229,27 @@ case "$mode" in
         # next session that reuses the directory.
         number="${1:-}"
         [[ "$number" =~ ^[0-9]+$ ]] || { echo "usage: $0 clean <issue-or-pr-number>" >&2; exit 2; }
-        target="$(kube get pods -l "$label" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)"
-        if [[ -z "$target" ]]; then
-            echo "no pod from this example is running; nothing to clean" >&2
+        # The same Pod the task mode would reuse: an explicit INSTANCE, or the base Pod. Picking
+        # `{.items[0]}` could clean a different session's state while reporting success.
+        target="$pod"
+        if ! kube get pod "$target" -o name >/dev/null 2>&1; then
+            echo "no pod named $target is running; nothing to clean" >&2
+            echo "pass INSTANCE=<id> to target another, or see: $0 list" >&2
             exit 0
         fi
-        # The number is passed as a positional argument, not interpolated into the script: it is the
+        # The state directory is named <role>-<number>[-<intent>], so the number is the middle field.
+        # The pattern is passed as a positional argument, never interpolated into the script: it is the
         # one value here that comes from the command line.
         kube exec "$target" -- bash -lc '
             set -u
             found=0
-            for dir in /tmp/boundwright-sessions/*-"$1"; do
+            for dir in /tmp/boundwright-sessions/*-"$1" /tmp/boundwright-sessions/*-"$1"-*; do
                 [ -d "$dir" ] || continue
                 echo "removing $dir"
                 rm -rf -- "$dir"
                 found=1
             done
-            [ "$found" = 1 ] || echo "no prepared state for #$1"
+            [ "$found" = 1 ] || echo "no prepared state for #$1 in $HOSTNAME"
         ' bash "$number"
         ;;
     list)
@@ -291,10 +295,14 @@ case "$mode" in
             re-review) role=reviewer;  intent=re-review ;;
         esac
         full=0
+        # `declare -a` before any element is appended: `declare` after an assignment would reset it.
+        declare -a forwarded=()
         for extra in "$@"; do
             case "$extra" in
+                # `--full` is this launcher's; everything else is Pi's and is forwarded unchanged, so
+                # `./start.sh developer 123 --model …` reaches Pi the way `./start.sh chat --model …` does.
                 --full) full=1 ;;
-                *) echo "unknown option for $mode: $extra" >&2; exit 2 ;;
+                *) forwarded+=("$extra") ;;
             esac
         done
 
@@ -311,10 +319,11 @@ case "$mode" in
         term="${TERM:-xterm-256color}"
         case "$term" in dumb) term=xterm-256color ;; esac
         # PI_EXTRA_ARGS is passed newline-separated so one argument containing a space stays one
-        # argument. `--full` is ours, not Pi's: it is consumed above and must not reach the TUI.
+        # argument. `--full` was consumed above and cannot appear here.
         extra_args=""
-        for extra in "$@"; do
-            [[ "$extra" == "--full" ]] && continue
+        # `${arr[@]+…}`, not `${arr[@]}`: bash 3.2 (macOS) reports an *empty declared* array as unset
+        # under `set -u`, which made every `developer N` with no Pi arguments die at this line.
+        for extra in ${forwarded[@]+"${forwarded[@]}"}; do
             extra_args+="$extra"$'\n'
         done
         exec kubectl --context "$context" exec -it "$pod" -- \
