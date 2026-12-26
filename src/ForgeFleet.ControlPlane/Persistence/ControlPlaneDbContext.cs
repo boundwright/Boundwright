@@ -14,6 +14,7 @@ public sealed class ControlPlaneDbContext(DbContextOptions<ControlPlaneDbContext
 {
     public DbSet<ProjectRecord> Projects => Set<ProjectRecord>();
     public DbSet<AgentRunRecord> AgentRuns => Set<AgentRunRecord>();
+    public DbSet<RunPullRequestRecord> RunPullRequests => Set<RunPullRequestRecord>();
     public DbSet<CommandRecord> Commands => Set<CommandRecord>();
     public DbSet<CommandDeliveryRecord> CommandDeliveries => Set<CommandDeliveryRecord>();
     public DbSet<LeaseRecord> Leases => Set<LeaseRecord>();
@@ -214,6 +215,28 @@ public sealed class ControlPlaneDbContext(DbContextOptions<ControlPlaneDbContext
                 .WithMany()
                 .HasForeignKey(r => r.ProjectId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // One row per run, replaced by each new observation. It is a child of the run, so it cannot outlive it,
+        // and the primary key is the run id: "the current observation" is the row, never the newest of many.
+        // The SHA columns are bounded to a Git object id's maximum (SHA-256, 64 characters); a value outside
+        // that bound is refused rather than truncated. SPEC §11.4, §12.3, LC-06.
+        builder.Entity<RunPullRequestRecord>(observation =>
+        {
+            observation.ToTable("run_pull_requests");
+            observation.HasKey(o => o.RunId);
+            observation.Property(o => o.BranchHeadSha).HasMaxLength(64);
+            observation.Property(o => o.PullRequestUrl).HasMaxLength(MaxIdentifierLength * 4);
+            observation.Property(o => o.PullRequestHeadSha).HasMaxLength(64);
+            observation.Property(o => o.CheckState).HasConversion<string>().HasMaxLength(32);
+            observation.Property(o => o.UnavailableReason).HasMaxLength(512);
+            // The background observer selects finished runs whose row is absent or due for a retry. The index is
+            // partial because a successful observation is never looked up again.
+            observation.HasIndex(o => o.NextAttemptAt).HasFilter("\"NextAttemptAt\" IS NOT NULL");
+            observation.HasOne<AgentRunRecord>()
+                .WithMany()
+                .HasForeignKey(o => o.RunId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         builder.Entity<CommandRecord>(command =>

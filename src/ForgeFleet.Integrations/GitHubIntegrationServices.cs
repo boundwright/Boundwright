@@ -60,6 +60,11 @@ public static class GitHubIntegrationServices
         services.TryAddSingleton(TimeProvider.System);
         services.AddHttpClient<IGitHubInstallationTokenClient, GitHubInstallationTokenClient>();
         services.AddHttpClient<IGitHubTokenRevoker, GitHubTokenRevokeClient>();
+        // The read side uses the same broker and the same API root as the mint, so an observation cannot drift into
+        // a second credential path or a second host. It is registered even when disabled: the client answers with
+        // the disabled reason and never touches the network. SPEC §18.1, ADR-0039.
+        services
+            .AddHttpClient<IGitHubRepositoryClient, GitHubRepositoryClient>(client => client.Timeout = TimeSpan.FromSeconds(10));
         services.AddSingleton<GitHubAppTokenService>();
         services.AddSingleton<IGitHubTokenBroker, GitHubTokenBroker>();
 

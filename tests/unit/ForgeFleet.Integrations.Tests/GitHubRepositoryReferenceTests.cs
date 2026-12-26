@@ -16,6 +16,16 @@ public sealed class GitHubRepositoryReferenceTests
         Assert.Equal(expected, GitHubRepositoryReference.Parse(url)?.Name);
     }
 
+    [Fact]
+    public void A_canonical_url_keeps_the_owner_for_repository_paths()
+    {
+        var repository = GitHubRepositoryReference.Parse("https://github.com/forge-fleet/forge-fleet.git");
+
+        Assert.NotNull(repository);
+        Assert.Equal("forge-fleet", repository.Owner);
+        Assert.Equal("forge-fleet/forge-fleet", repository.FullName);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

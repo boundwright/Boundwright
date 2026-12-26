@@ -16,7 +16,7 @@ partial class ControlPlaneDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261210182034_Initial";
+    public override string LastMigrationId => "20261226161656_RunPullRequests";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -548,6 +548,51 @@ partial class ControlPlaneDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("projects", "control_plane");
             });
 
+        modelBuilder.Entity("ForgeFleet.ControlPlane.Persistence.RunPullRequestRecord", b =>
+            {
+                b.Property<long>("RunId")
+                    .HasColumnType("bigint");
+
+                b.Property<DateTimeOffset?>("AttemptedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("BranchHeadSha")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.Property<string>("CheckState")
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)");
+
+                b.Property<DateTimeOffset?>("NextAttemptAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTimeOffset?>("ObservedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("PullRequestHeadSha")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.Property<int?>("PullRequestNumber")
+                    .HasColumnType("integer");
+
+                b.Property<string>("PullRequestUrl")
+                    .HasMaxLength(800)
+                    .HasColumnType("character varying(800)");
+
+                b.Property<string>("UnavailableReason")
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)");
+
+                b.HasKey("RunId");
+
+                b.HasIndex("NextAttemptAt")
+                    .HasFilter("\"NextAttemptAt\" IS NOT NULL");
+
+                b.ToTable("run_pull_requests", "control_plane");
+            });
+
         modelBuilder.Entity("ForgeFleet.ControlPlane.Persistence.TaskRecord", b =>
             {
                 var taskId = b.Property<long>("TaskId")
@@ -829,6 +874,15 @@ partial class ControlPlaneDbContextModelSnapshot : ModelSnapshot
             });
 
         modelBuilder.Entity("ForgeFleet.ControlPlane.Persistence.LeaseRecord", b =>
+            {
+                b.HasOne("ForgeFleet.ControlPlane.Persistence.AgentRunRecord", null)
+                    .WithMany()
+                    .HasForeignKey("RunId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("ForgeFleet.ControlPlane.Persistence.RunPullRequestRecord", b =>
             {
                 b.HasOne("ForgeFleet.ControlPlane.Persistence.AgentRunRecord", null)
                     .WithMany()
