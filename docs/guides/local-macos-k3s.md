@@ -476,21 +476,36 @@ addresses it must not guess: the host gateway (`host.docker.internal`, the SPEC 
 names as an `ipBlock`) and the API server's **node** address and port, because kube-proxy DNATs the `kubernetes` Service
 before NetworkPolicy matches, so a rule on the ClusterIP admits nothing.
 
-Starting an agent needs an image and, today, a credential the Worker does not inject:
+Starting an agent needs a digest-pinned image:
 
 ```bash
 AGENT_IMAGE=ghcr.io/boundwright/boundwright/agent-pi-dotnet@sha256:6a51b1… make install
 ```
 
-The Job is created with no `env` at all, so the image's own entrypoint fails closed with
-`PI_API_KEY is required` until the attempt-credential hand-over exists. That is the intended shape: the Worker is not a
-second place a provider key is stored.
+The Worker creates a purpose-built Secret holding the lease's attempt token and GitHub installation token, and the Job
+reads them as `PI_API_KEY` and `GITHUB_TOKEN`. No token is a literal in the Job spec and the Secret is deleted with the
+Job. The Job also gets `BOUNDWRIGHT_TASK_ID`, `BOUNDWRIGHT_REQUIREMENTS_REVISION`, the configured `PI_BASE_URL`, and
+`HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` from `workspace.egressProxy`; no upstream provider key or App private key is
+injected. The Worker is not a second place a provider key is stored.
+
+Four Gateway coordinates must name one destination: the peer (namespace or CIDR), the port, `baseUrl`, and `noProxy`.
+The chart's default is the in-cluster Service `boundwright-gateway.platform.svc.cluster.local:8080`, selected by the
+attempt allow-policy's namespace peer. This local install runs the Gateway on the Mac instead, so
+`scripts/local/install.sh` overrides all four together from the resolved host gateway:
+`workspace.gateway.cidrs[0]=<host_gateway_cidr>`, `workspace.gateway.port=<GATEWAY_PORT, default 5249>`,
+`workspace.gateway.baseUrl=http://host.docker.internal:<port>/v1`, and
+`workspace.egressProxy.noProxy=localhost,127.0.0.1,host.docker.internal`. The script derives the port from the URL so a
+`GATEWAY_URL_IN_CLUSTER` override cannot make the peer and the address disagree. An off-cluster Gateway needs that explicit
+CIDR; a namespace selector cannot express a host, and widening `NO_PROXY` to `.svc`/`.cluster.local` does not widen the
+policy. If you point `PI_BASE_URL` at a host the policy does not admit, the first model call hangs rather than falling
+back to the internet.
 
 **Known limitation.** The pinned Squid build is OOM-killed by this node's cgroup accounting (its address space grows to
 ~595 GB under the kubelet limit, measured on 7.2 and 6.6, Debian and Alpine). `make install` therefore skips the egress
-proxy unless `INSTALL_EGRESS=true`; on a cluster where it starts, the flag installs it. Until then an attempt namespace
-has no permitted route out, which is closed rather than open — the safe direction — but it means no attempt can reach a
-provider.
+proxy unless `INSTALL_EGRESS=true`; on a cluster where it starts, the flag installs it. Until then the Job still gets
+`HTTP_PROXY`/`HTTPS_PROXY` pointing at the configured proxy Service, but nothing listens there and an attempt namespace
+has no permitted route out. That is closed rather than open — the safe direction — but it means no attempt can reach a
+provider until the proxy runs (or the Service name is pointed at a proxy that does).
 
 ## 11. Operations and recovery
 

@@ -36,6 +36,19 @@ public sealed record WorkspaceDesiredState
     public WorkspaceAgentSpec? Agent { get; init; }
 
     /// <summary>
+    /// The purpose-built Secret the Job references. It is separate from the Job so no token can become a literal in
+    /// the rendered PodSpec, and it is deleted with the attempt's Job rather than outliving it (SPEC §17 SEC-06).
+    /// </summary>
+    public WorkspaceAgentSecretSpec? AgentSecret { get; init; }
+
+    /// <summary>
+    /// Never renders a credential. A generated record text would include the nested Secret's values, and this value is
+    /// logged on the failure paths. The Secret itself overrides <c>ToString</c> for the same reason.
+    /// </summary>
+    public override string ToString() =>
+        $"WorkspaceDesiredState(namespace={Namespace}, agent={(Agent is null ? "none" : Agent.Name)})";
+
+    /// <summary>
     /// The attempt Job's fields, in one place so the main check stays readable. Every one of them is copied straight from
     /// configuration by the template, so a bad value is caught here rather than by the API server at apply (SPEC §16.7).
     /// </summary>
@@ -66,6 +79,31 @@ public sealed record WorkspaceDesiredState
         {
             throw new InvalidOperationException("The attempt Job's BackoffLimit must not be negative.");
         }
+
+        if (agent.ActiveDeadlineSeconds <= 0)
+        {
+            throw new InvalidOperationException("The attempt Job needs a positive activeDeadlineSeconds derived from the run deadline.");
+        }
+
+        if (agent.TerminationGracePeriodSeconds <= 0)
+        {
+            throw new InvalidOperationException("The attempt Job needs a positive termination grace, kept below the Worker's stop timeout.");
+        }
+
+        if (agent.TaskId <= 0 || agent.RequirementsRevision <= 0)
+        {
+            throw new InvalidOperationException("The attempt Job's task and requirements revision ids must be positive.");
+        }
+
+        if (string.IsNullOrWhiteSpace(agent.SecretName) || string.IsNullOrWhiteSpace(agent.GatewayBaseUrl))
+        {
+            throw new InvalidOperationException("The attempt Job needs a Secret name and a configured Gateway base URL.");
+        }
+
+        if (string.IsNullOrWhiteSpace(agent.ProxyUrl))
+        {
+            throw new InvalidOperationException("The attempt Job needs the configured egress proxy URL so git and gh use the only permitted path.");
+        }
     }
 
     private static readonly string[] RequiredPodSecurityLabels =
@@ -88,6 +126,16 @@ public sealed record WorkspaceDesiredState
     public void Validate()
     {
         ValidateAgent(Agent);
+
+        if ((Agent is null) != (AgentSecret is null))
+        {
+            throw new InvalidOperationException("A workspace must render the agent Job and its Secret together, or neither. SPEC §17 SEC-06.");
+        }
+
+        if (Agent is { } job && AgentSecret is { } secret && job.SecretName != secret.Name)
+        {
+            throw new InvalidOperationException("The attempt Job must reference the same purpose-built Secret the workspace renders (SPEC §17 SEC-06).");
+        }
 
         ArgumentException.ThrowIfNullOrWhiteSpace(Namespace);
 
@@ -126,17 +174,23 @@ public sealed record WorkspaceDesiredState
                 "A workspace allow policy must name at least the proxy, Gateway, and DNS peers; an empty allow list would starve the workload. SPEC §17 SEC-03.");
         }
 
-        // A peer namespace becomes a matchLabels value the API server validates, so a value that is not a
-        // DNS-1123 label would either widen the selector or be rejected at apply time. A peer with no usable
-        // port would render a rule that admits no traffic. Both are negative controls the template must fail
-        // before the cluster sees them (SPEC §17 SEC-03).
+        // A peer namespace becomes a matchLabels value the API server validates, and a CIDR becomes an ipBlock, so a
+        // value that is not a DNS-1123 label or a valid CIDR would either widen the selector or be rejected at apply
+        // time. A peer with no usable port would render a rule that admits no traffic. Both are negative controls the
+        // template must fail before the cluster sees them (SPEC §17 SEC-03).
+        static bool HasUsableDestination(WorkspacePeerSpec peer) =>
+            (peer.Namespace is { } ns
+                ? WorkspacePeerNamespace.IsValid(ns)
+                : peer.Cidrs.Count > 0)
+            && peer.Cidrs.All(WorkspaceCidr.IsValid);
+
         if (Network.AllowedPeers.Any(peer =>
-                !WorkspacePeerNamespace.IsValid(peer.Namespace)
+                !HasUsableDestination(peer)
                 || peer.Ports.Count == 0
                 || peer.Ports.Any(port => string.IsNullOrWhiteSpace(port.Protocol) || port.Port is <= 0 or > 65535)))
         {
             throw new InvalidOperationException(
-                "Every workspace peer needs a DNS-1123 namespace and at least one valid protocol/port; an invalid selector or port would widen the policy, be rejected by the API server, or admit nothing. SPEC §17 SEC-03.");
+                "Every workspace peer needs a DNS-1123 namespace or an explicit CIDR, and at least one valid protocol/port; an invalid selector or port would widen the policy, be rejected by the API server, or admit nothing. SPEC §17 SEC-03.");
         }
     }
 }

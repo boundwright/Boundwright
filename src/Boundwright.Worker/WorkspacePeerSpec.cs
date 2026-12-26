@@ -1,13 +1,17 @@
 namespace Boundwright.Worker;
 
 /// <summary>
-/// One allowed egress peer, selected by the namespace label every namespace carries, plus the ports it accepts.
-/// There is no CIDR peer here on purpose: a workspace reaches the proxy, the LLM Gateway, and DNS, never the
-/// internet directly (SPEC §17 SEC-03).
+/// One allowed egress peer, selected either by the namespace label every namespace carries or by an operator-supplied
+/// CIDR for a Gateway that deliberately lives outside the cluster, plus the ports it accepts. A workspace still reaches
+/// the internet only through the proxy; the only address-shaped peer is a Gateway the operator named explicitly
+/// (ADR-0040, SPEC §17 SEC-03).
 /// </summary>
 public sealed record WorkspacePeerSpec
 {
-    public required string Namespace { get; init; }
+    public string? Namespace { get; init; }
+
+    /// <summary>The explicit CIDRs for an off-cluster Gateway; empty for a namespace-selected peer.</summary>
+    public IReadOnlyList<string> Cidrs { get; init; } = [];
 
     /// <summary>
     /// The ports the peer is reachable on, each with its protocol. A peer can answer on more than one protocol

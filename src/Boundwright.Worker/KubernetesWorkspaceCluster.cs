@@ -9,8 +9,9 @@ namespace Boundwright.Worker;
 /// The real <see cref="IWorkspaceCluster"/>: applies the fixed template to a cluster through the Kubernetes
 /// API and deletes an attempt namespace. It creates and corrects a namespace, its token-less default
 /// ServiceAccount, a PVC, a quota, a limit range, two network policies, and — when the operator enables a runtime —
-/// the attempt Job for the current lease epoch. Nothing else can come from this path, because there is no operation
-/// here that takes an arbitrary object. SPEC §16.7, §16.8, §17 SEC-02, SEC-03, ADR-0028.
+/// the attempt Job and its purpose-built Secret for the current lease epoch. Nothing else can come from this path,
+/// because there is no operation here that takes an arbitrary object. SPEC §16.7, §16.8, §17 SEC-02, SEC-03, SEC-06,
+/// ADR-0028.
 /// </summary>
 /// <remarks>
 /// Two properties this type is responsible for:
@@ -29,9 +30,12 @@ public sealed class KubernetesWorkspaceCluster : IWorkspaceCluster
 {
     private const string FieldManager = "boundwright-worker";
 
+    private static readonly TimeSpan StopPollInterval = TimeSpan.FromSeconds(1);
+
     private readonly IKubernetes client;
     private readonly string? storageClass;
     private readonly string reclaimPolicy;
+    private readonly TimeSpan stopTimeout;
     private readonly ILogger<KubernetesWorkspaceCluster> logger;
 
     public KubernetesWorkspaceCluster(
@@ -42,6 +46,7 @@ public sealed class KubernetesWorkspaceCluster : IWorkspaceCluster
         this.client = client;
         this.storageClass = options.StorageClass;
         this.reclaimPolicy = options.ReclaimPolicy;
+        this.stopTimeout = options.StopTimeout;
         this.logger = logger;
     }
 
@@ -152,6 +157,16 @@ public sealed class KubernetesWorkspaceCluster : IWorkspaceCluster
         if (desired.Agent is { } agent)
         {
             await CheckFenceAsync(fence, cancellationToken);
+            await EnsureAsync(
+                WorkspaceObjectRenderer.AgentSecret(desired),
+                read: () => client.CoreV1.ReadNamespacedSecretAsync(
+                    agent.SecretName, ns, pretty: null, cancellationToken),
+                create: o => client.CoreV1.CreateNamespacedSecretAsync(
+                    (V1Secret)o, ns, dryRun: null, fieldManager: FieldManager, fieldValidation: null, pretty: null, cancellationToken),
+                replace: o => client.CoreV1.ReplaceNamespacedSecretAsync(
+                    (V1Secret)o, agent.SecretName, ns, dryRun: null, fieldManager: FieldManager, fieldValidation: null, pretty: null, cancellationToken));
+
+            await CheckFenceAsync(fence, cancellationToken);
             await EnsureAgentJobAsync(desired, agent, ns, cancellationToken);
         }
     }
@@ -233,6 +248,104 @@ public sealed class KubernetesWorkspaceCluster : IWorkspaceCluster
         catch (HttpOperationException ex) when (IsDenied(ex))
         {
             throw Denied($"delete namespace '{workspaceId}'", ex);
+        }
+    }
+
+    public async Task StopAsync(string attemptId, long leaseEpoch, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(attemptId);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(leaseEpoch);
+
+        var ns = AttemptWorkspaceNames.Namespace(attemptId);
+        var jobName = AttemptWorkspaceNames.AgentJob(attemptId, leaseEpoch);
+        var secretName = AttemptWorkspaceNames.AgentSecret(attemptId, leaseEpoch);
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(stopTimeout);
+
+        try
+        {
+            // Delete the credential first. A running container already has its environment, so this is safe, and it
+            // means the tokens cannot outlive a Job wait that consumes the whole timeout budget (SPEC §17 SEC-06).
+            await DeleteSecretAsync(secretName, ns, timeout.Token);
+            await DeleteJobAsync(jobName, ns, timeout.Token);
+            await WaitForJobGoneAsync(jobName, ns, timeout.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException(
+                $"The attempt Job '{jobName}' in namespace '{ns}' was not gone within {stopTimeout}. A new holder must not find the old Pod alive (SPEC §16.8, §19).");
+        }
+    }
+
+    private async Task DeleteJobAsync(string jobName, string ns, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await client.BatchV1.DeleteNamespacedJobAsync(
+                jobName,
+                ns,
+                body: null,
+                dryRun: null,
+                gracePeriodSeconds: null,
+                orphanDependents: null,
+                propagationPolicy: "Foreground",
+                pretty: null,
+                cancellationToken: cancellationToken);
+        }
+        catch (HttpOperationException ex) when (ex.Response?.StatusCode is HttpStatusCode.NotFound)
+        {
+            // The namespace or Job is already gone; a previous stop or cleanup got there first.
+        }
+        catch (HttpOperationException ex) when (IsDenied(ex))
+        {
+            throw Denied($"stop attempt Job '{jobName}'", ex);
+        }
+    }
+
+    private async Task WaitForJobGoneAsync(string jobName, string ns, CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            try
+            {
+                await client.BatchV1.ReadNamespacedJobAsync(jobName, ns, pretty: null, cancellationToken);
+            }
+            catch (HttpOperationException ex) when (ex.Response?.StatusCode is HttpStatusCode.NotFound)
+            {
+                return;
+            }
+            catch (HttpOperationException ex) when (IsDenied(ex))
+            {
+                throw Denied($"confirm attempt Job '{jobName}' is gone", ex);
+            }
+
+            await Task.Delay(StopPollInterval, cancellationToken);
+        }
+    }
+
+    private async Task DeleteSecretAsync(string secretName, string ns, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await client.CoreV1.DeleteNamespacedSecretAsync(
+                secretName,
+                ns,
+                body: null,
+                dryRun: null,
+                gracePeriodSeconds: null,
+                orphanDependents: null,
+                propagationPolicy: "Foreground",
+                pretty: null,
+                cancellationToken: cancellationToken);
+        }
+        catch (HttpOperationException ex) when (ex.Response?.StatusCode is HttpStatusCode.NotFound)
+        {
+            // Already gone with the namespace or a previous stop.
+        }
+        catch (HttpOperationException ex) when (IsDenied(ex))
+        {
+            throw Denied($"delete attempt Secret '{secretName}'", ex);
         }
     }
 
@@ -342,6 +455,7 @@ public sealed class KubernetesWorkspaceCluster : IWorkspaceCluster
     private const string ResourceLimitRanges = "limitranges";
     private const string ResourceNetworkPolicies = "networkpolicies";
     private const string ResourceJobs = "jobs";
+    private const string ResourceSecrets = "secrets";
 
     /// <summary>
     /// The namespace a namespaced review asks about: empty, which a <c>SelfSubjectAccessReview</c> reads as every namespace.
@@ -374,11 +488,17 @@ public sealed class KubernetesWorkspaceCluster : IWorkspaceCluster
         new(NetworkingGroup, VerbGet, ResourceNetworkPolicies, Namespaced),
         new(NetworkingGroup, VerbCreate, ResourceNetworkPolicies, Namespaced),
         new(NetworkingGroup, VerbUpdate, ResourceNetworkPolicies, Namespaced),
-        // The attempt Job. Created once per epoch and left in place: a Job's pod template is immutable, so the reconcile
-        // path reads it to converge and never replaces or deletes it. The epoch is in the name, so a requeue is a new Job
-        // rather than a delete (SPEC §16.7, ADR-0028).
+        // The attempt Secret is written before the Job and removed with it, so the Pod has the credentials and the
+        // namespace keeps none after the attempt (SPEC §17 SEC-06).
+        new(CoreGroup, VerbGet, ResourceSecrets, Namespaced),
+        new(CoreGroup, VerbCreate, ResourceSecrets, Namespaced),
+        new(CoreGroup, VerbUpdate, ResourceSecrets, Namespaced),
+        new(CoreGroup, VerbDelete, ResourceSecrets, Namespaced),
+        // The attempt Job. Created and read once per epoch to converge, then deleted and awaited when the lease ends,
+        // the run finishes, or the Worker shuts down (SPEC §16.8, §19).
         new(BatchGroup, VerbGet, ResourceJobs, Namespaced),
         new(BatchGroup, VerbCreate, ResourceJobs, Namespaced),
+        new(BatchGroup, VerbDelete, ResourceJobs, Namespaced),
     ];
 
     /// <summary>One permission the reconcile path needs, as a SelfSubjectAccessReview asks for it.</summary>

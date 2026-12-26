@@ -162,22 +162,33 @@ public static class WorkspaceObjectRenderer
     public static V1NetworkPolicy AllowPolicy(WorkspaceDesiredState desired)
     {
         var rules = desired.Network.AllowedPeers
-            .Select(peer => new V1NetworkPolicyEgressRule
+            .Select(peer =>
             {
-                To =
-                [
-                    new V1NetworkPolicyPeer
+                var destinations = new List<V1NetworkPolicyPeer>();
+                if (peer.Namespace is { } ns)
+                {
+                    destinations.Add(new V1NetworkPolicyPeer
                     {
                         NamespaceSelector = new V1LabelSelector
                         {
                             MatchLabels = new Dictionary<string, string>
                             {
-                                ["kubernetes.io/metadata.name"] = peer.Namespace,
+                                ["kubernetes.io/metadata.name"] = ns,
                             },
                         },
-                    },
-                ],
-                Ports = [.. peer.Ports.Select(port => new V1NetworkPolicyPort { Protocol = port.Protocol, Port = port.Port })],
+                    });
+                }
+
+                destinations.AddRange(peer.Cidrs.Select(cidr => new V1NetworkPolicyPeer
+                {
+                    IpBlock = new V1IPBlock { Cidr = cidr },
+                }));
+
+                return new V1NetworkPolicyEgressRule
+                {
+                    To = destinations,
+                    Ports = [.. peer.Ports.Select(port => new V1NetworkPolicyPort { Protocol = port.Protocol, Port = port.Port })],
+                };
             })
             .ToList();
 
@@ -196,6 +207,39 @@ public static class WorkspaceObjectRenderer
                 PodSelector = new V1LabelSelector(),
                 PolicyTypes = [NetworkPolicyType.Egress],
                 Egress = rules,
+            },
+        };
+    }
+
+    /// <summary>
+    /// The purpose-built Secret carrying the attempt and installation tokens. The Job references these keys through
+    /// <c>valueFrom</c>, so no token appears in the PodSpec, an event, or a log (SPEC §17 SEC-06). It is deleted with the
+    /// Job and the namespace rather than outliving the attempt.
+    /// </summary>
+    public static V1Secret AgentSecret(WorkspaceDesiredState desired)
+    {
+        ArgumentNullException.ThrowIfNull(desired);
+
+        var secret = desired.AgentSecret
+            ?? throw new InvalidOperationException("The desired state carries no attempt Secret to render.");
+        var agent = desired.Agent
+            ?? throw new InvalidOperationException("The attempt Secret must be rendered with the Job that references it.");
+
+        return new V1Secret
+        {
+            ApiVersion = ApiVersion,
+            Kind = "Secret",
+            Type = "Opaque",
+            Metadata = new V1ObjectMeta
+            {
+                Name = secret.Name,
+                NamespaceProperty = desired.Namespace,
+                Labels = LabelsWith(desired, "agent", agent.LeaseEpoch),
+            },
+            StringData = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [WorkspaceAgentEnvironment.AttemptTokenSecretKey] = secret.AttemptToken,
+                [WorkspaceAgentEnvironment.InstallationTokenSecretKey] = secret.InstallationToken,
             },
         };
     }
@@ -229,6 +273,9 @@ public static class WorkspaceObjectRenderer
                 RunAsUser = agent.RunAsUser,
                 RunAsGroup = agent.RunAsUser,
                 AllowPrivilegeEscalation = false,
+                // The documented image writes its generated Pi config under /tmp and its git/gh state under $HOME, so a
+                // read-only root filesystem would make its own entrypoint fail before the agent starts. The hardening
+                // that is unconditional — non-root, no escalation, dropped capabilities, no service-account token — is applied here.
                 ReadOnlyRootFilesystem = false,
                 Capabilities = new V1Capabilities { Drop = ["ALL"] },
             },
@@ -252,6 +299,36 @@ public static class WorkspaceObjectRenderer
             [
                 new V1VolumeMount { Name = "workspace", MountPath = agent.WorkspacePath },
             ],
+            // Exactly the credentials, attempt identifiers, and proxy/base-URL settings the image needs. The two
+            // credentials are Secret references, never literals, and no upstream model key or App private key is here
+            // (SPEC §17 SEC-06, SEC-03; LLM-01). Proxy variables make git and gh take the only permitted path.
+            Env =
+            [
+                new V1EnvVar
+                {
+                    Name = WorkspaceAgentEnvironment.AttemptToken,
+                    ValueFrom = SecretKey(agent.SecretName, WorkspaceAgentEnvironment.AttemptTokenSecretKey),
+                },
+                new V1EnvVar
+                {
+                    Name = WorkspaceAgentEnvironment.InstallationToken,
+                    ValueFrom = SecretKey(agent.SecretName, WorkspaceAgentEnvironment.InstallationTokenSecretKey),
+                },
+                new V1EnvVar
+                {
+                    Name = WorkspaceAgentEnvironment.TaskId,
+                    Value = agent.TaskId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                },
+                new V1EnvVar
+                {
+                    Name = WorkspaceAgentEnvironment.RequirementsRevision,
+                    Value = agent.RequirementsRevision.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                },
+                new V1EnvVar { Name = WorkspaceAgentEnvironment.GatewayBaseUrl, Value = agent.GatewayBaseUrl },
+                new V1EnvVar { Name = WorkspaceAgentEnvironment.HttpProxy, Value = agent.ProxyUrl },
+                new V1EnvVar { Name = WorkspaceAgentEnvironment.HttpsProxy, Value = agent.ProxyUrl },
+                new V1EnvVar { Name = WorkspaceAgentEnvironment.NoProxy, Value = agent.NoProxy },
+            ],
         };
 
         if (!string.IsNullOrWhiteSpace(agent.Command))
@@ -272,6 +349,7 @@ public static class WorkspaceObjectRenderer
             Spec = new V1JobSpec
             {
                 BackoffLimit = agent.BackoffLimit,
+                ActiveDeadlineSeconds = agent.ActiveDeadlineSeconds,
                 Template = new V1PodTemplateSpec
                 {
                     Metadata = new V1ObjectMeta
@@ -281,6 +359,9 @@ public static class WorkspaceObjectRenderer
                     Spec = new V1PodSpec
                     {
                         RestartPolicy = "Never",
+                        // Explicit and below StopTimeout, so a normal graceful stop does not land exactly on the stop
+                        // budget and turn every shutdown into a TimeoutException (SPEC §16.8).
+                        TerminationGracePeriodSeconds = agent.TerminationGracePeriodSeconds,
                         // No API access for the workload, which is the whole point of a token-less ServiceAccount.
                         AutomountServiceAccountToken = false,
                         SecurityContext = new V1PodSecurityContext
@@ -308,6 +389,17 @@ public static class WorkspaceObjectRenderer
             },
         };
     }
+
+    /// <summary>A Secret-backed environment value, so the Job names the credential but does not contain it.</summary>
+    private static V1EnvVarSource SecretKey(string secretName, string key) => new()
+    {
+        SecretKeyRef = new V1SecretKeySelector
+        {
+            Name = secretName,
+            Key = key,
+            Optional = false,
+        },
+    };
 
     /// <summary>
     /// The base labels, a component, and the lease epoch the object belongs to. The epoch is a label so a reader can tell

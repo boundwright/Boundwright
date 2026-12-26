@@ -92,6 +92,12 @@ public sealed class WorkerLoop(
 
                 if (held is null)
                 {
+                    if (await RetryWorkspaceStopsAsync(stoppingToken))
+                    {
+                        authorityDenied = true;
+                        break;
+                    }
+
                     held = await TryClaimAsync(stoppingToken);
 
                     // A fresh grant is a fresh run for this worker, so the cursor restarts. The Control
@@ -107,13 +113,25 @@ public sealed class WorkerLoop(
                         var provision = await ProvisionWorkspaceAsync(held, stoppingToken);
                         if (provision is ProvisionDecision.Drop)
                         {
+                            if (await StopWorkspaceAsync(held, stoppingToken) is WorkspaceStopResult.AuthorityDenied)
+                            {
+                                // Keep the lease so ShutdownAsync retries the stop; it will not release unless
+                                // the stop is confirmed (SPEC §16.8, §19).
+                                authorityDenied = true;
+                                break;
+                            }
+
                             held = null;
                         }
                         else if (provision is ProvisionDecision.FailClosed)
                         {
                             authorityDenied = true;
-                            await ReleaseAsync(held);
-                            held = null;
+                            if (await StopWorkspaceAsync(held, stoppingToken) is WorkspaceStopResult.Stopped)
+                            {
+                                await ReleaseAsync(held);
+                                held = null;
+                            }
+
                             break;
                         }
                     }
@@ -121,11 +139,25 @@ public sealed class WorkerLoop(
                     continue;
                 }
 
-                held = await RenewOrLoseAsync(held, stoppingToken);
-                if (held is null)
+                var previousHold = held;
+                var renewed = await RenewOrLoseAsync(held, stoppingToken);
+                if (renewed is null)
                 {
+                    // A fenced or unconfirmed heartbeat ends the hold. Stop the old epoch before forgetting it, so a
+                    // new holder cannot find the Pod alive; the epoch in the name makes this safe even if a newer
+                    // holder already rendered its own Job (SPEC §11.3, §16.8, §19).
+                    if (await StopWorkspaceAsync(previousHold, stoppingToken) is WorkspaceStopResult.AuthorityDenied)
+                    {
+                        // Shutdown retries with a token that cannot cancel and only releases after a confirmed stop.
+                        authorityDenied = true;
+                        break;
+                    }
+
+                    held = null;
                     continue;
                 }
+
+                held = renewed;
 
                 if (workspaces is not null)
                 {
@@ -136,6 +168,13 @@ public sealed class WorkerLoop(
                     var converged = await ProvisionWorkspaceAsync(held, stoppingToken);
                     if (converged is ProvisionDecision.Drop)
                     {
+                        if (await StopWorkspaceAsync(held, stoppingToken) is WorkspaceStopResult.AuthorityDenied)
+                        {
+                            // Keep it for the shutdown retry rather than forgetting a Pod the cluster refused to delete.
+                            authorityDenied = true;
+                            break;
+                        }
+
                         held = null;
                         continue;
                     }
@@ -143,13 +182,26 @@ public sealed class WorkerLoop(
                     if (converged is ProvisionDecision.FailClosed)
                     {
                         authorityDenied = true;
-                        await ReleaseAsync(held);
-                        held = null;
+                        if (await StopWorkspaceAsync(held, stoppingToken) is WorkspaceStopResult.Stopped)
+                        {
+                            await ReleaseAsync(held);
+                            held = null;
+                        }
+
                         break;
                     }
                 }
 
+                var currentHold = held;
                 var (nextHeld, nextCursor) = await PollCommandsAsync(held, cursor, stoppingToken);
+                if (nextHeld is null
+                    && await StopWorkspaceAsync(currentHold, stoppingToken) is WorkspaceStopResult.AuthorityDenied)
+                {
+                    // Keep the current hold so shutdown can retry; a denied stop is not a released lease.
+                    authorityDenied = true;
+                    break;
+                }
+
                 held = nextHeld;
                 cursor = nextCursor;
             }
@@ -304,6 +356,14 @@ public sealed class WorkerLoop(
                 // Control Plane during a pull leaves the hold in place. SPEC §19 LC-09.
                 return ProvisionDecision.Keep;
 
+            case WorkspaceProvisionOutcome.Refused:
+                // The render refused this lease. Dropping it lets the Control Plane decide the run's fate; a
+                // configuration-wide fault is caught by startup validation, so this is one lease, not the host.
+                logger.LogWarning(
+                    "The fixed workspace template refused run {RunId}; dropping the lease instead of faulting the Worker. SPEC §16.8, §19.",
+                    held.RunId);
+                return ProvisionDecision.Drop;
+
             default:
                 throw new InvalidOperationException($"Unhandled workspace outcome {outcome}.");
         }
@@ -349,6 +409,41 @@ public sealed class WorkerLoop(
     }
 
     /// <summary>
+    /// Retries stops that failed transiently. Called only while no lease is held, so a stop that consumes its timeout
+    /// cannot delay the heartbeat of a live run. Returns whether the cluster refused the retry for authority, which makes
+    /// the loop fail closed rather than keep claiming while it cannot remove an old Job. SPEC §16.8, §19.
+    /// </summary>
+    private async Task<bool> RetryWorkspaceStopsAsync(CancellationToken stoppingToken)
+    {
+        if (workspaces is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            return await workspaces.RetryStopsAsync(stoppingToken);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Retrying a stop failed; it stays queued for a later pass. SPEC §16.8, §19.");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Deletes and awaits the attempt's Job and Secret when workspace provisioning is enabled. Idempotent, so a stop
+    /// after a fenced apply or a terminal pull is safe even when nothing was created. The result decides whether a
+    /// lease may be released (SPEC §16.8, §19).
+    /// </summary>
+    private Task<WorkspaceStopResult> StopWorkspaceAsync(WorkerLease held, CancellationToken cancellationToken) =>
+        workspaces is null ? Task.FromResult(WorkspaceStopResult.Stopped) : workspaces.StopAsync(held, cancellationToken);
+
+    /// <summary>
     /// Releases a lease the loop is abandoning, using a token that cannot cancel so a stopping Worker does not
     /// leave a live lease behind. SPEC §11.3, §19.
     /// </summary>
@@ -362,6 +457,22 @@ public sealed class WorkerLoop(
     /// </summary>
     private async Task ShutdownAsync(WorkerLease? held, bool authorityDenied)
     {
+        var stopped = true;
+        if (held is not null)
+        {
+            // Stop before releasing: the next holder must not be able to find this epoch's Pod alive. The stop uses a
+            // token that cannot cancel, because shutdown still owes the cluster this mutation. If it cannot be
+            // confirmed, the lease is deliberately left to expire rather than handed over with a live Pod (SPEC §16.8, §19).
+            stopped = await StopWorkspaceAsync(held, CancellationToken.None) is WorkspaceStopResult.Stopped;
+            if (!stopped)
+            {
+                logger.LogCritical(
+                    "Could not confirm the attempt Job for run {RunId} is gone; not releasing lease {LeaseId}. It will expire rather than hand a live Pod to the next holder. SPEC §16.8, §19.",
+                    held.RunId,
+                    held.LeaseId);
+            }
+        }
+
         // A Worker that was refused authority reports Draining like any other shutdown, but it stops for a
         // different reason: it could not provision, so it takes no new work until an operator restores its
         // permission. The log says which, so an alert keyed on the two is not fooled. SPEC §19, ADR-0028.
@@ -373,7 +484,7 @@ public sealed class WorkerLoop(
 
         await workers.RegisterAsync(WorkerState.Draining, CancellationToken.None);
 
-        if (held is not null)
+        if (held is not null && stopped)
         {
             await leases.ReleaseAsync(held, CancellationToken.None);
             if (logger.IsEnabled(LogLevel.Information))

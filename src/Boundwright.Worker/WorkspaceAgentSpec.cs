@@ -24,6 +24,31 @@ public sealed record WorkspaceAgentSpec
     /// <summary>The agent image, digest-pinned by the operator. A tag alone is refused by the chart's own check.</summary>
     public required string Image { get; init; }
 
+    /// <summary>The purpose-built Secret carrying the attempt and installation tokens, referenced but never copied into the Job.</summary>
+    public required string SecretName { get; init; }
+
+    /// <summary>
+    /// The Job's outer runtime fuse. It is the run's remaining deadline plus the configured finalization reserve, so
+    /// the finalization window is not cut short while the application deadline still bounds ordinary work (SPEC §16.8).
+    /// </summary>
+    public required long ActiveDeadlineSeconds { get; init; }
+
+    /// <summary>The task revision identifiers the image needs to name what it is working on.</summary>
+    public required long TaskId { get; init; }
+
+    public required long RequirementsRevision { get; init; }
+
+    /// <summary>The OpenAI-compatible Gateway address, configured rather than derived from a deployment name.</summary>
+    public required string GatewayBaseUrl { get; init; }
+
+    /// <summary>The mandatory HTTP(S) proxy the agent's git and gh calls use to reach GitHub.</summary>
+    public required string ProxyUrl { get; init; }
+
+    public required string NoProxy { get; init; }
+
+    /// <summary>The Pod's explicit termination grace, kept strictly below the Worker's stop timeout.</summary>
+    public required long TerminationGracePeriodSeconds { get; init; }
+
     /// <summary>The entrypoint the image documents. Empty means the image's own <c>ENTRYPOINT</c>.</summary>
     public string Command { get; init; } = "/usr/local/bin/boundwright-entrypoint";
 

@@ -504,8 +504,9 @@ helm install boundwright-gateway charts/boundwright-gateway --set namespace=plat
 make gateway-chart-check                                  # the gate CI runs
 ```
 
-The Worker's allow policy names the same Gateway namespace and port, so the pair is configuration
-on both sides rather than a hostname in code. The chart's negative controls reject an empty
+The Worker's allow policy names the same Gateway namespace and port, or an explicit off-cluster CIDR
+list when the Gateway deliberately runs outside the cluster, so the pair is configuration on both
+sides rather than a hostname in code. The chart's negative controls reject an empty
 `namespaceSelector`, an `ipBlock` on the ingress rule, a second source, a wrong port, and a provider
 allow nobody stated before a cluster sees them (SPEC §6.2, §17 SEC-03;
 [ADR-0040](../adr/0040-the-llm-gateway-is-a-direct-attempt-peer.md)). The Gateway is reached

@@ -1,3 +1,5 @@
+using Boundwright.ControlPlaneClients;
+
 namespace Boundwright.Worker;
 
 /// <summary>
@@ -6,22 +8,54 @@ namespace Boundwright.Worker;
 /// identifiers, and the shape is closed (SPEC §16.8, §17 SEC-02, SEC-03, ADR-0028).
 /// </summary>
 /// <remarks>
-/// The template is a pure function of the attempt and the operator's configuration, so the same attempt
-/// always renders the same desired state. That is what makes a retry converge on what a previous pass
-/// created rather than computing a second, different object (ADR-0028).
+/// The template is a pure function of the attempt, its deadline, and the operator's configuration, so the same
+/// attempt at the same instant always renders the same desired state. That is what makes a retry converge on
+/// what a previous pass created rather than computing a second, different object (ADR-0028).
 /// </remarks>
 public sealed class WorkspaceTemplate(WorkspaceOptions options, WorkspaceAgentOptions agent)
 {
     /// <summary>
-    /// The desired state for <paramref name="attemptId"/> on <paramref name="runId"/>, validated before it is
-    /// returned so a model that fails a negative control is never rendered or applied.
+    /// The namespace-only desired state for the existing workspace tests. Internal and agent-disabled on purpose: a
+    /// production caller must supply a real lease, because this overload has no credentials or run deadline and must
+    /// never render a Job. <see cref="Render(WorkerLease, DateTimeOffset)"/> is the only production entry point.
     /// </summary>
-    public WorkspaceDesiredState Render(long runId, string attemptId, long leaseEpoch = 1)
+    internal WorkspaceDesiredState Render(long runId, string attemptId, long leaseEpoch = 1)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(runId);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(leaseEpoch);
-        ArgumentException.ThrowIfNullOrWhiteSpace(attemptId);
+        if (agent.Enabled)
+        {
+            throw new InvalidOperationException(
+                "An enabled agent Job needs a real lease with its run deadline and credentials; the test-only overload must not render one.");
+        }
 
+        var deadline = DateTimeOffset.UnixEpoch.AddDays(1);
+        return Render(
+            new WorkerLease(
+                LeaseId: 0,
+                RunId: runId,
+                LeaseEpoch: leaseEpoch,
+                ExpiresAt: deadline,
+                AttemptId: attemptId,
+                TaskId: 1,
+                RequirementsRevision: 1,
+                Deadline: deadline),
+            DateTimeOffset.UnixEpoch);
+    }
+
+    /// <summary>
+    /// The desired state for <paramref name="lease"/>, validated before it is returned so a model that fails a
+    /// negative control is never rendered or applied. <paramref name="now"/> is passed rather than read so the
+    /// active deadline is a deterministic function of the run deadline.
+    /// </summary>
+    public WorkspaceDesiredState Render(WorkerLease lease, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(lease);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(lease.RunId);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(lease.LeaseEpoch);
+        ArgumentException.ThrowIfNullOrWhiteSpace(lease.AttemptId);
+
+        var runId = lease.RunId;
+        var attemptId = lease.AttemptId;
+        var leaseEpoch = lease.LeaseEpoch;
         var labels = WorkspaceLabels.For(runId, attemptId);
 
         var state = new WorkspaceDesiredState
@@ -70,13 +104,20 @@ public sealed class WorkspaceTemplate(WorkspaceOptions options, WorkspaceAgentOp
                     },
                     // The LLM Gateway is a direct peer, not a destination through the proxy: the attempt token
                     // is the credential and the Gateway enforces budget and model policy itself (SPEC §6.2,
-                    // §15). Its namespace is required because an omitted peer would let the workspace render
-                    // and then fail its first model request (SPEC §17 SEC-03).
-                    new WorkspacePeerSpec
-                    {
-                        Namespace = Required(options.Gateway.Namespace, $"{nameof(options.Gateway)}:{nameof(options.Gateway.Namespace)}"),
-                        Ports = [new WorkspacePeerPort("TCP", options.Gateway.Port)],
-                    },
+                    // §15). A namespace-selected peer is preferred; an explicit CIDR is the operator's opt-in
+                    // for a host-run Gateway. One of the two is required because an omitted peer would let the
+                    // workspace render and then fail its first model request (SPEC §17 SEC-03, ADR-0040).
+                    options.Gateway.Cidrs.Count == 0
+                        ? new WorkspacePeerSpec
+                        {
+                            Namespace = Required(options.Gateway.Namespace, $"{nameof(options.Gateway)}:{nameof(options.Gateway.Namespace)}"),
+                            Ports = [new WorkspacePeerPort("TCP", options.Gateway.Port)],
+                        }
+                        : new WorkspacePeerSpec
+                        {
+                            Cidrs = options.Gateway.Cidrs,
+                            Ports = [new WorkspacePeerPort("TCP", options.Gateway.Port)],
+                        },
                     // DNS answers on UDP 53 and, for truncated responses, TCP 53. Resolvers query UDP first, so
                     // a policy that allowed only TCP would drop name resolution inside the workspace.
                     new WorkspacePeerSpec
@@ -90,8 +131,29 @@ public sealed class WorkspaceTemplate(WorkspaceOptions options, WorkspaceAgentOp
 
         if (agent.Enabled)
         {
+            // The run deadline is the application boundary; the Job's fuse extends past it by the operator's
+            // finalization reserve so the bounded finalization window is not cut short (SPEC §16.8).
+            if (lease.Deadline is not { } deadline || deadline <= now)
+            {
+                throw new InvalidOperationException(
+                    "The lease carries no future run deadline; refusing to start a Job without an outer fuse (SPEC §16.8).");
+            }
+
+            var remainingSeconds = Math.Ceiling((deadline - now).TotalSeconds);
+            var activeDeadlineSeconds = (long)remainingSeconds + agent.FinalizationReserveSeconds;
+
+            var secretName = AttemptWorkspaceNames.AgentSecret(attemptId, leaseEpoch);
+            var gatewayBaseUrl = Required(options.Gateway.BaseUrl, $"{nameof(options.Gateway)}:{nameof(options.Gateway.BaseUrl)}");
+            var proxyUrl = Required(options.EgressProxy.Url, $"{nameof(options.EgressProxy)}:{nameof(options.EgressProxy.Url)}");
+
             state = state with
             {
+                AgentSecret = new WorkspaceAgentSecretSpec
+                {
+                    Name = secretName,
+                    AttemptToken = lease.AttemptToken ?? string.Empty,
+                    InstallationToken = lease.InstallationToken ?? string.Empty,
+                },
                 Agent = new WorkspaceAgentSpec
                 {
                     // The epoch is part of the name, so a run requeued at a higher epoch starts a new Job rather than
@@ -99,6 +161,14 @@ public sealed class WorkspaceTemplate(WorkspaceOptions options, WorkspaceAgentOp
                     Name = AttemptWorkspaceNames.AgentJob(attemptId, leaseEpoch),
                     LeaseEpoch = leaseEpoch,
                     Image = Required(agent.Image, "Agent:Image"),
+                    SecretName = secretName,
+                    ActiveDeadlineSeconds = activeDeadlineSeconds,
+                    TaskId = lease.TaskId,
+                    RequirementsRevision = lease.RequirementsRevision,
+                    GatewayBaseUrl = gatewayBaseUrl,
+                    ProxyUrl = proxyUrl,
+                    NoProxy = options.EgressProxy.NoProxy,
+                    TerminationGracePeriodSeconds = agent.TerminationGracePeriodSeconds,
                     Command = agent.Command,
                     BackoffLimit = agent.BackoffLimit,
                     WorkspacePath = agent.WorkspacePath,

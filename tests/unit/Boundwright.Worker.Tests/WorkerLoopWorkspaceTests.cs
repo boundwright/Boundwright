@@ -16,17 +16,29 @@ public sealed class WorkerLoopWorkspaceTests
     {
         Enabled = true,
         StorageClass = "local-path",
-        Gateway = new WorkspaceGatewayOptions { Namespace = "llm-gateway", Port = 8080 },
+        EgressProxy = new WorkspaceEgressProxyOptions
+        {
+            Namespace = "platform",
+            Port = 3128,
+            Url = "http://boundwright-egress.platform.svc.cluster.local:3128",
+        },
+        Gateway = new WorkspaceGatewayOptions
+        {
+            Namespace = "llm-gateway",
+            Port = 8080,
+            BaseUrl = "http://llm-gateway.llm-gateway.svc.cluster.local:8080/v1",
+        },
         ReconcileInterval = TimeSpan.FromSeconds(30),
     };
 
     private static WorkspaceReconciler CreateReconciler(
         FakeWorkspaceCluster cluster,
-        FakeWorkspaceControlPlaneClient controlPlane)
+        FakeWorkspaceControlPlaneClient controlPlane,
+        WorkspaceAgentOptions? agent = null)
     {
         var options = WorkspaceOptions();
-        var template = new WorkspaceTemplate(options, new WorkspaceAgentOptions());
-        var provisioner = new WorkspaceProvisioner(cluster, controlPlane, NullLogger<WorkspaceProvisioner>.Instance);
+        var template = new WorkspaceTemplate(options, agent ?? new WorkspaceAgentOptions());
+        var provisioner = new WorkspaceProvisioner(cluster, controlPlane, TimeProvider.System, NullLogger<WorkspaceProvisioner>.Instance);
         var cleanup = new WorkspaceCleanupService(cluster, controlPlane, NullLogger<WorkspaceCleanupService>.Instance);
 
         return new WorkspaceReconciler(
@@ -41,7 +53,8 @@ public sealed class WorkerLoopWorkspaceTests
     private static WorkerLoop CreateLoop(
         ILeaseClient leases,
         WorkspaceReconciler workspaces,
-        out AutoAdvancingTimeProvider clock)
+        out AutoAdvancingTimeProvider clock,
+        ICommandClient? commands = null)
     {
         clock = new AutoAdvancingTimeProvider(Now);
         var options = new WorkerControlPlaneOptions
@@ -55,7 +68,7 @@ public sealed class WorkerLoopWorkspaceTests
 
         return new WorkerLoop(
             leases,
-            new FakeCommandClient(),
+            commands ?? new FakeCommandClient(),
             new FakeWorkerClient(),
             options,
             clock,
@@ -64,7 +77,7 @@ public sealed class WorkerLoopWorkspaceTests
     }
 
     private static WorkerLease Lease(long epoch = 1) =>
-        new(1, 1, epoch, Now.AddSeconds(60), AttemptId: "attempt-1");
+        new(1, 1, epoch, Now.AddSeconds(60), AttemptId: "attempt-1", TaskId: 1, RequirementsRevision: 1, Deadline: Now.AddMinutes(90));
 
     private static async Task RunUntilAsync(WorkerLoop loop, Func<bool> until)
     {
@@ -107,6 +120,29 @@ public sealed class WorkerLoopWorkspaceTests
     }
 
     [Fact]
+    public async Task ALeaseWithoutAFutureDeadline_IsDropped_WithoutFaultingTheLoop()
+    {
+        // A refused render is one lease's outcome, not a host fault. The old path let the InvalidOperationException
+        // escape the BackgroundService, so one stale lease stopped every Worker responsibility. SPEC §16.8, §19.
+        var leases = new FakeLeaseClient();
+        leases.Enqueue(new LeaseAcquisition.Acquired(Lease() with { Deadline = Now.AddMinutes(-1) }));
+        var cluster = new FakeWorkspaceCluster();
+        var controlPlane = new FakeWorkspaceControlPlaneClient();
+        var agent = new WorkspaceAgentOptions
+        {
+            Enabled = true,
+            Image = "ghcr.io/boundwright/boundwright/agent-pi-dotnet@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        };
+        var loop = CreateLoop(leases, CreateReconciler(cluster, controlPlane, agent), out _);
+
+        await RunUntilAsync(loop, () => leases.ClaimCount >= 2);
+
+        Assert.Empty(cluster.Applied);
+        Assert.Empty(controlPlane.Recorded);
+        Assert.Empty(leases.Released);
+    }
+
+    [Fact]
     public async Task AWorkspaceApplyThatIsFenced_DropsTheLease()
     {
         var leases = new FakeLeaseClient();
@@ -136,13 +172,106 @@ public sealed class WorkerLoopWorkspaceTests
             ApplyThrows = new WorkspaceAuthorityDeniedException("forbidden: cannot create namespaces"),
         };
         var controlPlane = new FakeWorkspaceControlPlaneClient();
+        var order = new List<string>();
+        leases.OnCall = order.Add;
+        cluster.AfterStop = () => order.Add("stop");
         var loop = CreateLoop(leases, CreateReconciler(cluster, controlPlane), out _);
 
         // A denied provision fails the Worker closed: it must not claim again, and it must not fall back to
-        // another namespace. Exactly one claim was made. SPEC §19, ADR-0028.
+        // another namespace. Exactly one claim was made. The stop still happens before the release, so a
+        // namespace-only or Job-create denial leaves no Pod the next holder could find. SPEC §19, ADR-0028.
         await RunUntilAsync(loop, () => leases.ClaimCount >= 1);
         await Task.Delay(50);
 
         Assert.Equal(1, leases.ClaimCount);
+        Assert.Equal(("attempt-1", 1L), Assert.Single(cluster.Stopped));
+        var stop = order.IndexOf("stop");
+        var release = order.IndexOf("release");
+        Assert.True(stop >= 0, "the Job was never stopped");
+        Assert.True(release > stop, $"release happened at {release}, stop at {stop}: {string.Join(", ", order)}");
+    }
+
+    [Fact]
+    public async Task OnShutdown_TheJobIsStoppedBeforeTheLeaseIsReleased()
+    {
+        var leases = new FakeLeaseClient();
+        leases.Enqueue(new LeaseAcquisition.Acquired(Lease()));
+        var order = new List<string>();
+        leases.OnCall = order.Add;
+        var cluster = new FakeWorkspaceCluster
+        {
+            AfterStop = () => order.Add("stop"),
+        };
+        var controlPlane = new FakeWorkspaceControlPlaneClient();
+        var loop = CreateLoop(leases, CreateReconciler(cluster, controlPlane), out _);
+
+        // Wait until the workspace is recorded, not merely until the first fence heartbeat: cancelling during the
+        // apply makes the post-apply fence drop the lease, which exercises the fenced path rather than shutdown.
+        await RunUntilAsync(loop, () => controlPlane.Recorded.Count > 0);
+
+        // The stop is awaited before the release: a new holder must not be able to find the old Pod alive.
+        // SPEC §16.8, §19.
+        var stop = order.IndexOf("stop");
+        var release = order.IndexOf("release");
+        Assert.True(stop >= 0, "the Job was never stopped");
+        Assert.True(release > stop, $"release happened at {release}, stop at {stop}: {string.Join(", ", order)}");
+        Assert.Equal(("attempt-1", 1L), Assert.Single(cluster.Stopped));
+    }
+
+    [Fact]
+    public async Task OnShutdown_AStopThatCannotBeConfirmed_LeavesTheLeaseToExpire()
+    {
+        // The old behaviour logged and released anyway, handing a possibly live Pod to the next holder. A denied or
+        // failed stop must keep the lease until it expires. SPEC §16.8, §19.
+        var leases = new FakeLeaseClient();
+        leases.Enqueue(new LeaseAcquisition.Acquired(Lease()));
+        var cluster = new FakeWorkspaceCluster
+        {
+            StopThrows = new WorkspaceAuthorityDeniedException("forbidden: cannot delete jobs"),
+        };
+        var controlPlane = new FakeWorkspaceControlPlaneClient();
+        var loop = CreateLoop(leases, CreateReconciler(cluster, controlPlane), out _);
+
+        await RunUntilAsync(loop, () => controlPlane.Recorded.Count > 0);
+
+        Assert.Empty(leases.Released);
+    }
+
+    [Fact]
+    public async Task ALostLeaseWithAFailedStop_RetriesTheStop_AndDoesNotRelease()
+    {
+        // The lost-lease branch has no release, but it must not forget a Pod it failed to delete. The reconciler
+        // keeps the epoch queued and the next cleanup pass retries it; a failure is never success. SPEC §16.8, §19.
+        var leases = new FakeLeaseClient();
+        leases.Enqueue(new LeaseAcquisition.Acquired(Lease()));
+        leases.HeartbeatOutcome = LeaseCallOutcome.Fenced;
+        var cluster = new FakeWorkspaceCluster { StopThrows = new TimeoutException("the Job did not disappear") };
+        var controlPlane = new FakeWorkspaceControlPlaneClient();
+        var loop = CreateLoop(leases, CreateReconciler(cluster, controlPlane), out _);
+
+        await RunUntilAsync(loop, () => cluster.Stopped.Count > 0);
+
+        Assert.Equal(("attempt-1", 1L), Assert.Single(cluster.Stopped));
+        Assert.Empty(leases.Released);
+    }
+
+    [Fact]
+    public async Task ALostLeaseAtTerminalState_StopsTheJobBeforeItIsForgotten()
+    {
+        var leases = new FakeLeaseClient();
+        leases.Enqueue(new LeaseAcquisition.Acquired(Lease()));
+        var cluster = new FakeWorkspaceCluster();
+        var controlPlane = new FakeWorkspaceControlPlaneClient();
+        var commands = new FakeCommandClient();
+        commands.Enqueue(new CommandPullOutcome.Fenced());
+        var loop = CreateLoop(leases, CreateReconciler(cluster, controlPlane), out _, commands);
+
+        await RunUntilAsync(loop, () => cluster.Stopped.Count > 0 && leases.ClaimCount >= 2);
+
+        // A fenced pull is how a terminal run reaches this Worker: the Control Plane no longer offers the run. The old
+        // epoch's Job is stopped before the hold is dropped, not left for the next holder to collide with. SPEC §11.3,
+        // §16.8.
+        Assert.Equal(("attempt-1", 1L), Assert.Single(cluster.Stopped));
+        Assert.Empty(leases.Released);
     }
 }

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Boundwright.ControlPlaneClients;
 using Microsoft.Extensions.Options;
 
@@ -25,6 +26,12 @@ public sealed class WorkspaceReconciler(
     ILogger<WorkspaceReconciler> logger)
 {
     private readonly WorkspaceProgress _progress = new();
+
+    // A stop that failed transiently is retried on a later pass while this process stays alive. This queue is
+    // deliberately in-memory: the durable signal is the lease expiring, and the attempt namespace's eventual deletion is
+    // the backstop if the process exits first. It never substitutes for that durability, and it is drained only while
+    // the loop holds no lease, so a slow retry cannot cost a live lease its heartbeat (SPEC §16.8, §19).
+    private readonly ConcurrentDictionary<(string AttemptId, long LeaseEpoch), byte> _pendingStops = new();
 
     /// <summary>
     /// Proves, before the Worker registers or claims anything, that it may create and delete namespaces and the
@@ -76,9 +83,7 @@ public sealed class WorkspaceReconciler(
         }
 
         var outcome = await provisioner.ProvisionAsync(
-            held.RunId,
-            held.AttemptId,
-            held.LeaseEpoch,
+            held,
             template,
             fence,
             cancellationToken);
@@ -100,12 +105,123 @@ public sealed class WorkspaceReconciler(
                     denied.Detail);
                 break;
 
+            case WorkspaceProvisionOutcome.Refused refused:
+                logger.LogError(
+                    "The fixed workspace template refused run {RunId}: {Detail}. The lease is dropped. SPEC §16.8, §19.",
+                    held.RunId,
+                    refused.Detail);
+                break;
+
             default:
                 // Unrecorded or Retry: the next pass re-applies the same desired state and records again.
                 break;
         }
 
         return outcome;
+    }
+
+    /// <summary>
+    /// Deletes and awaits this epoch's Job and its Secret. The loop calls this before it releases a lease, before it
+    /// forgets a fenced lease, and on shutdown, so a new holder cannot find the old Pod alive. A failed or denied stop is
+    /// recorded for a later retry and is never reported as success: the caller must not release a lease on that answer
+    /// (SPEC §16.8, §19).
+    /// </summary>
+    public async Task<WorkspaceStopResult> StopAsync(WorkerLease held, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(held);
+
+        var key = (held.AttemptId, held.LeaseEpoch);
+        try
+        {
+            await cluster.StopAsync(held.AttemptId, held.LeaseEpoch, cancellationToken);
+            _pendingStops.TryRemove(key, out _);
+            return WorkspaceStopResult.Stopped;
+        }
+        catch (WorkspaceAuthorityDeniedException ex)
+        {
+            _pendingStops[key] = 0;
+            logger.LogCritical(
+                ex,
+                "The cluster denied stopping attempt Job for run {RunId} at epoch {LeaseEpoch}; taking no new work and retrying the stop. SPEC §16.8, §19.",
+                held.RunId,
+                held.LeaseEpoch);
+            return WorkspaceStopResult.AuthorityDenied;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            _pendingStops[key] = 0;
+            logger.LogWarning(
+                ex,
+                "Stopping attempt Job for run {RunId} at epoch {LeaseEpoch} failed; the stop is retried on a later pass. SPEC §16.8, §19.",
+                held.RunId,
+                held.LeaseEpoch);
+            return WorkspaceStopResult.Failed;
+        }
+        finally
+        {
+            // A stopped attempt must re-apply if this process somehow holds the same run again.
+            _progress.Reset();
+        }
+    }
+
+    /// <summary>
+    /// Retries stops that failed earlier, independent of whether the run has reached terminal cleanup. A fenced or lost
+    /// lease can have no cleanup record, so this is the only path that removes its old Job and Secret. It is safe to
+    /// retry an older epoch after a new holder has started: the names carry the epoch. The loop calls this only when it
+    /// holds no lease, so a stop can consume its timeout without delaying a heartbeat of a live run. At most
+    /// <see cref="WorkspaceOptions.MaxCleanupPerPass"/> retries run per call, and the whole call shares one
+    /// <see cref="WorkspaceOptions.StopTimeout"/> budget, so it cannot overshoot by a whole stop. The method returns
+    /// whether any retry was refused for authority so the caller can fail closed.
+    /// </summary>
+    public async Task<bool> RetryStopsAsync(CancellationToken cancellationToken)
+    {
+        var authorityDenied = false;
+
+        // The count bound is not the real constraint: one stop can consume the whole StopTimeout. Give the whole pass
+        // one StopTimeout budget and cancel the in-flight stop at the boundary, so a burst of timed-out retries cannot
+        // outlast the registration heartbeat.
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        budget.CancelAfter(options.Value.StopTimeout);
+
+        foreach (var key in _pendingStops.Keys.Take(options.Value.MaxCleanupPerPass))
+        {
+            if (budget.IsCancellationRequested)
+            {
+                break;
+            }
+
+            try
+            {
+                await cluster.StopAsync(key.AttemptId, key.LeaseEpoch, budget.Token);
+                _pendingStops.TryRemove(key, out _);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                // The pass budget expired with this stop still queued; a later pass retries it.
+                break;
+            }
+            catch (WorkspaceAuthorityDeniedException ex)
+            {
+                // The caller fails closed on the first denial; more critical lines for the same refusal add no signal.
+                authorityDenied = true;
+                logger.LogCritical(
+                    ex,
+                    "The cluster still denies stopping attempt {AttemptId} at epoch {LeaseEpoch}; keeping it queued. SPEC §16.8, §19.",
+                    key.AttemptId,
+                    key.LeaseEpoch);
+                break;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                logger.LogWarning(
+                    ex,
+                    "Retrying the stop for attempt {AttemptId} at epoch {LeaseEpoch} failed again; keeping it queued. SPEC §16.8, §19.",
+                    key.AttemptId,
+                    key.LeaseEpoch);
+            }
+        }
+
+        return authorityDenied;
     }
 
     /// <summary>

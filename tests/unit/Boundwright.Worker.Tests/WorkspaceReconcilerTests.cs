@@ -14,18 +14,43 @@ public sealed class WorkspaceReconcilerTests
     {
         Enabled = true,
         StorageClass = "local-path",
-        Gateway = new WorkspaceGatewayOptions { Namespace = "llm-gateway", Port = 8080 },
+        EgressProxy = new WorkspaceEgressProxyOptions
+        {
+            Namespace = "platform",
+            Port = 3128,
+            Url = "http://boundwright-egress.platform.svc.cluster.local:3128",
+        },
+        Gateway = new WorkspaceGatewayOptions
+        {
+            Namespace = "llm-gateway",
+            Port = 8080,
+            BaseUrl = "http://llm-gateway.llm-gateway.svc.cluster.local:8080/v1",
+        },
+        MaxCleanupPerPass = 1,
     };
 
     private static WorkspaceReconciler CreateReconciler(
         FakeWorkspaceCluster cluster,
-        FakeWorkspaceControlPlaneClient controlPlane)
+        FakeWorkspaceControlPlaneClient controlPlane,
+        TimeSpan? stopTimeout = null,
+        int? maxCleanupPerPass = null)
     {
         var options = Options();
+        if (stopTimeout is { } timeout)
+        {
+            options.StopTimeout = timeout;
+        }
+
+        if (maxCleanupPerPass is { } max)
+        {
+            options.MaxCleanupPerPass = max;
+        }
+
         var template = new WorkspaceTemplate(options, new WorkspaceAgentOptions());
         var provisioner = new WorkspaceProvisioner(
             cluster,
             controlPlane,
+            TimeProvider.System,
             NullLogger<WorkspaceProvisioner>.Instance);
         var cleanup = new WorkspaceCleanupService(
             cluster,
@@ -169,6 +194,122 @@ public sealed class WorkspaceReconcilerTests
     }
 
     [Fact]
+    public async Task StoppingAnAttempt_DeletesTheJobAndSecretForThatEpoch()
+    {
+        var cluster = new FakeWorkspaceCluster();
+        var controlPlane = new FakeWorkspaceControlPlaneClient();
+        var reconciler = CreateReconciler(cluster, controlPlane);
+
+        await reconciler.StopAsync(Lease(epoch: 4), CancellationToken.None);
+
+        Assert.Equal(("attempt-1", 4L), Assert.Single(cluster.Stopped));
+    }
+
+    [Fact]
+    public async Task AFailedStop_IsRetriedOnALaterPass_AndIsNotReportedAsStopped()
+    {
+        // A timeout or API failure must not be swallowed into success: the caller releases a lease only on Stopped,
+        // and a later idle pass retries the same epoch independently of a terminal run record.
+        var cluster = new FakeWorkspaceCluster { StopThrows = new TimeoutException("the API server did not answer") };
+        var controlPlane = new FakeWorkspaceControlPlaneClient();
+        var reconciler = CreateReconciler(cluster, controlPlane);
+        var lease = Lease();
+
+        Assert.Equal(WorkspaceStopResult.Failed, await reconciler.StopAsync(lease, CancellationToken.None));
+        Assert.Empty(cluster.Stopped);
+
+        Assert.False(await reconciler.RetryStopsAsync(CancellationToken.None));
+
+        Assert.Equal(("attempt-1", 1L), Assert.Single(cluster.Stopped));
+    }
+
+    [Fact]
+    public async Task RetryingStops_IsBoundedPerPass()
+    {
+        // Two failed stops, one retry per pass: the second stays queued instead of blocking the loop on every timeout.
+        var cluster = new FakeWorkspaceCluster();
+        cluster.StopFailures.Enqueue(new TimeoutException("first"));
+        cluster.StopFailures.Enqueue(new TimeoutException("second"));
+        var controlPlane = new FakeWorkspaceControlPlaneClient();
+        var reconciler = CreateReconciler(cluster, controlPlane);
+
+        await reconciler.StopAsync(Lease(epoch: 1), CancellationToken.None);
+        await reconciler.StopAsync(Lease(epoch: 2), CancellationToken.None);
+
+        Assert.False(await reconciler.RetryStopsAsync(CancellationToken.None));
+        Assert.Single(cluster.Stopped);
+
+        Assert.False(await reconciler.RetryStopsAsync(CancellationToken.None));
+        Assert.Equal([1L, 2L], cluster.Stopped.Select(stop => stop.LeaseEpoch).Order());
+    }
+
+    [Fact]
+    public async Task RetryingStops_StopsAtThePassTimeBudget()
+    {
+        // Two queued stops each need 400 ms against a 500 ms pass budget: the first completes, the second is
+        // cancelled at the boundary and stays queued, so the pass cannot overshoot by a whole StopTimeout. The count
+        // bound must be above one, otherwise it alone ends the pass and the budget is never reached.
+        var cluster = new FakeWorkspaceCluster { StopDelay = TimeSpan.FromMilliseconds(400) };
+        cluster.StopFailures.Enqueue(new TimeoutException("first"));
+        cluster.StopFailures.Enqueue(new TimeoutException("second"));
+        var controlPlane = new FakeWorkspaceControlPlaneClient();
+        var reconciler = CreateReconciler(
+            cluster,
+            controlPlane,
+            TimeSpan.FromMilliseconds(500),
+            maxCleanupPerPass: 10);
+
+        await reconciler.StopAsync(Lease(epoch: 1), CancellationToken.None);
+        await reconciler.StopAsync(Lease(epoch: 2), CancellationToken.None);
+
+        Assert.False(await reconciler.RetryStopsAsync(CancellationToken.None));
+        Assert.Single(cluster.Stopped);
+
+        Assert.False(await reconciler.RetryStopsAsync(CancellationToken.None));
+        Assert.Equal(2, cluster.Stopped.Count);
+    }
+
+    [Fact]
+    public async Task ADeniedStop_IsReportedAsAuthorityDenied_AndIsRetried()
+    {
+        // An RBAC refusal is not a transient failure: the caller must stop taking new work, not release the lease
+        // and not treat the Pod as gone. The retry keeps the same epoch queued. ADR-0028, SPEC §19.
+        var cluster = new FakeWorkspaceCluster
+        {
+            StopThrows = new WorkspaceAuthorityDeniedException("forbidden: cannot delete jobs"),
+        };
+        var controlPlane = new FakeWorkspaceControlPlaneClient();
+        var reconciler = CreateReconciler(cluster, controlPlane);
+        var lease = Lease();
+
+        Assert.Equal(WorkspaceStopResult.AuthorityDenied, await reconciler.StopAsync(lease, CancellationToken.None));
+        Assert.Empty(cluster.Stopped);
+
+        Assert.False(await reconciler.RetryStopsAsync(CancellationToken.None));
+
+        Assert.Equal(("attempt-1", 1L), Assert.Single(cluster.Stopped));
+    }
+
+    [Fact]
+    public async Task Cleanup_StopsTheJobBeforeDeletingItsNamespace()
+    {
+        var cluster = new FakeWorkspaceCluster();
+        cluster.AfterStop = () => Assert.Empty(cluster.Deleted);
+        var controlPlane = new FakeWorkspaceControlPlaneClient();
+        controlPlane.Pending.Add(new WorkspaceCleanupWork(1, "attempt-1", "ws-attempt-1", 2));
+        var cleanup = new WorkspaceCleanupService(
+            cluster,
+            controlPlane,
+            NullLogger<WorkspaceCleanupService>.Instance);
+
+        var reclaimed = await cleanup.CleanupAsync(10, CancellationToken.None);
+
+        Assert.Equal(1, reclaimed);
+        Assert.Equal(("attempt-1", 2L), Assert.Single(cluster.Stopped));
+        Assert.Equal(["ws-attempt-1"], cluster.Deleted);
+    }
+
+    [Fact]
     public async Task Cleanup_DeletesThenReportsInProgressThenSucceeded()
     {
         var cluster = new FakeWorkspaceCluster();
@@ -212,6 +353,31 @@ public sealed class WorkspaceReconcilerTests
         // The run was never marked Succeeded, so it stays a cleanup candidate; the next pass retries it. The
         // cleanup report carries no outcome, so the run's Outcome cannot be changed by a reclaim. LC-13.
         Assert.DoesNotContain(controlPlane.Reports, r => r.Status == CleanupStatus.Succeeded);
+    }
+
+    [Fact]
+    public async Task ACleanupStopThatTimesOut_LeavesTheRunFailedAndRetries()
+    {
+        var cluster = new FakeWorkspaceCluster
+        {
+            StopThrows = new TimeoutException("the attempt Job did not disappear before the stop timeout"),
+        };
+        var controlPlane = new FakeWorkspaceControlPlaneClient();
+        controlPlane.Pending.Add(new WorkspaceCleanupWork(1, "attempt-1", "ws-attempt-1", 2));
+        var cleanup = new WorkspaceCleanupService(
+            cluster,
+            controlPlane,
+            NullLogger<WorkspaceCleanupService>.Instance);
+
+        var reclaimed = await cleanup.CleanupAsync(10, CancellationToken.None);
+
+        // The status is Failed, not InProgress: the stop was attempted and did not complete, and the next pass
+        // must retry it rather than reporting a namespace deletion that never happened. SPEC §16.8, LC-13.
+        Assert.Equal(0, reclaimed);
+        Assert.Equal(
+            [CleanupStatus.InProgress, CleanupStatus.Failed],
+            controlPlane.Reports.Select(r => r.Status));
+        Assert.Empty(cluster.Deleted);
     }
 
     [Fact]

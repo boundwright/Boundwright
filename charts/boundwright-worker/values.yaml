@@ -55,12 +55,31 @@ workspace:
   egressProxy:
     namespace: platform
     port: 3128
+    # The URL the agent's HTTP_PROXY/HTTPS_PROXY name. It must match the proxy that actually runs; the default is the
+    # egress chart's release name in this namespace. NO_PROXY names only the direct Gateway and loopback: `.svc` and
+    # `.cluster.local` would also bypass the proxy for every in-cluster Service, which is wider than the attempt policy
+    # (SPEC §6.2, §17 SEC-03).
+    url: http://boundwright-egress.platform.svc.cluster.local:3128
+    noProxy: localhost,127.0.0.1,boundwright-gateway.platform.svc.cluster.local
   gateway:
+    # The default is the in-cluster Gateway chart's Service. The attempt allow-policy admits it by namespace, which is
+    # the only form a NetworkPolicy can evaluate without a CIDR (ADR-0040).
     namespace: platform
     port: 8080
+    # An off-cluster Gateway is an explicit opt-in: fill this list with the host CIDR (for example 192.168.65.254/32)
+    # and set baseUrl/noProxy to the same host. The local install script does this from the resolved host gateway; an
+    # empty list keeps the namespace-selected peer above. SPEC §17 SEC-03.
+    cidrs: []
+    # The OpenAI-compatible base URL written into the Job's PI_BASE_URL. It is the address from a Pod, not from the
+    # developer's Mac, and it includes the /v1 path the provider protocol expects. It must agree with the peer above:
+    # a hostname that the policy does not admit makes the first model call hang.
+    baseUrl: http://boundwright-gateway.platform.svc.cluster.local:8080/v1
   dns:
     namespace: kube-system
     port: 53
+  # How long a stop waits for the Job and Pod to disappear before the lease is released. Keep the quoted duration
+  # format: a bare `30` binds through TimeSpan as 30 days, not 30 seconds. SPEC §16.8, §19.
+  stopTimeout: "00:00:30"
   # The agent Job one attempt runs. Off unless an image is set: starting a runtime is an operator decision, and the
   # namespace-only mode is what a Control-Plane-only setup uses. The image must be digest-pinned — a tag can be
   # re-pointed, so an attempt would run something nobody pinned (SEC-08). `make install` passes AGENT_IMAGE.
@@ -73,6 +92,12 @@ workspace:
     workspacePath: /workspace
     backoffLimit: 1
     runAsUser: 10001
+    # Added to the run's remaining deadline for the Job's outer activeDeadlineSeconds, so the finalization window is
+    # not cut short. SPEC §16.8.
+    finalizationReserveSeconds: 300
+    # The Pod's explicit termination grace. It must be strictly below workspace.stopTimeout, or a normal stop consumes
+    # the whole budget and every shutdown reports a timeout. SPEC §16.8.
+    terminationGracePeriodSeconds: 20
 
 # The Control Plane's address, for the Worker's own egress rule out of `platform`'s default-deny. This is SPEC §6.2's
 # documented exception: the Worker's outbound control connection leaves the cluster, so NetworkPolicy must name an
@@ -117,19 +142,22 @@ clusterRole:
     - apiGroups: [""]
       resources: ["serviceaccounts", "persistentvolumeclaims", "resourcequotas", "limitranges"]
       verbs: ["get", "create", "update"]
+    - apiGroups: [""]
+      resources: ["secrets"]
+      verbs: ["get", "create", "update", "delete"]
     - apiGroups: ["networking.k8s.io"]
       resources: ["networkpolicies"]
       verbs: ["get", "create", "update"]
     - apiGroups: ["storage.k8s.io"]
       resources: ["storageclasses"]
       verbs: ["get"]
-    # Batch Jobs are the attempt runtime. The Worker creates one per attempt per lease epoch and reads it to converge; it
-    # never deletes one, because a requeue at a higher epoch gets a new name. `scripts/worker/verify-worker-rbac.sh`
-    # asserts both directions — every verb the Worker asks for is present, and these two are present — so removing one fails
-    # the gate before a cluster sees it.
+    # Batch Jobs are the attempt runtime. The Worker creates one per attempt per lease epoch, reads it to converge, and
+    # deletes it (awaited) when the lease ends or the Worker shuts down. `scripts/worker/verify-worker-rbac.sh` asserts
+    # both directions — every verb the Worker asks for is present, and create/get/delete are present — so removing one
+    # fails the gate before a cluster sees it.
     - apiGroups: ["batch"]
       resources: ["jobs"]
-      verbs: ["create", "get"]
+      verbs: ["create", "get", "delete"]
 
 resources:
   requests:

@@ -16,8 +16,8 @@ public sealed class WorkspaceObjectRendererTests
         {
             Enabled = true,
             StorageClass = "local-path",
-            EgressProxy = new WorkspaceEgressProxyOptions { Namespace = "platform", Port = 3128 },
-            Gateway = new WorkspaceGatewayOptions { Namespace = "llm-gateway", Port = 8080 },
+            EgressProxy = new WorkspaceEgressProxyOptions { Namespace = "platform", Port = 3128, Url = "http://boundwright-egress.platform.svc.cluster.local:3128" },
+            Gateway = new WorkspaceGatewayOptions { Namespace = "llm-gateway", Port = 8080, BaseUrl = "http://llm-gateway.llm-gateway.svc.cluster.local:8080/v1" },
             Dns = new WorkspaceDnsOptions { Namespace = "kube-system", Port = 53 },
         }, new WorkspaceAgentOptions()).Render(1, "attempt-1");
 
@@ -91,6 +91,26 @@ public sealed class WorkspaceObjectRendererTests
             .ToList();
 
         Assert.Equal(["TCP/53", "UDP/53"], dnsPorts);
+    }
+
+    [Fact]
+    public void AnOffClusterGateway_RendersAnIpBlock_AndNoNamespaceSelector()
+    {
+        var state = new WorkspaceTemplate(new WorkspaceOptions
+        {
+            Enabled = true,
+            StorageClass = "local-path",
+            EgressProxy = new WorkspaceEgressProxyOptions { Namespace = "platform", Port = 3128, Url = "http://boundwright-egress.platform.svc.cluster.local:3128" },
+            Gateway = new WorkspaceGatewayOptions { Port = 8080, Cidrs = ["192.168.65.254/32"], BaseUrl = "http://host.docker.internal:5249/v1" },
+            Dns = new WorkspaceDnsOptions { Namespace = "kube-system", Port = 53 },
+        }, new WorkspaceAgentOptions()).Render(1, "attempt-1");
+
+        var policy = WorkspaceObjectRenderer.AllowPolicy(state);
+        var gateway = Assert.Single(policy.Spec.Egress.SelectMany(rule => rule.To), peer => peer.IpBlock is not null);
+
+        Assert.Equal("192.168.65.254/32", gateway.IpBlock.Cidr);
+        Assert.Null(gateway.NamespaceSelector);
+        Assert.Equal(3, policy.Spec.Egress.Count);
     }
 
     [Fact]

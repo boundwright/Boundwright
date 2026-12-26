@@ -1,3 +1,5 @@
+using Boundwright.ControlPlaneClients;
+
 namespace Boundwright.Worker;
 
 /// <summary>
@@ -14,17 +16,20 @@ namespace Boundwright.Worker;
 public sealed class WorkspaceProvisioner(
     IWorkspaceCluster cluster,
     IWorkspaceControlPlaneClient controlPlane,
+    TimeProvider timeProvider,
     ILogger<WorkspaceProvisioner> logger)
 {
     public async Task<WorkspaceProvisionOutcome> ProvisionAsync(
-        long runId,
-        string attemptId,
-        long leaseEpoch,
+        WorkerLease held,
         WorkspaceTemplate template,
         WorkspaceFence fence,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(held);
         ArgumentNullException.ThrowIfNull(template);
+
+        var runId = held.RunId;
+        var leaseEpoch = held.LeaseEpoch;
 
         try
         {
@@ -33,7 +38,22 @@ public sealed class WorkspaceProvisioner(
                 return new WorkspaceProvisionOutcome.Fenced();
             }
 
-            var desired = template.Render(runId, attemptId, leaseEpoch);
+            WorkspaceDesiredState desired;
+            try
+            {
+                desired = template.Render(held, timeProvider.GetUtcNow());
+            }
+            catch (InvalidOperationException ex)
+            {
+                // A refused render is one lease's outcome, not a host fault. The old code let this escape the
+                // BackgroundService, so one stale or malformed lease stopped every Worker responsibility.
+                logger.LogError(
+                    ex,
+                    "The fixed workspace template refused run {RunId}; dropping the lease rather than faulting the Worker. SPEC §16.8, §19.",
+                    runId);
+                return new WorkspaceProvisionOutcome.Refused(ex.Message);
+            }
+
             await cluster.ApplyAsync(desired, fence, cancellationToken);
 
             if (!await fence(cancellationToken))

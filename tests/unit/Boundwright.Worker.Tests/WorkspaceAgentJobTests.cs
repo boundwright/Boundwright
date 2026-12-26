@@ -3,15 +3,19 @@ using k8s.Models;
 namespace Boundwright.Worker.Tests;
 
 /// <summary>
-/// The attempt Job the Worker creates. The assertions are the security properties the example Pod documents and the
-/// namespace enforces — non-root at the image's uid, no ServiceAccount token, no privilege escalation, the runtime
-/// seccomp profile, the workspace on the attempt's own PVC — plus the one behavioral rule a retry depends on: the Job's
-/// name is a pure function of the attempt, so a second pass converges on the same Job rather than starting a second
-/// agent (SPEC §16.7, §17 SEC-02, ADR-0028).
+/// The attempt Job and its purpose-built Secret. The assertions are the security properties the example Pod documents
+/// and the namespace enforces — non-root at the image's uid, no ServiceAccount token, no privilege escalation, the
+/// runtime seccomp profile, the workspace on the attempt's own PVC — plus the credential hand-over: the two tokens are
+/// Secret references, the Job names exactly the documented environment, and the outer fuse follows the run deadline
+/// (SPEC §16.8, §17 SEC-02, SEC-06, ADR-0028).
 /// </summary>
 public sealed class WorkspaceAgentJobTests
 {
     private const string Image = "ghcr.io/boundwright/boundwright/agent-pi-dotnet@sha256:0000000000000000000000000000000000000000000000000000000000000000";
+    private const string AttemptToken = "attempt-token-plaintext";
+    private const string InstallationToken = "ghs_installation_token_plaintext";
+
+    private static readonly DateTimeOffset Now = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
 
     private static WorkspaceAgentOptions AgentEnabled() => new()
     {
@@ -23,13 +27,36 @@ public sealed class WorkspaceAgentJobTests
     {
         Enabled = true,
         StorageClass = "local-path",
-        EgressProxy = new WorkspaceEgressProxyOptions { Namespace = "platform", Port = 3128 },
-        Gateway = new WorkspaceGatewayOptions { Namespace = "llm-gateway", Port = 8080 },
+        EgressProxy = new WorkspaceEgressProxyOptions
+        {
+            Namespace = "platform",
+            Port = 3128,
+            Url = "http://boundwright-egress.platform.svc.cluster.local:3128",
+            NoProxy = "localhost,127.0.0.1,llm-gateway.platform.svc.cluster.local",
+        },
+        Gateway = new WorkspaceGatewayOptions
+        {
+            Namespace = "llm-gateway",
+            Port = 8080,
+            BaseUrl = "http://llm-gateway.llm-gateway.svc.cluster.local:8080/v1",
+        },
         Dns = new WorkspaceDnsOptions { Namespace = "kube-system", Port = 53 },
     };
 
-    private static WorkspaceDesiredState Desired(WorkspaceAgentOptions? agent = null) =>
-        new WorkspaceTemplate(Workspace(), agent ?? AgentEnabled()).Render(7, "attempt-agent");
+    private static WorkerLease Lease(long epoch = 1) => new(
+        LeaseId: 1,
+        RunId: 7,
+        LeaseEpoch: epoch,
+        ExpiresAt: Now.AddSeconds(60),
+        AttemptToken: AttemptToken,
+        AttemptId: "attempt-agent",
+        TaskId: 42,
+        RequirementsRevision: 3,
+        InstallationToken: InstallationToken,
+        Deadline: Now.AddMinutes(90));
+
+    private static WorkspaceDesiredState Desired(WorkspaceAgentOptions? agent = null, long epoch = 1) =>
+        new WorkspaceTemplate(Workspace(), agent ?? AgentEnabled()).Render(Lease(epoch), Now);
 
     [Fact]
     public void NoAgentIsRenderedWhenTheRuntimeIsNotEnabled()
@@ -45,8 +72,7 @@ public sealed class WorkspaceAgentJobTests
         // attempt at the same work and must start a new Job, not read the dead one (SPEC §11.3).
         var first = WorkspaceObjectRenderer.AgentJob(Desired());
         var again = WorkspaceObjectRenderer.AgentJob(Desired());
-        var requeued = WorkspaceObjectRenderer.AgentJob(
-            new WorkspaceTemplate(Workspace(), AgentEnabled()).Render(7, "attempt-agent", leaseEpoch: 2));
+        var requeued = WorkspaceObjectRenderer.AgentJob(Desired(epoch: 2));
 
         Assert.Equal(AttemptWorkspaceNames.AgentJob("attempt-agent", 1), first.Metadata.Name);
         Assert.Equal(first.Metadata.Name, again.Metadata.Name);
@@ -55,7 +81,7 @@ public sealed class WorkspaceAgentJobTests
     }
 
     [Fact]
-    public void TheJobRunsTheConfiguredImageAsNonRootWithNoApiToken()
+    public void TheJobRunsTheConfiguredImageAsNonRootWithNoServiceAccountToken()
     {
         var job = WorkspaceObjectRenderer.AgentJob(Desired());
         var pod = job.Spec.Template.Spec;
@@ -66,6 +92,7 @@ public sealed class WorkspaceAgentJobTests
         Assert.True(pod.SecurityContext.RunAsNonRoot);
         Assert.Equal(10001, pod.SecurityContext.RunAsUser);
         Assert.Equal("RuntimeDefault", pod.SecurityContext.SeccompProfile.Type);
+        Assert.Equal(20, pod.TerminationGracePeriodSeconds);
 
         Assert.True(container.SecurityContext.RunAsNonRoot);
         Assert.False(container.SecurityContext.AllowPrivilegeEscalation);
@@ -83,17 +110,150 @@ public sealed class WorkspaceAgentJobTests
         Assert.Equal("workspace", claim.Name);
         Assert.Equal(desired.WorkspacePvc.Name, claim.PersistentVolumeClaim.ClaimName);
         Assert.Equal(desired.Agent!.WorkspacePath, mount.MountPath);
+        Assert.Null(claim.HostPath);
     }
 
     [Fact]
-    public void TheJobGetsNoEnvironmentTheWorkerWouldHaveToKeepASecretIn()
+    public void TheJobEnvironmentIsExactlyTheCredentialsIdentifiersAndNetworkSettings()
     {
-        // Credentials belong to the image's own contract (a mounted Secret, the Supervisor's attempt token). A Worker that
-        // injected one here would be a second place they are stored, and a second thing to leak. SPEC §17 SEC-06.
+        // The acceptance set is closed: two Secret references, task/revision ids, and the proxy/base-URL settings. No
+        // upstream model key, no App private key, and no provider-specific extra (SPEC §17 SEC-06, SEC-03).
         var container = Assert.Single(WorkspaceObjectRenderer.AgentJob(Desired()).Spec.Template.Spec.Containers);
+        var env = container.Env.ToDictionary(variable => variable.Name, StringComparer.Ordinal);
 
-        Assert.Null(container.Env);
+        Assert.Equal(
+            new[]
+            {
+                WorkspaceAgentEnvironment.AttemptToken,
+                WorkspaceAgentEnvironment.InstallationToken,
+                WorkspaceAgentEnvironment.TaskId,
+                WorkspaceAgentEnvironment.RequirementsRevision,
+                WorkspaceAgentEnvironment.GatewayBaseUrl,
+                WorkspaceAgentEnvironment.HttpProxy,
+                WorkspaceAgentEnvironment.HttpsProxy,
+                WorkspaceAgentEnvironment.NoProxy,
+            }.Order(StringComparer.Ordinal),
+            env.Keys.Order(StringComparer.Ordinal));
+
+        Assert.Equal("42", env[WorkspaceAgentEnvironment.TaskId].Value);
+        Assert.Equal("3", env[WorkspaceAgentEnvironment.RequirementsRevision].Value);
+        Assert.Equal("http://llm-gateway.llm-gateway.svc.cluster.local:8080/v1", env[WorkspaceAgentEnvironment.GatewayBaseUrl].Value);
+        Assert.Equal("http://boundwright-egress.platform.svc.cluster.local:3128", env[WorkspaceAgentEnvironment.HttpProxy].Value);
+        Assert.Equal(env[WorkspaceAgentEnvironment.HttpProxy].Value, env[WorkspaceAgentEnvironment.HttpsProxy].Value);
+        Assert.Equal("localhost,127.0.0.1,llm-gateway.platform.svc.cluster.local", env[WorkspaceAgentEnvironment.NoProxy].Value);
         Assert.Null(container.EnvFrom);
+    }
+
+    [Fact]
+    public void TheTwoCredentialsAreSecretReferences_NotLiteralsAndNotTheProviderKey()
+    {
+        var desired = Desired();
+        var job = WorkspaceObjectRenderer.AgentJob(desired);
+        var container = Assert.Single(job.Spec.Template.Spec.Containers);
+
+        var attempt = container.Env.Single(variable => variable.Name == WorkspaceAgentEnvironment.AttemptToken);
+        var installation = container.Env.Single(variable => variable.Name == WorkspaceAgentEnvironment.InstallationToken);
+
+        Assert.Equal(desired.Agent!.SecretName, attempt.ValueFrom.SecretKeyRef.Name);
+        Assert.Equal(WorkspaceAgentEnvironment.AttemptTokenSecretKey, attempt.ValueFrom.SecretKeyRef.Key);
+        Assert.Equal(desired.Agent.SecretName, installation.ValueFrom.SecretKeyRef.Name);
+        Assert.Equal(WorkspaceAgentEnvironment.InstallationTokenSecretKey, installation.ValueFrom.SecretKeyRef.Key);
+
+        // The rendered Job text contains neither token. They travel only in the Secret object.
+        var renderedJob = job.ToString();
+        Assert.DoesNotContain(AttemptToken, renderedJob, StringComparison.Ordinal);
+        Assert.DoesNotContain(InstallationToken, renderedJob, StringComparison.Ordinal);
+        Assert.DoesNotContain("OPENAI_API_KEY", renderedJob, StringComparison.Ordinal);
+        Assert.DoesNotContain("ANTHROPIC_API_KEY", renderedJob, StringComparison.Ordinal);
+        Assert.DoesNotContain("AppPrivateKey", renderedJob, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheSecretCarriesBothTokensUnderTheJobReferences()
+    {
+        var desired = Desired();
+        var secret = WorkspaceObjectRenderer.AgentSecret(desired);
+
+        Assert.Equal(desired.Agent!.SecretName, secret.Metadata.Name);
+        Assert.Equal("1", secret.Metadata.Labels["boundwright.io/lease-epoch"]);
+        Assert.Equal("Opaque", secret.Type);
+        Assert.Equal(AttemptToken, secret.StringData[WorkspaceAgentEnvironment.AttemptTokenSecretKey]);
+        Assert.Equal(InstallationToken, secret.StringData[WorkspaceAgentEnvironment.InstallationTokenSecretKey]);
+
+        // A rendered record or a failed assertion must not print the token either.
+        Assert.DoesNotContain(AttemptToken, desired.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(InstallationToken, desired.AgentSecret!.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheJobHasAnActiveDeadlineFromTheRunDeadlinePlusTheFinalizationReserve()
+    {
+        var desired = Desired();
+
+        // 90 minutes remain at render time; the configured reserve is five minutes, so the outer fuse is 95 minutes.
+        Assert.Equal(TimeSpan.FromMinutes(95).TotalSeconds, desired.Agent!.ActiveDeadlineSeconds);
+        Assert.Equal(desired.Agent.ActiveDeadlineSeconds, WorkspaceObjectRenderer.AgentJob(desired).Spec.ActiveDeadlineSeconds);
+    }
+
+    [Fact]
+    public void AJobThatWouldStartPastTheRunDeadline_IsRefused()
+    {
+        var template = new WorkspaceTemplate(Workspace(), AgentEnabled());
+
+        Assert.Throws<InvalidOperationException>(() => template.Render(Lease(), Now.AddMinutes(120)));
+    }
+
+    [Fact]
+    public void TheProxyAndBaseUrlAreConfiguration_NotLiteralsInTheRenderer()
+    {
+        var moved = new WorkspaceOptions
+        {
+            Enabled = true,
+            StorageClass = "local-path",
+            EgressProxy = new WorkspaceEgressProxyOptions
+            {
+                Namespace = "egress-b",
+                Port = 8081,
+                Url = "http://egress-b.example:8081",
+                NoProxy = "localhost,gateway-b.example",
+            },
+            Gateway = new WorkspaceGatewayOptions
+            {
+                Namespace = "gateway-b",
+                Port = 9090,
+                BaseUrl = "http://gateway-b.example:9090/v1",
+            },
+            Dns = new WorkspaceDnsOptions { Namespace = "kube-system", Port = 53 },
+        };
+        var desired = new WorkspaceTemplate(moved, AgentEnabled()).Render(Lease(), Now);
+        var env = WorkspaceObjectRenderer.AgentJob(desired).Spec.Template.Spec.Containers.Single().Env
+            .ToDictionary(variable => variable.Name, StringComparer.Ordinal);
+
+        Assert.Equal("http://egress-b.example:8081", env[WorkspaceAgentEnvironment.HttpProxy].Value);
+        Assert.Equal("http://gateway-b.example:9090/v1", env[WorkspaceAgentEnvironment.GatewayBaseUrl].Value);
+        Assert.Equal("localhost,gateway-b.example", env[WorkspaceAgentEnvironment.NoProxy].Value);
+    }
+
+    [Fact]
+    public void NoRenderedJobUsesAHostPathAPrivilegedContainerOrAClusterCredential()
+    {
+        // The negative controls: the Job can only name the attempt's own PVC, and the Pod has no host namespace, no
+        // hostPath, no privileged container, no escalation, and no ServiceAccount token (SPEC §17 SEC-02).
+        var job = WorkspaceObjectRenderer.AgentJob(Desired());
+        var pod = job.Spec.Template.Spec;
+
+        Assert.False(pod.HostNetwork ?? false);
+        Assert.False(pod.HostPID ?? false);
+        Assert.False(pod.HostIPC ?? false);
+        Assert.False(pod.AutomountServiceAccountToken);
+        Assert.Null(pod.ServiceAccountName);
+        Assert.Equal("Never", pod.RestartPolicy);
+        Assert.All(pod.Volumes, volume => Assert.Null(volume.HostPath));
+
+        var container = Assert.Single(pod.Containers);
+        Assert.NotEqual(true, container.SecurityContext.Privileged);
+        Assert.False(container.SecurityContext.AllowPrivilegeEscalation);
+        Assert.False(container.SecurityContext.ReadOnlyRootFilesystem);
     }
 
     [Fact]
@@ -130,21 +290,25 @@ public sealed class WorkspaceAgentJobTests
         {
             Enabled = false,
             Image = "ghcr.io/boundwright/boundwright/agent-pi:latest",
-        }).Render(7, "attempt-agent");
+        }).Render(Lease(), Now);
 
         Assert.Null(desired.Agent);
+        Assert.Null(desired.AgentSecret);
     }
 
     [Fact]
-    public void TheLongestJobNameFitsTheDns1123Limit()
+    public void TheLongestJobAndSecretNamesFitTheDns1123Limit()
     {
         // The epoch is capped at nine digits and Sanitize reserves that width, so even a 200-character attempt id and the
-        // largest epoch produce a name Kubernetes accepts. Before the cap, an epoch of seven digits overflowed.
+        // largest epoch produce names Kubernetes accepts. Before the cap, an epoch of seven digits overflowed.
         var id = new string('a', 200);
         var name = AttemptWorkspaceNames.AgentJob(id, long.MaxValue);
+        var secret = AttemptWorkspaceNames.AgentSecret(id, long.MaxValue);
 
         Assert.True(name.Length <= AttemptWorkspaceNames.MaxNameLength, $"name was {name.Length} characters");
+        Assert.True(secret.Length <= AttemptWorkspaceNames.MaxNameLength, $"secret was {secret.Length} characters");
         Assert.EndsWith("-e999999999", name, StringComparison.Ordinal);
+        Assert.EndsWith("-e999999999", secret, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -183,6 +347,6 @@ public sealed class WorkspaceAgentJobTests
             Enabled = true,
             Image = Image,
             RunAsUser = 0,
-        }).Render(7, "attempt-agent"));
+        }).Render(Lease(), Now));
     }
 }

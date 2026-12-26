@@ -40,8 +40,16 @@ public interface IWorkspaceCluster
     Task DeleteAsync(string workspaceId, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Proves up front that this Worker holds every verb the apply and the delete need — `get`, `create`,
-    /// `update`, and `delete` on namespaces, and `get`, `create`, and `update` on the namespaced objects. A
+    /// Stops this epoch's attempt: deletes the purpose-built Secret first, then the Job, and waits until the Job and its
+    /// Pod are gone. It is idempotent and safe when the namespace is already gone, and it is called before the Worker
+    /// releases a lease so a new holder cannot find the old Pod alive (SPEC §16.8, §17 SEC-06, §19).
+    /// </summary>
+    /// <exception cref="WorkspaceAuthorityDeniedException">The cluster refuses the delete.</exception>
+    Task StopAsync(string attemptId, long leaseEpoch, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Proves up front that this Worker holds every verb the apply, the stop, and the delete need — `get`, `create`,
+    /// `update`, and `delete` on namespaces, and the verbs the namespaced objects including Jobs and Secrets need. A
     /// Worker that cannot is unready before it claims anything, rather than discovering it after it holds a run
     /// it cannot provision (SPEC §19, ADR-0028).
     /// </summary>

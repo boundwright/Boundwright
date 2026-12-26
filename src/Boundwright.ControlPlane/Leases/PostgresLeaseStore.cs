@@ -155,7 +155,8 @@ public sealed class PostgresLeaseStore : ILeaseStore
             candidate.RepositoryUrl,
             candidate.Branch,
             candidate.Instruction,
-            SteerKey: SteerKey.Create());
+            SteerKey: SteerKey.Create(),
+            Deadline: candidate.Deadline);
 
         if (gateway is not DisabledLifecycleGatewayClient)
         {

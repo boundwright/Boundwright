@@ -30,10 +30,11 @@ Three questions had no answer:
 ## Decision
 
 **The Gateway is a peer of the attempt namespace, named by configuration.** `Worker:Workspace:Gateway`
-carries a `Namespace` and a `Port`; the template renders one `NetworkPolicy` allow rule from a
-`namespaceSelector` on that namespace, on that TCP port. No hostname, no address, and no CIDR appears in code,
-so moving the Gateway is a configuration change rather than a template change. The peer list stays closed: the
-proxy, the Gateway, and DNS, nothing else.
+carries a `Namespace`, a `Port`, and an optional `Cidrs` list. The default renders one `NetworkPolicy` allow
+rule from a `namespaceSelector` on that namespace, on that TCP port. A non-empty `Cidrs` list instead renders
+`ipBlock` peers for an off-cluster Gateway, which is the only form a `NetworkPolicy` can evaluate for a host
+outside the cluster. No hostname appears in code, so moving the Gateway is a configuration change rather than a
+template change. The peer list stays closed: the proxy, the Gateway, and DNS, nothing else.
 
 **Not through the proxy.** The alternative — send model traffic to the proxy's `CONNECT` on 443 with a hostname
 allowlist entry — was rejected. The proxy exists to be the *only* path to the internet
@@ -42,8 +43,10 @@ proxy a second policy owner on the model path: the Gateway's budget and model po
 ([§15](../../SPEC.md#15-llm-gateway-and-budget-accounting)) would then sit behind another allowlist that has to
 be kept in step with it. The attempt token already authenticates the call and the Gateway already enforces
 budget independently of the Control Plane, so the direct peer adds no authority the Gateway does not already
-hold. A CIDR peer was rejected too: an `ipBlock` does not survive the Gateway moving, and it admits a range
-where a namespace selector admits a namespace.
+hold. A CIDR peer is not the default for the same reasons: an `ipBlock` does not survive the Gateway moving, and it
+admits a range where a namespace selector admits a namespace. The operator may still opt in with an explicit
+CIDR when the Gateway deliberately runs outside the cluster (the local dev stack), because a namespace selector
+cannot express a host and the alternative is an attempt policy that admits nothing.
 
 **Startup refuses a workspace whose peers cannot be rendered.** `WorkspaceDesiredState.Validate` rejects a
 namespace that is not a DNS-1123 label or an out-of-range port on any peer, and that `InvalidOperationException`
@@ -83,9 +86,14 @@ inter-host path is the worker's outbound control connection" does not allow. The
 
 - The attempt's allow policy names three peers. A workspace that cannot reach the Gateway fails visibly at its
   first model call instead of silently at an empty allow list.
-- The Gateway must be installed in a namespace whose name the Worker is configured with. That is one more
-  coordinate in `Worker:Workspace`, and a mismatch is a `NetworkPolicy` that admits nothing — the failure mode
-  the startup gate narrows but cannot eliminate.
+- The Gateway must be installed in a namespace whose name the Worker is configured with, or reachable at every
+  address in `Cidrs`. That is one more coordinate in `Worker:Workspace`, and a mismatch (or a CIDR that is not
+  the address a Pod resolves) is a `NetworkPolicy` that admits nothing — the failure mode the startup gate
+  narrows but cannot eliminate.
+- An off-cluster Gateway's `Cidrs`, `Port`, `BaseUrl`, and `EgressProxy.NoProxy` must agree. The Job cannot
+  discover that they do not; the first model call hangs. The local install script derives the port from the
+  base URL and all four coordinates from the resolved host gateway, so the local guide does not rely on a
+  remembered address.
 - Installing the chart in a namespace that is not default-deny adds rules that are redundant, not harmful.
   Installing it where the Gateway does not run leaves the Gateway mute; the chart cannot tell.
 - The provider destinations are a trust assumption of the install: an over-broad `cidr` is a permitted route the
@@ -105,7 +113,9 @@ inter-host path is the worker's outbound control connection" does not allow. The
   `WorkspaceDesiredState.Validate` refuse the same proxy, Gateway, and DNS configuration, so a peer the gate
   accepted cannot throw from inside the loop.
 - `WorkspaceObjectRendererTests` — the rendered `NetworkPolicy` reaches the Gateway's namespace and port, and
-  only that.
+  only that; a configured CIDR renders an `ipBlock` and no namespace selector.
+- `WorkspaceTemplateTests` — an in-cluster Gateway stays a namespace peer (the existing names are pinned), an
+  explicit CIDR replaces it, and a malformed CIDR or a blank destination is refused at startup.
 - The chart script asserts the exact policy set on every render, the ingress source set and port, DNS and
   provider namespaces and ports, the DNS egress rule, and one provider rule per configured destination with its
   `except` list. It exercises full, compressed, and IPv4-embedded IPv6 CIDRs, then breaks each property in turn

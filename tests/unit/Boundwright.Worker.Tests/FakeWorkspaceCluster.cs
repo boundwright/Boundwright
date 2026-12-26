@@ -13,6 +13,8 @@ public sealed class FakeWorkspaceCluster : IWorkspaceCluster
 
     public List<string> Deleted { get; } = [];
 
+    public List<(string AttemptId, long LeaseEpoch)> Stopped { get; } = [];
+
     /// <summary>The authority refusal a startup probe reports, or null when every permission is present.</summary>
     public string? AuthorityRefusal { get; set; }
 
@@ -21,6 +23,18 @@ public sealed class FakeWorkspaceCluster : IWorkspaceCluster
 
     /// <summary>Thrown by the next <see cref="DeleteAsync"/>.</summary>
     public Exception? DeleteThrows { get; set; }
+
+    /// <summary>Thrown by the next <see cref="StopAsync"/>.</summary>
+    public Exception? StopThrows { get; set; }
+
+    /// <summary>One failure per queued stop, so a test can model several timed-out retries.</summary>
+    public Queue<Exception> StopFailures { get; } = new();
+
+    /// <summary>Delay before a successful stop, so a test can exercise the retry pass's time budget.</summary>
+    public TimeSpan StopDelay { get; set; }
+
+    /// <summary>Called after a stop, so a test can prove it ran before the lease release.</summary>
+    public Action? AfterStop { get; set; }
 
     /// <summary>Run after a successful apply, so a test can fence the worker between the apply and the record.</summary>
     public Func<Task>? AfterApply { get; set; }
@@ -51,6 +65,28 @@ public sealed class FakeWorkspaceCluster : IWorkspaceCluster
         {
             await after();
         }
+    }
+
+    public async Task StopAsync(string attemptId, long leaseEpoch, CancellationToken cancellationToken)
+    {
+        if (StopFailures.TryDequeue(out var queued))
+        {
+            throw queued;
+        }
+
+        if (StopThrows is { } failure)
+        {
+            StopThrows = null;
+            throw failure;
+        }
+
+        if (StopDelay > TimeSpan.Zero)
+        {
+            await Task.Delay(StopDelay, cancellationToken);
+        }
+
+        Stopped.Add((attemptId, leaseEpoch));
+        AfterStop?.Invoke();
     }
 
     public Task DeleteAsync(string workspaceId, CancellationToken cancellationToken)
