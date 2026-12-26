@@ -2,7 +2,7 @@
   "description": "Editor-only JSON Schema for an EgressProfile, derived from deploy/crds/egressprofile.yaml. Not applied to a cluster; regenerate with `make crd-schema`.",
   "properties": {
     "apiVersion": {
-      "const": "forgefleet.io/v1alpha1"
+      "const": "boundwright.io/v1alpha1"
     },
     "kind": {
       "const": "EgressProfile"

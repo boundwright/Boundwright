@@ -9,7 +9,7 @@
 # infrastructure-management.md §2).
 #
 # The charts for the host half exist and are kept for a future in-cluster install; this script does not install them.
-# `charts/forgefleet-postgres` and the Control Plane and Gateway Deployments are deliberately not part of this path.
+# `charts/boundwright-postgres` and the Control Plane and Gateway Deployments are deliberately not part of this path.
 #
 #   make dev-stack                     # the host half first; this script needs its URL and token
 #   ./scripts/local/install.sh install # or: make install
@@ -22,17 +22,17 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-prefix="${RELEASE_PREFIX:-forgefleet}"
-core_namespace="${CORE_NAMESPACE:-forgefleet}"
+prefix="${RELEASE_PREFIX:-boundwright}"
+core_namespace="${CORE_NAMESPACE:-boundwright}"
 platform_namespace="${PLATFORM_NAMESPACE:-platform}"
-dev_dir="${FORGEFLEET_INSTALL_DIR:-$repo_root/.dev/k8s}"
-dev_stack_dir="${FORGEFLEET_DEV_STACK_DIR:-$repo_root/.dev}"
+dev_dir="${boundwright_INSTALL_DIR:-$repo_root/.dev/k8s}"
+dev_stack_dir="${boundwright_DEV_STACK_DIR:-$repo_root/.dev}"
 worker_id="${WORKER_ID:-worker-local}"
 timeout_seconds="${TIMEOUT_SECONDS:-300}"
 # The Worker image. The default is a local build from this checkout, because a published tag does not exist until the
 # image workflow has run on `main` and a clone must work before that (P1 on #128). Set WORKER_IMAGE to a published
 # digest-pinned reference to skip the build.
-worker_image="${WORKER_IMAGE:-forgefleet/worker:local}"
+worker_image="${WORKER_IMAGE:-boundwright/worker:local}"
 worker_image_built=0
 # The agent image the Worker starts per attempt. Empty keeps the namespace-only mode; a value must be digest-pinned, and
 # the chart refuses a tag-only one before the cluster sees it (SEC-08).
@@ -96,7 +96,7 @@ ensure_worker_token() {
     ASPNETCORE_ENVIRONMENT=Development \
     "Authentication__Schemes__Bearer__SigningKeys__0__Issuer=dotnet-user-jwts" \
     "Authentication__Schemes__Bearer__SigningKeys__0__Value=$signing_key" \
-    dotnet run --project "$repo_root/src/ForgeFleet.ControlPlane" --no-launch-profile -- \
+    dotnet run --project "$repo_root/src/Boundwright.ControlPlane" --no-launch-profile -- \
     token --actor-id "$worker_id" \
     | grep -E '^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$' >"$worker_token_file"
   chmod 600 "$worker_token_file"
@@ -112,7 +112,7 @@ ensure_core_namespace() {
 install_foundation() {
   # The foundation chart owns the platform namespaces and their Pod Security labels, so it goes first. Its release lives
   # in `default` because a release cannot be stored in a namespace the same chart creates: Helm refuses to adopt it.
-  helm upgrade --install "$release_foundation" "$repo_root/charts/forgefleet" \
+  helm upgrade --install "$release_foundation" "$repo_root/charts/boundwright" \
     --namespace default --wait --timeout "${timeout_seconds}s" >/dev/null
   log "platform foundation ready"
 }
@@ -154,8 +154,8 @@ build_worker_image() {
   else
     # The default local tag exists only on this machine. A cluster whose nodes are not Docker containers cannot pull it,
     # so the install would report success while the Worker sits in ImagePullBackOff. Fail and say what to do.
-    if [ "$worker_image" = "forgefleet/worker:local" ]; then
-      fail "no local node container '$node' to import '$worker_image' into, and that tag exists only on this machine. Set WORKER_IMAGE to a published digest (for example ghcr.io/forge-fleet/forge-fleet/worker@sha256:...), or KIND_NODE to the node container name."
+    if [ "$worker_image" = "boundwright/worker:local" ]; then
+      fail "no local node container '$node' to import '$worker_image' into, and that tag exists only on this machine. Set WORKER_IMAGE to a published digest (for example ghcr.io/boundwright/boundwright/worker@sha256:...), or KIND_NODE to the node container name."
     fi
     log "no local node container '$node'; '$worker_image' must be pullable from the cluster"
   fi
@@ -164,7 +164,7 @@ build_worker_image() {
 }
 
 install_worker() {
-  helm upgrade --install "$release_worker" "$repo_root/charts/forgefleet-worker" \
+  helm upgrade --install "$release_worker" "$repo_root/charts/boundwright-worker" \
     --namespace "$platform_namespace" \
     --set "namespace=$platform_namespace" \
     --set-string "image.repository=${worker_image%:*}" \
@@ -192,7 +192,7 @@ install_egress() {
     return 0
   fi
 
-  helm upgrade --install "$release_egress" "$repo_root/charts/forgefleet-egress" \
+  helm upgrade --install "$release_egress" "$repo_root/charts/boundwright-egress" \
     --namespace "$platform_namespace" \
     --set "namespace=$platform_namespace" \
     --wait --timeout "${timeout_seconds}s" >/dev/null

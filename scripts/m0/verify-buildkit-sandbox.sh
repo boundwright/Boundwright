@@ -19,7 +19,7 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 context="$repo_root/images/buildkit-sandbox"
-daemon="${FORGEFLEET_BUILDKIT_DAEMON:-ff-buildkit-m0}"
+daemon="${boundwright_BUILDKIT_DAEMON:-ff-buildkit-m0}"
 config="$(mktemp -d)"
 trap 'docker rm -f "$daemon" >/dev/null 2>&1 || true; rm -rf "$config"' EXIT
 

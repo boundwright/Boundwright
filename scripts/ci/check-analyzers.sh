@@ -39,7 +39,7 @@ if [ "${#includes[@]}" -eq 0 ]; then
 fi
 
 echo "check-analyzers: ${#includes[@]} changed C# file(s) against ${base}"
-dotnet format analyzers ForgeFleet.sln \
+dotnet format analyzers Boundwright.sln \
   --verify-no-changes \
   --severity info \
   --no-restore \

@@ -1,4 +1,4 @@
-# Forge Fleet agent image: Java.
+# Boundwright agent image: Java.
 #
 # The shared base — Pi, gh, git, the shell, the entrypoint — plus a JDK. Nothing is copied from
 # images/agent-pi/Dockerfile; this file starts from that image, so the Pi pin and the entrypoint
@@ -6,7 +6,7 @@
 #
 # Build the base first, because this file names it:
 #
-#   docker build --tag forgefleet/agent-pi-base:local images/agent-pi
+#   docker build --tag boundwright/agent-pi-base:local images/agent-pi
 #   docker build --tag agent-pi-java images/agent-pi-java
 #
 # --build-arg BASE_IMAGE=... names a different base, which is how CI passes a base it just built for
@@ -19,7 +19,7 @@
 # The default names a local build tag, never `latest`: a floating tag makes a rebuild silently pick
 # up a different base, and a Dockerfile that resolves differently on two days is not reproducible.
 # CI always passes an explicit digest through --build-arg.
-ARG BASE_IMAGE=forgefleet/agent-pi-base:local
+ARG BASE_IMAGE=boundwright/agent-pi-base:local
 # Temurin 25 JDK (linux/amd64 + linux/arm64 index), pinned by digest only. Docker resolves only the
 # digest when a tag is also present, so carrying both adds no safety and is reported as redundant;
 # the comment states the release. Ubuntu jammy is the closest Debian-family variant Temurin

@@ -10,8 +10,8 @@ means it is described and was not executed.
 
 | Gate                                | Status                                                    | Evidence                                                                                                                 |
 | ----------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| 1. Copilot BYOK through the Gateway | Partly verified — automated; no real provider in this run | [ADR-0008](adr/0008-attempt-scoped-llm-tokens.md), `ForgeFleet.LlmGateway.Tests`                                         |
-| 2. GitHub App installation token    | Partly verified — automated; no real GitHub in this run   | [ADR-0010](adr/0010-github-app-installation-tokens.md), `ForgeFleet.Integrations.Tests`                                  |
+| 1. Copilot BYOK through the Gateway | Partly verified — automated; no real provider in this run | [ADR-0008](adr/0008-attempt-scoped-llm-tokens.md), `Boundwright.LlmGateway.Tests`                                         |
+| 2. GitHub App installation token    | Partly verified — automated; no real GitHub in this run   | [ADR-0010](adr/0010-github-app-installation-tokens.md), `Boundwright.Integrations.Tests`                                  |
 | 3. Cross-architecture images        | Verified locally                                          | [verify-multiarch.sh](../scripts/m0/verify-multiarch.sh)                                                                 |
 | 4. BuildKit sandbox                 | Verified locally                                          | [ADR-0009](adr/0009-buildkit-sandbox-profile.md), [verify-buildkit-sandbox.sh](../scripts/m0/verify-buildkit-sandbox.sh) |
 | 5. Agent image (Pi)                 | Partly verified — offline checks and one real completion  | [verify-agent-image.sh](../scripts/m0/verify-agent-image.sh)                                                             |
@@ -20,8 +20,8 @@ means it is described and was not executed.
 
 | Gate | Code                                                                                                         | ADR                                                | Check                                                                  |
 | ---- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- | ---------------------------------------------------------------------- |
-| 1    | [src/ForgeFleet.LlmGateway](../src/ForgeFleet.LlmGateway) · [Contracts/Llm](../src/ForgeFleet.Contracts/Llm) | [0008](adr/0008-attempt-scoped-llm-tokens.md)      | `dotnet test tests/unit/ForgeFleet.LlmGateway.Tests`                   |
-| 2    | [src/ForgeFleet.Integrations](../src/ForgeFleet.Integrations)                                                | [0010](adr/0010-github-app-installation-tokens.md) | `dotnet test tests/unit/ForgeFleet.Integrations.Tests`                 |
+| 1    | [src/Boundwright.LlmGateway](../src/Boundwright.LlmGateway) · [Contracts/Llm](../src/Boundwright.Contracts/Llm) | [0008](adr/0008-attempt-scoped-llm-tokens.md)      | `dotnet test tests/unit/Boundwright.LlmGateway.Tests`                   |
+| 2    | [src/Boundwright.Integrations](../src/Boundwright.Integrations)                                                | [0010](adr/0010-github-app-installation-tokens.md) | `dotnet test tests/unit/Boundwright.Integrations.Tests`                 |
 | 3    | [images/gateway](../images/gateway)                                                                          | [0008](adr/0008-attempt-scoped-llm-tokens.md)      | [verify-multiarch.sh](../scripts/m0/verify-multiarch.sh)               |
 | 4    | [images/buildkit-sandbox](../images/buildkit-sandbox)                                                        | [0009](adr/0009-buildkit-sandbox-profile.md)       | [verify-buildkit-sandbox.sh](../scripts/m0/verify-buildkit-sandbox.sh) |
 
@@ -30,7 +30,7 @@ means it is described and was not executed.
 The tests use test doubles for the two external services, which is the only way CI can run them
 without credentials. That means:
 
-- **Proved:** Forge Fleet's own rules — token scoping, budget reservation and reconcile, key
+- **Proved:** Boundwright's own rules — token scoping, budget reservation and reconcile, key
   confinement, refusal precedence, least-privilege request shape, JWT signing, key-location
   guarding.
 - **Not proved by the suite:** that Ollama Cloud accepts the request, that Copilot CLI authenticates
@@ -93,7 +93,7 @@ booted pipeline. A real process kill is not exercised.
 equated "no heartbeat" with "nothing will ever bill this". A request can outlive its lease while the
 provider is still generating; the next claim then pruned the row and returned the budget, and the
 eventual settle found nothing and dropped the provider's reported usage — an under-count in the
-unsafe direction ([#15](https://github.com/forge-fleet/forge-fleet/issues/15)). A lapsed lease now
+unsafe direction ([#15](https://github.com/boundwright/Boundwright/issues/15)). A lapsed lease now
 reclaims the concurrency slot immediately but holds its reservation until a second, longer deadline
 (`LapsedHoldDuration`, default fifteen minutes) has passed, so a request that outlives its lease
 still settles and is charged. See
@@ -147,10 +147,10 @@ surface.
 **Not run here.** A request to a real provider. To run it:
 
 ```bash
-cp src/ForgeFleet.LlmGateway/appsettings.local.json.example \
-   src/ForgeFleet.LlmGateway/appsettings.local.json
+cp src/Boundwright.LlmGateway/appsettings.local.json.example \
+   src/Boundwright.LlmGateway/appsettings.local.json
 # fill in OperatorToken (openssl rand -hex 32) and Provider:ApiKey, then:
-cd src/ForgeFleet.LlmGateway
+cd src/Boundwright.LlmGateway
 ASPNETCORE_ENVIRONMENT=Development dotnet run
 ```
 
@@ -203,11 +203,11 @@ broad personal access token.
 **Not run here.** App registration and a real token exchange. To run it, register a GitHub App
 with the permissions in `GitHubPermission.AttemptDefaults`, put the `.pem` outside the checkout at
 mode `0600`, and set `Integrations:GitHub:App:AppId`, `InstallationId`, and `PrivateKeyPath` in
-`src/ForgeFleet.Integrations/appsettings.local.json` — nested under `App`, the shape the Control Plane
+`src/Boundwright.Integrations/appsettings.local.json` — nested under `App`, the shape the Control Plane
 binds too ([dev setup](dev-setup.md#github-app), [ADR-0039](adr/0039-installation-token-sealed-at-rest.md)). Then:
 
 ```bash
-cd src/ForgeFleet.Integrations
+cd src/Boundwright.Integrations
 ASPNETCORE_ENVIRONMENT=Development dotnet run -- issue --repo <owner>/<name>
 ```
 
@@ -227,7 +227,7 @@ architecture.
 Observed on this machine (Apple Silicon, Docker 29.9.3, buildx v0.38.1):
 
 ```text
-== platforms present in the local OCI archive for forgefleet/gateway:20261201-m0
+== platforms present in the local OCI archive for boundwright/gateway:20261201-m0
   linux/amd64
   linux/arm64
   PASS  linux/amd64 present
@@ -283,8 +283,8 @@ See [ADR-0009](adr/0009-buildkit-sandbox-profile.md) for why those remain open.
 
 **Requirement.** An agent image that installs Pi at a pinned version, runs non-root, ships no
 credential, takes its provider configuration at start, and reuses a workspace rather than re-cloning
-over it (issues [#95](https://github.com/forge-fleet/forge-fleet/issues/95) and
-[#77](https://github.com/forge-fleet/forge-fleet/issues/77) for the Copilot sibling).
+over it (issues [#95](https://github.com/boundwright/Boundwright/issues/95) and
+[#77](https://github.com/boundwright/Boundwright/issues/77) for the Copilot sibling).
 
 **Shape.** A base image, [images/agent-pi](../images/agent-pi), and one flavour per language runtime:
 [images/agent-pi-dotnet](../images/agent-pi-dotnet) and
@@ -301,7 +301,7 @@ the build platform, so the .NET SDK never enters an agent layer. The intended de
 beside the agent in the attempt Pod: the agent process then shares neither a PID namespace nor an
 environment with the process holding the Control Plane credential, which closes the `/proc` exposure a
 same-container Supervisor has. How the Pod wires the two — and who claims the lease — is
-[#87](https://github.com/forge-fleet/forge-fleet/issues/87).
+[#87](https://github.com/boundwright/Boundwright/issues/87).
 
 **Demonstrated.** `./scripts/m0/verify-agent-image.sh` builds the base and both flavours and asserts:
 
@@ -311,7 +311,7 @@ same-container Supervisor has. How the Pod wires the two — and who claims the 
 | Every image runs as non-root                 | `id -u` is `10001` in all three                                                                                                                                                                                |
 | Every flavour carries its runtime            | `dotnet --version` is `11.0.x`; `java --version` starts `openjdk 25.`                                                                                                                                          |
 | The scripting runtime is present             | `python3`, `pip3`, and `node` each answer `--version` in the base — the interpreter SPEC [AC-02](../SPEC.md#201-platform-ac) names, and the one an agent reaches for when a shell one-liner will not do        |
-| Helm can lint and render the platform chart  | `helm lint` and `helm template` against [charts/forgefleet](../charts/forgefleet) succeed as uid 10001 — a version string alone would not prove the binary can do the job                                      |
+| Helm can lint and render the platform chart  | `helm lint` and `helm template` against [charts/boundwright](../charts/boundwright) succeed as uid 10001 — a version string alone would not prove the binary can do the job                                      |
 | The .NET agent can actually build            | `dotnet new console` + `dotnet build` as uid 10001 — `dotnet --version` alone passes on an image whose `/home/agent/.dotnet` is root-owned, which fails the agent's first real build                           |
 | The Java caches are usable                   | `/home/agent/.m2` and `.gradle` exist and are writable as uid 10001                                                                                                                                            |
 | No credential, no provider                   | a scan finds no key material, no `auth.json`, no agent state directory, and **no provider hostname or model id** — and the same scan finds a canary planted in a container, so an empty result means something |

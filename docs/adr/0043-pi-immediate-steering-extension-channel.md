@@ -5,8 +5,8 @@
 | **Status**       | Accepted (PoC, adapter-level); deployment evidence pending                                                                                                                                                                                                                                                                                                                                                                                                     |
 | **Date**         | 2026-12-10                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | **Spec**         | [§16.3 Steering modes](../../SPEC.md#163-steering-modes) · [§16.7 Supervisor and runtime adapter](../../SPEC.md#167-agent-supervisor-and-runtime-adapter-net) · [§27 Contract status](../../SPEC.md#27-contract-status)                                                                                                                                                                                                                                        |
-| **Related**      | [ADR-0041](0041-pi-rpc-runtime-adapter.md) the Pi RPC adapter · [ADR-0008](0008-attempt-scoped-llm-tokens.md) attempt-scoped credentials · [issue #110](https://github.com/forge-fleet/forge-fleet/issues/110) · [issue #117](https://github.com/forge-fleet/forge-fleet/issues/117) deployment evidence · [issue #94](https://github.com/forge-fleet/forge-fleet/issues/94)                                                                                   |
-| **Verification** | [PiRpcAgentRuntimeTests](../../tests/unit/ForgeFleet.Supervisor.Tests/PiRpcAgentRuntimeTests.cs) · [SteerKeyTests](../../tests/unit/ForgeFleet.Contracts.Tests/SteerKeyTests.cs) · [SupervisorRuntimeOptionsTests](../../tests/unit/ForgeFleet.Supervisor.Tests/SupervisorRuntimeOptionsTests.cs) · [verify-agent-image.sh](../../scripts/m0/verify-agent-image.sh) · [FakeSteerExtension](../../tests/unit/ForgeFleet.Supervisor.Tests/FakeSteerExtension.cs) |
+| **Related**      | [ADR-0041](0041-pi-rpc-runtime-adapter.md) the Pi RPC adapter · [ADR-0008](0008-attempt-scoped-llm-tokens.md) attempt-scoped credentials · [issue #110](https://github.com/boundwright/Boundwright/issues/110) · [issue #117](https://github.com/boundwright/Boundwright/issues/117) deployment evidence · [issue #94](https://github.com/boundwright/Boundwright/issues/94)                                                                                   |
+| **Verification** | [PiRpcAgentRuntimeTests](../../tests/unit/Boundwright.Supervisor.Tests/PiRpcAgentRuntimeTests.cs) · [SteerKeyTests](../../tests/unit/Boundwright.Contracts.Tests/SteerKeyTests.cs) · [SupervisorRuntimeOptionsTests](../../tests/unit/Boundwright.Supervisor.Tests/SupervisorRuntimeOptionsTests.cs) · [verify-agent-image.sh](../../scripts/m0/verify-agent-image.sh) · [FakeSteerExtension](../../tests/unit/Boundwright.Supervisor.Tests/FakeSteerExtension.cs) |
 
 ## Context
 
@@ -32,7 +32,7 @@ The repository evaluated the options named by the issue:
   authenticated call that the Supervisor can make per instruction.
 
 The issue's own instruction is to choose and record the decision. This ADR chooses a **first-party, pinned extension**
-shipped inside the `@forge-fleet/agent` package at [`images/agent-pi/agent`](../../images/agent-pi/agent) as
+shipped inside the `@boundwright/agent` package at [`images/agent-pi/agent`](../../images/agent-pi/agent) as
 `steer.mjs`. It is Apache-2.0, the repository's license, contains no copied third-party code, and therefore adds no
 redistribution notice. `agit` (MIT) and Steermate (Apache-2.0) remain compatible reference implementations; the image does not
 redistribute either.
@@ -47,10 +47,10 @@ loopback `http(s)` URL with an explicit port, requires a well-formed attempt ste
 file in the session's existing `0700` agent directory, and starts Pi with the package loaded by an explicit `-e`
 path. A missing package leaves the session queue-only before a key file or channel environment exists; the adapter
 does not probe a listener that Pi never loaded. The module is installed in the image at
-`/opt/forge-fleet/agent/steer.mjs` inside a root-owned package, and neither file nor directory is writable by the agent.
+`/opt/boundwright/agent/steer.mjs` inside a root-owned package, and neither file nor directory is writable by the agent.
 
-The extension receives three non-secret values in its environment: `FORGEFLEET_STEER_PORT`,
-`FORGEFLEET_STEER_KEY_FILE`, and `FORGEFLEET_STEER_KEY_HEADER` (from `Steering:KeyHeader`). It reads the key file
+The extension receives three non-secret values in its environment: `BOUNDWRIGHT_STEER_PORT`,
+`BOUNDWRIGHT_STEER_KEY_FILE`, and `BOUNDWRIGHT_STEER_KEY_HEADER` (from `Steering:KeyHeader`). It reads the key file
 once, unlinks it, and serves only `GET /healthz` and `POST /steer` on `127.0.0.1`. The raw key is never in the image, `models.json`, an event, an audit row, or a log line. It is not placed
 in an environment value, because a command the model runs inherits that environment.
 
@@ -121,7 +121,7 @@ port 80 or 443. The extension is loaded with `-e` rather than discovered from a 
   by the agent, beside the existing `pi --version` assertion.
 - The Control Plane's lease response gains a credential-shaped field. It is not stored in a row, is redacted from
   record rendering, and is re-minted on every claim.
-- A real-provider mid-turn steer is still not demonstrated, so [issue #117](https://github.com/forge-fleet/forge-fleet/issues/117)
+- A real-provider mid-turn steer is still not demonstrated, so [issue #117](https://github.com/boundwright/Boundwright/issues/117)
   tracks the Kubernetes deployment evidence; issue #110 closes with the adapter and image work. The tests drive a
   loopback extension stub and a scripted Pi, proving the HTTP path, extension key refusal, capability change,
   no-stdin rule, and no-fallback rule. The nightly real-Pi smoke remains the place to prove a provider-side turn
@@ -129,7 +129,7 @@ port 80 or 443. The extension is loaded with `-e` rather than discovered from a 
 
 ## Verification
 
-`dotnet test ForgeFleet.sln`, with these tests failing without the change:
+`dotnet test Boundwright.sln`, with these tests failing without the change:
 
 - `Immediate_WhenTheExtensionIsReachable_IsAppliedThroughTheChannel_AndNeverReachesStdin` starts a loopback extension
   stub, observes `-e` and the non-secret environment values, asserts `session.Capabilities` and
@@ -166,7 +166,7 @@ port 80 or 443. The extension is loaded with `-e` rather than discovered from a 
   well-formed key on each claim and does not repeat it on a re-claim. `CredentialRecordRenderingTests` and
   `WorkerLeaseRenderingTests` assert neither lease record prints it; `RuntimeCredentialRenderingTests` covers
   `AgentTask` and `AgentRunAssignment`.
-- `scripts/m0/verify-agent-image.sh` asserts the image's `@forge-fleet/agent` package version equals the Dockerfile
+- `scripts/m0/verify-agent-image.sh` asserts the image's `@boundwright/agent` package version equals the Dockerfile
   pin, `node --check` accepts every module in it (`steer.mjs` among them), every path is root-owned with no symlinks,
   and no file or directory is writable by uid 10001. It also keeps the existing no-secret scan, so the extension
   cannot carry a key into the image.

@@ -1,6 +1,6 @@
 # Drive Pi from the sidecar over the Pod loopback
 
-The recipe that proves [issue #124](https://github.com/forge-fleet/forge-fleet/issues/124) end to end: two
+The recipe that proves [issue #124](https://github.com/boundwright/Boundwright/issues/124) end to end: two
 containers in one network namespace, where a Supervisor-shaped client reaches Pi through the bridge in the
 agent container at `127.0.0.1` — the shape the Worker's Job template will use
 ([ADR-0045](../../docs/adr/0045-lease-owner-and-supervisor-transport.md)).
@@ -51,7 +51,7 @@ dry run. On a cluster whose kubelet shares this Docker's image store — Docker 
 ## The shared volume
 
 The Supervisor writes the attempt's `models.json` and steer key; Pi reads them from the other container. Both
-mount one emptyDir at `/var/run/forge-fleet/agent`, and the Supervisor is configured with
+mount one emptyDir at `/var/run/boundwright/agent`, and the Supervisor is configured with
 `SharedVolumePath` and `AgentDirectoryPath` pointing at it, so the start frame names a path Pi can open rather than
 the Supervisor's own `/tmp`. The Docker recipe mirrors this: a host directory is bind-mounted at that path, so the
 probe proves the same file is reachable under the path the frame carries.

@@ -1,4 +1,4 @@
-# Forge Fleet agent image: .NET.
+# Boundwright agent image: .NET.
 #
 # The shared base — Pi, gh, git, the shell, the entrypoint — plus the .NET SDK. Nothing is copied
 # from images/agent-pi/Dockerfile; this file starts from that image, so the Pi pin and the entrypoint
@@ -6,7 +6,7 @@
 #
 # Build the base first, because this file names it:
 #
-#   docker build --tag forgefleet/agent-pi-base:local images/agent-pi
+#   docker build --tag boundwright/agent-pi-base:local images/agent-pi
 #   docker build --tag agent-pi-dotnet images/agent-pi-dotnet
 #
 # --build-arg BASE_IMAGE=... names a different base, which is how CI passes a base it just built for
@@ -19,7 +19,7 @@
 # The default names a local build tag, never `latest`: a floating tag makes a rebuild silently pick
 # up a different base, and a Dockerfile that resolves differently on two days is not reproducible.
 # CI always passes an explicit digest through --build-arg.
-ARG BASE_IMAGE=forgefleet/agent-pi-base:local
+ARG BASE_IMAGE=boundwright/agent-pi-base:local
 # .NET SDK 11.0 (linux/amd64 + linux/arm64 index), pinned to what the tag resolves to today.
 # images/gateway carries an older digest for the same tag; that bump is its own change, and this file
 # does not copy a stale pin just to look consistent.

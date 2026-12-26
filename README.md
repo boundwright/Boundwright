@@ -1,8 +1,10 @@
-# Forge Fleet
+![Boundwright — Autonomy within boundaries. Kubernetes-native control plane for AI coding agents](docs/branding/readme-banner.png)
+
+# Boundwright
 
 **Self-hosted, Kubernetes-native execution platform for autonomous software engineering teams.**
 
-Forge Fleet is not another coding agent. It is the control plane that *runs* existing agents —
+Boundwright is not another coding agent. It is the control plane that *runs* existing agents —
 Copilot CLI and friends — inside bounded, disposable environments, and governs what they may
 spend, reach, and change. Bring your own agent, your own model, your own Kubernetes.
 
@@ -19,7 +21,7 @@ spend, reach, and change. Bring your own agent, your own model, your own Kuberne
 
 An autonomous agent running with the same credentials, network access, and lifetime as a human
 developer is an unbounded risk: it can spend an unknown amount on a model, reach any host it likes,
-and never stop. Forge Fleet makes every work attempt a **bounded unit**:
+and never stop. Boundwright makes every work attempt a **bounded unit**:
 
 - **Bounded authority** — an attempt gets short-lived, scope-limited credentials, never a provider
   key and never a cluster admin.
@@ -141,14 +143,14 @@ no kubeconfig, and no provider key — and every external request it makes is fi
 
 | Component                  | Where          | Responsibility                                                                                                                   |
 | -------------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `ForgeFleet.ControlPlane`  | Cloud          | Runs, commands, leases, workers, and the durable per-run event log.                                                              |
-| `ForgeFleet.Console`       | Browser        | React operator console: project task list and task detail with run timeline, events, commands, and permission-driven steer/kill. |
-| `ForgeFleet.LlmGateway`    | Cloud          | Attempt-scoped tokens, budget reserve/reconcile, per-credential request caps, usage records.                                     |
-| `ForgeFleet.Worker`        | Cluster        | Registers, claims a lease, provisions the attempt namespace, pulls commands, drains and deregisters.                             |
-| `ForgeFleet.Workspace.Api` | Cluster        | Fixed-template workspace operations — no arbitrary PodSpec. *(stub)*                                                             |
-| `ForgeFleet.Workspace.Cli` | Cluster        | Agent-facing CLI. *(stub)*                                                                                                       |
-| `ForgeFleet.Integrations`  | Cloud          | GitHub App JWT → short-lived, allowlisted installation tokens.                                                                   |
-| `ForgeFleet.Contracts`     | Shared library | Domain model, state machine, budget arithmetic, adapter interface. No I/O, no package references.                                |
+| `Boundwright.ControlPlane`  | Cloud          | Runs, commands, leases, workers, and the durable per-run event log.                                                              |
+| `Boundwright.Console`       | Browser        | React operator console: project task list and task detail with run timeline, events, commands, and permission-driven steer/kill. |
+| `Boundwright.LlmGateway`    | Cloud          | Attempt-scoped tokens, budget reserve/reconcile, per-credential request caps, usage records.                                     |
+| `Boundwright.Worker`        | Cluster        | Registers, claims a lease, provisions the attempt namespace, pulls commands, drains and deregisters.                             |
+| `Boundwright.Workspace.Api` | Cluster        | Fixed-template workspace operations — no arbitrary PodSpec. *(stub)*                                                             |
+| `Boundwright.Workspace.Cli` | Cluster        | Agent-facing CLI. *(stub)*                                                                                                       |
+| `Boundwright.Integrations`  | Cloud          | GitHub App JWT → short-lived, allowlisted installation tokens.                                                                   |
+| `Boundwright.Contracts`     | Shared library | Domain model, state machine, budget arithmetic, adapter interface. No I/O, no package references.                                |
 
 ## What runs today
 
@@ -183,9 +185,9 @@ K3s is **not** needed for the current skeleton or the M0 checks.
 ### Build, test, format
 
 ```bash
-dotnet build ForgeFleet.sln -warnaserror
-dotnet test  ForgeFleet.sln
-dotnet format ForgeFleet.sln --verify-no-changes
+dotnet build Boundwright.sln -warnaserror
+dotnet test  Boundwright.sln
+dotnet format Boundwright.sln --verify-no-changes
 ```
 
 All three must be clean; CI runs exactly these, plus a changed-files analyzer gate. Build output goes
@@ -219,9 +221,9 @@ Development uses locally issued JWTs; create one from the project directory and 
 token:
 
 ```bash
-cd src/ForgeFleet.ControlPlane
+cd src/Boundwright.ControlPlane
 dotnet user-jwts create --name local-operator \
-  --audience forgefleet-control-plane --valid-for 1h
+  --audience boundwright-control-plane --valid-for 1h
 ```
 
 Then create a run against `http://localhost:5031`, start the Worker with a token whose subject is its
@@ -230,14 +232,14 @@ grants, and GitHub App configuration — is in [docs/dev-setup.md](docs/dev-setu
 
 ### Operator console
 
-The React console in `src/ForgeFleet.Console` lists a project's tasks and opens a task detail page with
+The React console in `src/Boundwright.Console` lists a project's tasks and opens a task detail page with
 the run timeline, event history, command delivery status, and the actions the API's
 `command-permissions` read allows. It signs in at `POST /v1/auth/login`, which sets an `HttpOnly`
 session cookie; a `401` from any later read returns it to sign-in. Run it against the Control Plane in another
 terminal:
 
 ```bash
-cd src/ForgeFleet.Console
+cd src/Boundwright.Console
 npm ci
 npm run dev                    # proxies /v1 to http://127.0.0.1:5031
 ```
@@ -246,7 +248,7 @@ npm run dev                    # proxies /v1 to http://127.0.0.1:5031
 
 The Control Plane checks the user in `control_plane.users` and sets an `HttpOnly` session cookie, so a reload stays
 signed in and the page never reads the token ([ADR-0048](docs/adr/0048-console-session-cookie.md)). Put a local operator and its
-password in the ignored `src/ForgeFleet.ControlPlane/appsettings.local.json` (see
+password in the ignored `src/Boundwright.ControlPlane/appsettings.local.json` (see
 [dev-setup](docs/dev-setup.md#operator-console-sign-in)); the Development signing key is the one
 `dotnet user-jwts` owns. The production issuer remains deferred ([ADR-0003](docs/adr/0003-development-jwt-authentication.md)).
 
@@ -274,7 +276,7 @@ state-to-action table. It polls the run, events, and commands, so a `Kill` updat
 without a reload, and a command's delivery status advances from `Accepted` through the adapter's
 `Applied`. A stale live lease renders the run as offline. The Control Plane image serves the Vite
 build as `wwwroot`, so a deployed console and API share one origin; the
-[control-plane chart](charts/forgefleet-control-plane/README.md) is the in-cluster form of that choice.
+[control-plane chart](charts/boundwright-control-plane/README.md) is the in-cluster form of that choice.
 
 To see only the analyzer findings your change introduced, the way your IDE shows them:
 
@@ -307,7 +309,7 @@ will not do, and a Python *project* still gets its own flavour image the way .NE
 own work — both are offline and need no cluster. It is pinned by version and per-architecture
 checksum, like `gh`, and the build fails if the resolved version drifts.
 
-The base also carries the `@forge-fleet/agent` app at `images/agent-pi/agent`: one Node package with two
+The base also carries the `@boundwright/agent` app at `images/agent-pi/agent`: one Node package with two
 process roles. The **bridge** starts Pi as its child and exposes the adapter's JSONL protocol on the Pod's
 loopback, so a sidecar Supervisor with a separate PID namespace can drive it
 ([ADR-0045](docs/adr/0045-lease-owner-and-supervisor-transport.md)); the **steering extension** is the module
@@ -329,13 +331,13 @@ own child, the in-container shape) or `Bridge` (the agent container's loopback b
 ```bash
 # The Supervisor, built on its own. The repository is a named context: this directory is the
 # default one, and the SDK stage needs the source tree.
-docker buildx build --build-context repo="$PWD" -t forgefleet/supervisor:local images/supervisor
+docker buildx build --build-context repo="$PWD" -t boundwright/supervisor:local images/supervisor
 
 # The agent base: Pi, gh, git, a shell — no Supervisor and no SDK.
-docker build -t forgefleet/agent-pi-base:local images/agent-pi
+docker build -t boundwright/agent-pi-base:local images/agent-pi
 
 # Pick a flavour.
-docker build --build-arg BASE_IMAGE=forgefleet/agent-pi-base:local \
+docker build --build-arg BASE_IMAGE=boundwright/agent-pi-base:local \
   -t agent-pi-java images/agent-pi-java
 ```
 
@@ -384,7 +386,7 @@ of these are required — there is no default endpoint or model:
 | `PI_MODEL`                            | Model id. Required only when generating.                                           |
 | `PI_CONTEXT_WINDOW`                   | Context window in tokens. Optional; unset leaves Pi's default of 128000.           |
 | `PI_MAX_OUTPUT_TOKENS`                | Maximum output tokens. Optional; unset leaves Pi's default of 16384.               |
-| `PI_PROVIDER_ID`                      | Provider id written into the generated `models.json`. Defaults to `forge-fleet`.   |
+| `PI_PROVIDER_ID`                      | Provider id written into the generated `models.json`. Defaults to `boundwright`.   |
 | `PI_CODING_AGENT_DIR`                 | Use this config directory instead of generating one.                               |
 | `REPOSITORY_URL`, `REPOSITORY_BRANCH` | Clone into the workspace on first start; a second start reuses it.                 |
 | `GITHUB_TOKEN`                        | Installation token for `git` and `gh`. Never passed to Pi as its model credential. |
@@ -426,7 +428,7 @@ error. It is a model capability, not a budget grant — the Gateway still caps a
 at `LlmGateway:InputTokenLimitPerAttempt` (500000 by default), so one 262144-token request spends over
 half of it. Both variables are validated as positive integers and a malformed value refuses to start.
 
-Published builds are `ghcr.io/forge-fleet/forge-fleet/agent-pi[-dotnet|-java][:<sha>|:latest]`, from
+Published builds are `ghcr.io/boundwright/boundwright/agent-pi[-dotnet|-java][:<sha>|:latest]`, from
 `main` only, and only the images a merge actually affects are rebuilt.
 
 A published package starts **private**, which inherits from the repository's *access* but not its
@@ -436,22 +438,22 @@ until package visibility is set to public in the package's settings:
 ```bash
 gh auth refresh -s read:packages          # add the scope to your existing gh token
 gh auth token | docker login ghcr.io -u "$(gh api user --jq .login)" --password-stdin
-docker pull ghcr.io/forge-fleet/forge-fleet/agent-pi-dotnet:latest
-docker run --rm --entrypoint dotnet ghcr.io/forge-fleet/forge-fleet/agent-pi-dotnet:latest --version
+docker pull ghcr.io/boundwright/boundwright/agent-pi-dotnet:latest
+docker run --rm --entrypoint dotnet ghcr.io/boundwright/boundwright/agent-pi-dotnet:latest --version
 ```
 
-The image runs the agent, not a Forge Fleet task: the Supervisor is its own image, not a layer here, so
+The image runs the agent, not a Boundwright task: the Supervisor is its own image, not a layer here, so
 nothing in an agent image has a Control Plane client or a lease. What you can exercise is the image
 contract — Pi answering a prompt, the .NET SDK building a project in a mounted workspace, and the bridge
 carrying a JSONL exchange from a second container in the same network namespace
 ([examples/pod-loopback](examples/pod-loopback)). The assigned-mode lease hand-over and the Kubernetes Job
-are [#87](https://github.com/forge-fleet/forge-fleet/issues/87) and [#74](https://github.com/forge-fleet/forge-fleet/issues/74).
+are [#87](https://github.com/boundwright/Boundwright/issues/87) and [#74](https://github.com/boundwright/Boundwright/issues/74).
 
 ### Local cluster
 
 ```bash
 make vm-create     # Lima VM with Ubuntu + K3s on Apple Silicon
-make kubeconfig    # install the forgefleet kubectl context
+make kubeconfig    # install the boundwright kubectl context
 make doctor        # verify VM, arch, disk, memory, K3s
 ```
 
@@ -460,13 +462,13 @@ See [docs/guides/local-macos-k3s.md](docs/guides/local-macos-k3s.md).
 ## Repository layout
 
 ```
-src/ForgeFleet.Contracts       domain model and invariants (no I/O)
-src/ForgeFleet.ControlPlane    run API, leases, commands, events
-src/ForgeFleet.LlmGateway      budget enforcement and metering
-src/ForgeFleet.Worker          lease holder inside the cluster
-src/ForgeFleet.Workspace.Api   fixed-template workspace operations (stub)
-src/ForgeFleet.Workspace.Cli   agent-facing CLI (stub)
-src/ForgeFleet.Integrations    GitHub App token minting
+src/Boundwright.Contracts       domain model and invariants (no I/O)
+src/Boundwright.ControlPlane    run API, leases, commands, events
+src/Boundwright.LlmGateway      budget enforcement and metering
+src/Boundwright.Worker          lease holder inside the cluster
+src/Boundwright.Workspace.Api   fixed-template workspace operations (stub)
+src/Boundwright.Workspace.Cli   agent-facing CLI (stub)
+src/Boundwright.Integrations    GitHub App token minting
 images/                        gateway, BuildKit sandbox, and agent (Pi) images
 charts/                        Helm charts: platform foundation, egress proxy, LLM Gateway policies
 deploy/                        EgressProfile CRD and profile catalogue
@@ -506,9 +508,9 @@ Estimates and acceptance criteria are in [SPEC §21](SPEC.md#21-roadmap) and
 ## Contributing
 
 Read [AGENTS.md](AGENTS.md) first — it is the working agreement for humans and agents alike. In short:
-find the requirement ID in the spec, put shared vocabulary in `ForgeFleet.Contracts` with tests, keep
+find the requirement ID in the spec, put shared vocabulary in `Boundwright.Contracts` with tests, keep
 I/O in the host project, and do not claim a capability works unless something tests it.
 
 ## License
 
-[Apache-2.0](LICENSE). "Forge Fleet" is a working title and has not been trademark-checked.
+[Apache-2.0](LICENSE). "Boundwright" has not been trademark-checked.

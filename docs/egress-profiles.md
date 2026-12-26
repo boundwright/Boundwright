@@ -5,7 +5,7 @@
 | **Status**  | Proposed specification, v0.1 — model implemented in `Contracts`; proxy chart exists with an asserted deny-by-default base, no per-workload identity or cluster deployment                                                                                             |
 | **Spec**    | [§17 Security](../SPEC.md#17-security-and-managed-egress) · [§18 Egress profiles](../SPEC.md#18-egress-profiles-and-credentials) · [§13.1 CLI](../SPEC.md#131-cli-contract) · [SEC-03, SEC-04](../SPEC.md#17-security-and-managed-egress)                             |
 | **Related** | [Infrastructure management](architecture/infrastructure-management.md) · [Local macOS/K3s guide](guides/local-macos-k3s.md) · [Threat model](security/threat-model.md) · [ADR-0013](adr/0013-argocd-gitops.md)                                                        |
-| **Code**    | [src/ForgeFleet.Contracts/Egress](../src/ForgeFleet.Contracts/Egress) · [charts/forgefleet-egress](../charts/forgefleet-egress/README.md) · [deploy/egress-profiles](../deploy/egress-profiles) · [deploy/crds/egressprofile.yaml](../deploy/crds/egressprofile.yaml) |
+| **Code**    | [src/Boundwright.Contracts/Egress](../src/Boundwright.Contracts/Egress) · [charts/boundwright-egress](../charts/boundwright-egress/README.md) · [deploy/egress-profiles](../deploy/egress-profiles) · [deploy/crds/egressprofile.yaml](../deploy/crds/egressprofile.yaml) |
 
 **Scope:** Kubernetes execution environments, outbound network access, domain catalogs, temporary access approvals, and policy enforcement.
 
@@ -13,10 +13,10 @@
 every profile, so a typo in a domain or field fails before it reaches a cluster.
 
 **What exists today.** The profile model, inheritance resolution, domain matching, and the Squid
-ACL compiler are implemented in [Contracts](../src/ForgeFleet.Contracts/Egress) and unit-tested; the
+ACL compiler are implemented in [Contracts](../src/Boundwright.Contracts/Egress) and unit-tested; the
 starter catalogue is the YAML under [deploy/egress-profiles](../deploy/egress-profiles) and validates
 against [the CRD](../deploy/crds/egressprofile.yaml). The enforcing proxy exists as a chart,
-[charts/forgefleet-egress](../charts/forgefleet-egress/README.md): a deny-by-default Squid that
+[charts/boundwright-egress](../charts/boundwright-egress/README.md): a deny-by-default Squid that
 loads a compiled ACL and whose rendered security properties and fail-closed base policy are asserted
 by `make egress-chart-check`. **Nothing deploys it to a cluster yet, and it serves one designated
 policy rather than one per workload** — per-workload identity and the reconciler that would apply
@@ -26,7 +26,7 @@ agent has working egress today; the chart is the piece that will admit the allow
 
 ## 1. Purpose
 
-ForgeFleet provides autonomous coding agents with isolated development environments. Agents can execute arbitrary commands using tools such as Copilot CLI, Git, GitHub CLI, curl, language runtimes, package managers, and browsers.
+boundwright provides autonomous coding agents with isolated development environments. Agents can execute arbitrary commands using tools such as Copilot CLI, Git, GitHub CLI, curl, language runtimes, package managers, and browsers.
 
 An agent must be able to access the resources required to complete its task without receiving unrestricted internet access. Egress restrictions must be enforced outside the agent process and must apply regardless of the tool, protocol implementation, or environment variables used by the agent.
 
@@ -108,7 +108,7 @@ Rules must use canonical DNS names. Exact matches are the default; an explicitly
 ### 3.2 Proposed profile contract
 
 ```yaml
-apiVersion: forgefleet.io/v1alpha1
+apiVersion: boundwright.io/v1alpha1
 kind: EgressProfile
 metadata:
   name: dotnet-developer
@@ -129,7 +129,7 @@ spec:
     logDenied: true
 ```
 
-This is a proposed ForgeFleet API/CRD, not a built-in Kubernetes resource. The API group is illustrative and should be finalized before a public release. Global private-network restrictions and mandatory denials are enforced separately and cannot be disabled through this object.
+This is a proposed boundwright API/CRD, not a built-in Kubernetes resource. The API group is illustrative and should be finalized before a public release. Global private-network restrictions and mandatory denials are enforced separately and cannot be disabled through this object.
 
 Ports in an inherited profile cannot widen installation-level permitted ports. If future profiles require destination-specific ports, represent them as explicit `(hostname, protocol, port)` rules rather than merging independent lists of ports and domains.
 
@@ -315,12 +315,12 @@ Restricted DNS and controller-mediated browser access must be allowed separately
 ## 7. Workload Configuration Examples
 
 ```yaml
-apiVersion: forgefleet.io/v1alpha1
+apiVersion: boundwright.io/v1alpha1
 kind: AgentDefinition
 metadata:
   name: dotnet-developer
 spec:
-  image: ghcr.io/forge-fleet/agent-dotnet
+  image: ghcr.io/boundwright/agent-dotnet
   network:
     egressProfiles:
       - dotnet-developer
@@ -329,7 +329,7 @@ spec:
 ```
 
 ```yaml
-apiVersion: forgefleet.io/v1alpha1
+apiVersion: boundwright.io/v1alpha1
 kind: EgressProfile
 metadata:
   name: packages-nuget
@@ -342,7 +342,7 @@ spec:
 ```
 
 ```yaml
-apiVersion: forgefleet.io/v1alpha1
+apiVersion: boundwright.io/v1alpha1
 kind: EgressProfile
 metadata:
   name: offline
@@ -439,14 +439,14 @@ An approval is not active until the enforcement component acknowledges the relev
 | Component                                                                  | Owner                                                       |
 | -------------------------------------------------------------------------- | ----------------------------------------------------------- |
 | Proxy deployment, service, baseline config, and global security foundation | Argo CD / installation administrator                        |
-| Public starter profile catalog                                             | ForgeFleet maintainers                                      |
+| Public starter profile catalog                                             | boundwright maintainers                                      |
 | Installation-specific mandatory restrictions                               | Installation administrator via trusted GitOps configuration |
 | Profile assignments and approved dynamic grants                            | Control Plane                                               |
-| Effective workload policy and application status                           | ForgeFleet Egress Policy Reconciler                         |
-| Workspace NetworkPolicies and lifecycle                                    | ForgeFleet Worker Controller                                |
+| Effective workload policy and application status                           | boundwright Egress Policy Reconciler                         |
+| Workspace NetworkPolicies and lifecycle                                    | boundwright Worker Controller                                |
 | Actual connection enforcement                                              | Proxy, network implementation, and infrastructure firewall  |
 
-Argo CD and dynamic ForgeFleet controllers must not reconcile the same mutable resource. Static proxy configuration and dynamic ACL data must have separate ownership. Agents must not have access to GitOps credentials or policy-administration APIs.
+Argo CD and dynamic boundwright controllers must not reconcile the same mutable resource. Static proxy configuration and dynamic ACL data must have separate ownership. Agents must not have access to GitOps credentials or policy-administration APIs.
 
 **Profiles are not assigned in chart code.** The Helm chart owns the proxy Deployment and its
 baseline configuration; the catalogue lives in Git; assigning profiles to a run is Control Plane
@@ -514,7 +514,7 @@ Suggested metrics include denied connection count, requests awaiting approval, a
 The public product repository contains the generic, reusable starter catalog and its tests:
 
 ```text
-forge-fleet/
+boundwright/
   deploy/crds/egressprofile.yaml
   deploy/egress-profiles/
     github.yaml
@@ -550,7 +550,7 @@ forge-fleet/
 The private operational repository may contain installation-specific restrictions and overrides:
 
 ```text
-forge-fleet-ops/
+boundwright-ops/
   policies/egress/
     global-restrictions.yaml
     custom-profiles.yaml

@@ -19,7 +19,7 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 context="$repo_root/images/supervisor"
-image="forgefleet/supervisor:verify"
+image="boundwright/supervisor:verify"
 
 multiarch=false
 if [[ "${1:-}" == "--multiarch" ]]; then
@@ -51,7 +51,7 @@ echo "== the image configures Pi, and the host reads that file"
 # placed there is the one it binds. The alternative — overriding the adapter and observing a refusal — would prove
 # only that the catalog knows the name, not that the shipped file was read.
 adapter="$(docker run --rm --entrypoint sh "$image" -c \
-    "sed -n 's/.*\"Adapter\": *\"\([A-Za-z]*\)\".*/\1/p' /opt/forge-fleet/supervisor/appsettings.json")"
+    "sed -n 's/.*\"Adapter\": *\"\([A-Za-z]*\)\".*/\1/p' /opt/boundwright/supervisor/appsettings.json")"
 if [[ "$adapter" == "Pi" ]]; then
     pass "the shipped appsettings.json selects the ${adapter} adapter"
 else
@@ -60,7 +60,7 @@ fi
 probe="$(timeout 20 docker run --rm -e Supervisor__ControlPlane__BaseUrl=http://127.0.0.1:9 \
     -e Supervisor__ControlPlane__Token=x "$image" 2>&1 || true)"
 case "$probe" in
-    *"Content root path: /opt/forge-fleet/supervisor"*) pass "the host reads that directory as its content root" ;;
+    *"Content root path: /opt/boundwright/supervisor"*) pass "the host reads that directory as its content root" ;;
     *) fail "the content root is not the shipped directory: $(tr '\n' ';' <<<"${probe:0:400}")" ;;
 esac
 

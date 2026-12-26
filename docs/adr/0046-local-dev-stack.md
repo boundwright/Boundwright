@@ -5,12 +5,12 @@
 | **Status**       | Accepted (PoC)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | **Date**         | 2026-12-10                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | **Spec**         | [§13 Deployment topology](../../SPEC.md#13-deployment-topology-and-sizing) · [§9.1 Capabilities](../../SPEC.md#91-capabilities-and-authorization) · [§19 LC-09](../../SPEC.md#202-lifecycle-lc) · [§27 Contract status](../../SPEC.md#27-contract-status)                                                                                                                                                                                                                                             |
-| **Related**      | [ADR-0003](0003-development-jwt-authentication.md) the Development issuer · [ADR-0023](0023-durable-agent-event-log.md) the event log · [ADR-0016](0016-cancel-and-failure-charge-the-reservation.md) and [ADR-0017](0017-lapsed-lease-holds-the-reservation.md) restart safety in the Gateway · [ADR-0044](0044-supervisor-is-a-separate-image.md) the agent is a container, not a host process · [issue #118](https://github.com/forge-fleet/forge-fleet/issues/118) · [dev-setup](../dev-setup.md) |
+| **Related**      | [ADR-0003](0003-development-jwt-authentication.md) the Development issuer · [ADR-0023](0023-durable-agent-event-log.md) the event log · [ADR-0016](0016-cancel-and-failure-charge-the-reservation.md) and [ADR-0017](0017-lapsed-lease-holds-the-reservation.md) restart safety in the Gateway · [ADR-0044](0044-supervisor-is-a-separate-image.md) the agent is a container, not a host process · [issue #118](https://github.com/boundwright/Boundwright/issues/118) · [dev-setup](../dev-setup.md) |
 | **Verification** | `make dev-stack` on a clean clone, then the transcript in [dev-setup § Local stack](../dev-setup.md#local-stack): sign in at the console and read the operator's project's task list. `make dev-stack-status` reports each process. The C# `users` command has no dedicated test class; its rules are the host's own startup validation (`ConsoleCredentialRules`), exercised by `LoginEndpointTests`.                                                                                                |
 
 ## Context
 
-Issue [#118](https://github.com/forge-fleet/forge-fleet/issues/118) asks for one command that starts the four trusted
+Issue [#118](https://github.com/boundwright/Boundwright/issues/118) asks for one command that starts the four trusted
 components a developer iterates on — PostgreSQL, the Control Plane, the LLM Gateway, and the Console — and stops and
 reports them. Two requirements narrow the shape before any tool is compared:
 
@@ -40,7 +40,7 @@ probe before it reports started. It also owns the two decisions a hand-run proce
 ### One configuration source per setting
 
 A host run outside the stack reads its project's `appsettings.local.json`. Inside the stack, every setting is an
-environment variable the script sets, and the script exports `FORGEFLEET_DEV_STACK=1`, which
+environment variable the script sets, and the script exports `boundwright_DEV_STACK=1`, which
 [`LocalSettingsFileExtensions.ShouldLoad`](../../src/Shared/LocalSettingsFileExtensions.cs) reads to skip the file
 entirely. Configuration is added in provider order and the file would otherwise win over the environment, so loading
 both would let a stale local file silently override the stack — the drift between the two paths this issue forbids.
@@ -58,8 +58,8 @@ restart keeps the credential. The decision and its rejected alternatives are
 
 [ADR-0044](0044-supervisor-is-a-separate-image.md) made the Supervisor its own container in an attempt Pod, and the
 repository URL arrives in the lease. A compose service that ran `pi` would be a fourth way to start an agent that
-bypasses the lease. The stack starts no agent, no Supervisor, and no Job; that path is [issue #87](https://github.com/forge-fleet/forge-fleet/issues/87)
-and [issue #76](https://github.com/forge-fleet/forge-fleet/issues/76).
+bypasses the lease. The stack starts no agent, no Supervisor, and no Job; that path is [issue #87](https://github.com/boundwright/Boundwright/issues/87)
+and [issue #76](https://github.com/boundwright/Boundwright/issues/76).
 
 ### Restart is safe, and reset is not
 
@@ -88,7 +88,7 @@ deletes `.dev/`; the script says so before it does it, and the Make target exist
 - The script is the one place that knows the development ports. `VITE_CONTROL_PLANE_URL` overrides the Console's
   default so a change to the Control Plane port is a one-line change here rather than two.
 - The `users` verb is a developer command inside the Control Plane binary. It costs one early dispatch in
-  [`Program.cs`](../../src/ForgeFleet.ControlPlane/Program.cs), and it means a credential can only be written by the
+  [`Program.cs`](../../src/Boundwright.ControlPlane/Program.cs), and it means a credential can only be written by the
   same assembly that validates it. It is not an endpoint and is not reachable over HTTP.
 - Nothing here is deployed. The stack is Development-only, and the compose file's only published port is on
   loopback.

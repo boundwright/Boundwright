@@ -44,7 +44,7 @@ chart itself — those belong to the Argo CD manifests in `infrastructure/gitops
 charts also install into an existing cluster that has no GitOps controller.
 
 **Two repositories, one owner per object.** The public product repository holds templates and
-defaults; a private `forge-fleet-ops` repository holds the installation's desired revisions,
+defaults; a private `boundwright-ops` repository holds the installation's desired revisions,
 overrides, and policy. A single Kubernetes object has exactly one owner of desired state
 ([infrastructure management §6](../architecture/infrastructure-management.md#6-ownership-and-source-of-truth)),
 because a Control-Plane-owned revision and a Git-owned object reconciled by two controllers is the

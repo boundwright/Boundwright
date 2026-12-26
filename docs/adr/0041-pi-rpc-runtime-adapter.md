@@ -5,15 +5,15 @@
 | **Status**       | Accepted (PoC scope); superseded in part by [ADR-0043](0043-pi-immediate-steering-extension-channel.md)                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | **Date**         | 2026-12-10                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | **Spec**         | [§16.3 Steering modes](../../SPEC.md#163-steering-modes) · [§16.7 Supervisor and runtime adapter](../../SPEC.md#167-agent-supervisor-and-runtime-adapter-net) · [§21 Roadmap](../../SPEC.md#21-roadmap) · [§15 LLM Gateway](../../SPEC.md#15-llm-gateway-and-budget-accounting) · [§27 Contract status](../../SPEC.md#27-contract-status)                                                                                                                                                                                                                                                      |
-| **Related**      | [ADR-0029](0029-supervisor-fake-runtime-adapter.md) the Supervisor and its fake adapter · [ADR-0008](0008-attempt-scoped-llm-tokens.md) attempt-scoped tokens · [ADR-0040](0040-the-llm-gateway-is-a-direct-attempt-peer.md) the Gateway as the attempt's peer · ADR-0006 the open Copilot SDK/CLI decision · [issue #94](https://github.com/forge-fleet/forge-fleet/issues/94)                                                                                                                                                                                                      |
-| **Verification** | [PiRpcAgentRuntimeTests](../../tests/unit/ForgeFleet.Supervisor.Tests/PiRpcAgentRuntimeTests.cs) · [PiRpcJsonLineReaderTests](../../tests/unit/ForgeFleet.Supervisor.Tests/PiRpcJsonLineReaderTests.cs) · [SupervisorRuntimeOptionsTests](../../tests/unit/ForgeFleet.Supervisor.Tests/SupervisorRuntimeOptionsTests.cs) · [FakeAgentRuntimeTests](../../tests/unit/ForgeFleet.Supervisor.Tests/FakeAgentRuntimeTests.cs) · [SupervisorLoopTests](../../tests/unit/ForgeFleet.Supervisor.Tests/SupervisorLoopTests.cs) |
+| **Related**      | [ADR-0029](0029-supervisor-fake-runtime-adapter.md) the Supervisor and its fake adapter · [ADR-0008](0008-attempt-scoped-llm-tokens.md) attempt-scoped tokens · [ADR-0040](0040-the-llm-gateway-is-a-direct-attempt-peer.md) the Gateway as the attempt's peer · ADR-0006 the open Copilot SDK/CLI decision · [issue #94](https://github.com/boundwright/Boundwright/issues/94)                                                                                                                                                                                                      |
+| **Verification** | [PiRpcAgentRuntimeTests](../../tests/unit/Boundwright.Supervisor.Tests/PiRpcAgentRuntimeTests.cs) · [PiRpcJsonLineReaderTests](../../tests/unit/Boundwright.Supervisor.Tests/PiRpcJsonLineReaderTests.cs) · [SupervisorRuntimeOptionsTests](../../tests/unit/Boundwright.Supervisor.Tests/SupervisorRuntimeOptionsTests.cs) · [FakeAgentRuntimeTests](../../tests/unit/Boundwright.Supervisor.Tests/FakeAgentRuntimeTests.cs) · [SupervisorLoopTests](../../tests/unit/Boundwright.Supervisor.Tests/SupervisorLoopTests.cs) |
 
 ## Context
 
 [ADR-0029](0029-supervisor-fake-runtime-adapter.md) composed the Supervisor around `IAgentRuntime` but shipped only
 `FakeAgentRuntime`. That proved the contract — the fenced start report, capability refusal, command application, and the
 honest `Applied` status — while making no model call. Issue
-[#94](https://github.com/forge-fleet/forge-fleet/issues/94) requires a real adapter in the same composition, without
+[#94](https://github.com/boundwright/Boundwright/issues/94) requires a real adapter in the same composition, without
 letting the Supervisor become a coding engine or giving the agent the upstream provider key. The issue calls this
 decision ADR-0040, but that number now belongs to the Gateway decision ([ADR-0040](0040-the-llm-gateway-is-a-direct-attempt-peer.md));
 this is the next free number. The Pi version is pinned by [the agent image Dockerfile](../../images/agent-pi/Dockerfile) at 1.8.0,
@@ -179,7 +179,7 @@ Pi writes only when stdin close was enough, with a grace long enough not to depe
 
 ## Verification
 
-`dotnet test ForgeFleet.sln`, with these tests failing without the change:
+`dotnet test Boundwright.sln`, with these tests failing without the change:
 
 - `PiRpcAgentRuntimeTests.Start_SpawnsPiWithTheProtocolArguments_...` observes the exact arguments, the task working
   directory, the `0700` agent directory, and a `models.json` that contains the attempt token and the Gateway URL but no
@@ -207,7 +207,7 @@ Pi writes only when stdin close was enough, with a grace long enough not to depe
 - `PiRpcJsonLineReaderTests` covers U+2028/U+2029, a record split across reads, CRLF stripping, an oversized record that
   is skipped before the next record is read, and an unterminated oversized record discarded to end of stream;
   `SupervisorRuntimeOptionsTests` covers the section, the defaults, and the unknown-adapter refusal.
-- The opt-in `RealPi_CompletesAPromptThroughTheGateway_WhenTheOptInIsSet` is skipped unless `FORGEFLEET_REAL_PI=1` and
+- The opt-in `RealPi_CompletesAPromptThroughTheGateway_WhenTheOptInIsSet` is skipped unless `boundwright_REAL_PI=1` and
   the Gateway endpoint, model, and attempt token are supplied. A local run on 2026-12-10 with Pi 1.8.0 and
   `scripts/ci/stub-openai-gateway.py` passed in 299 ms; the strict stub observed `POST /v1/chat/completions` with the
   configured model and a valid attempt token, and served one completion. The same command runs in

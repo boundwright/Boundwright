@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Point a host kubectl at the Forge Fleet K3s API over SSH.
+# Point a host kubectl at the Boundwright K3s API over SSH.
 #
 # infrastructure/local/lima.yaml disables port forwarding on purpose, so the host
 # reaches the API through an SSH local-forward. This does that once and installs
-# a `forgefleet` context, so afterwards a bare `kubectl` talks to the VM with no
+# a `boundwright` context, so afterwards a bare `kubectl` talks to the VM with no
 # per-command environment variable.
 #
 # Idempotent: a live tunnel is reused and only the generated kubeconfig is
@@ -15,11 +15,11 @@
 # --insecure-skip-tls-verify.
 set -euo pipefail
 
-VM_NAME="${VM_NAME:-forgefleet}"
+VM_NAME="${VM_NAME:-boundwright}"
 LOCAL_PORT="${LOCAL_PORT:-16443}"
 GUEST_PORT="${GUEST_PORT:-6443}"
-CONTEXT="${CONTEXT:-forgefleet}"
-KUBECONFIG_PATH="${KUBECONFIG_PATH:-$HOME/.kube/forgefleet.yaml}"
+CONTEXT="${CONTEXT:-boundwright}"
+KUBECONFIG_PATH="${KUBECONFIG_PATH:-$HOME/.kube/boundwright.yaml}"
 MAIN_KUBECONFIG="${MAIN_KUBECONFIG:-$HOME/.kube/config}"
 SSH_CONFIG="$HOME/.lima/$VM_NAME/ssh.config"
 

@@ -324,7 +324,7 @@ why, in the acceptance list; the sidebar shows only the link.
 
 ## Worked example
 
-Issue [#34](https://github.com/forge-fleet/forge-fleet/issues/34) — the Supervisor and its fake
+Issue [#34](https://github.com/boundwright/Boundwright/issues/34) — the Supervisor and its fake
 runtime adapter — shows the shape. Its body is the story, then the criteria:
 
 > **As a** platform engineer, **I want** a supervisor process whose runtime adapter contract is proven
@@ -349,7 +349,7 @@ runtime adapter — shows the shape. Its body is the story, then the criteria:
 > ```
 
 The milestone and the `blocked by` edge carry the ordering; the body does not argue for it. #34 is
-blocked by [#32](https://github.com/forge-fleet/forge-fleet/issues/32) because `Starting → Running` is
+blocked by [#32](https://github.com/boundwright/Boundwright/issues/32) because `Starting → Running` is
 only worth reaching if the run can then leave `Running` — that fact appears as the *second* sentence of
 the first criterion, where an implementer cannot miss it. It is **not** blocked by #31 or #33, because
 the first version neither calls the Gateway nor runs in a Pod; a block on either would describe the

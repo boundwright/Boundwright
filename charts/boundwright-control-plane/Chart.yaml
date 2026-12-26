@@ -1,0 +1,18 @@
+apiVersion: v2
+name: boundwright-control-plane
+description: The Control Plane API and the console SPA it serves, one image and one origin.
+type: application
+icon: https://raw.githubusercontent.com/boundwright/Boundwright/main/docs/branding/logo.png
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - boundwright
+  - control-plane
+  - console
+home: https://github.com/boundwright/Boundwright
+sources:
+  - https://github.com/boundwright/Boundwright
+maintainers:
+  - name: Boundwright
+annotations:
+  boundwright.io/phase: vertical-slice

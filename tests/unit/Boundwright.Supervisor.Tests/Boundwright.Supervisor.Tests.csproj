@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Boundwright.Supervisor/Boundwright.Supervisor.csproj" />
+    <ProjectReference Include="../../../src/Boundwright.Contracts/Boundwright.Contracts.csproj" />
+    <ProjectReference Include="../../../src/Boundwright.ControlPlaneClients/Boundwright.ControlPlaneClients.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The scripted Control Plane is shared with the Worker tests rather than duplicated, so one fake serves both
+         hosts' loops and cannot drift between them. -->
+    <Compile Include="../Boundwright.Worker.Tests/AutoAdvancingTimeProvider.cs" Link="Shared/AutoAdvancingTimeProvider.cs" />
+    <Compile Include="../Boundwright.Worker.Tests/FakeLeaseClient.cs" Link="Shared/FakeLeaseClient.cs" />
+    <Compile Include="../Boundwright.Worker.Tests/FakeCommandClient.cs" Link="Shared/FakeCommandClient.cs" />
+    <Compile Include="../Boundwright.Worker.Tests/FakeWorkerClient.cs" Link="Shared/FakeWorkerClient.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="coverlet.collector" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="Boundwright.ControlPlaneClients" />
+    <Using Include="Boundwright.Worker.Tests" />
+  </ItemGroup>
+
+</Project>

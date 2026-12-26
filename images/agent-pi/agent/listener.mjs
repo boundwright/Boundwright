@@ -63,9 +63,9 @@ export function createBridgeServer({ graceMs, startFrameMs = DEFAULT_START_FRAME
 }
 
 export function startBridge({ environment = process.env, log }) {
-  const port = positiveInteger(environment, 'FORGEFLEET_BRIDGE_PORT', DEFAULT_PORT, { max: 65535 });
-  const graceMs = positiveInteger(environment, 'FORGEFLEET_BRIDGE_SHUTDOWN_GRACE_MS', DEFAULT_GRACE_MS);
-  const startFrameMs = positiveInteger(environment, 'FORGEFLEET_BRIDGE_START_FRAME_MS', DEFAULT_START_FRAME_MS);
+  const port = positiveInteger(environment, 'BOUNDWRIGHT_BRIDGE_PORT', DEFAULT_PORT, { max: 65535 });
+  const graceMs = positiveInteger(environment, 'BOUNDWRIGHT_BRIDGE_SHUTDOWN_GRACE_MS', DEFAULT_GRACE_MS);
+  const startFrameMs = positiveInteger(environment, 'BOUNDWRIGHT_BRIDGE_START_FRAME_MS', DEFAULT_START_FRAME_MS);
   const server = createBridgeServer({ graceMs, startFrameMs, log });
 
   server.listen(port, LOOPBACK, () => {

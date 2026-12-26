@@ -6,7 +6,7 @@
 | **Date**    | 2026-12-01                                                                                                                                                                                                                                                           |
 | **Spec**    | [§3 Required properties](../../SPEC.md#3-required-properties) · [§6 System context](../../SPEC.md#6-system-context) · [§8 Trust boundaries](../../SPEC.md#8-trust-boundaries) · [§22 Repository layout](../../SPEC.md#22-repository-layout-and-engineering-approach) |
 | **Related** | [ADR index](README.md) · [ADR-0006 runtime adapter](README.md) (open) · [Dev setup](../dev-setup.md)                                                                                                                                                              |
-| **Verification** | `dotnet build ForgeFleet.sln -warnaserror` and `dotnet test ForgeFleet.sln`; the [Contracts unit tests](../../tests/unit/ForgeFleet.Contracts.Tests) exercise the state machine, precedence, and budget rules. The dependency-free rule is a review gate, not a build error — nothing fails the build when a `PackageReference` is added to [Contracts](../../src/ForgeFleet.Contracts/ForgeFleet.Contracts.csproj) |
+| **Verification** | `dotnet build Boundwright.sln -warnaserror` and `dotnet test Boundwright.sln`; the [Contracts unit tests](../../tests/unit/Boundwright.Contracts.Tests) exercise the state machine, precedence, and budget rules. The dependency-free rule is a review gate, not a build error — nothing fails the build when a `PackageReference` is added to [Contracts](../../src/Boundwright.Contracts/Boundwright.Contracts.csproj) |
 
 ## Context
 
@@ -23,23 +23,23 @@ the fencing rules in [§11.3](../../SPEC.md#113-leases-and-fencing) stop meaning
 monolith with clear trust boundaries, plus separate processes for functions that hold
 sensitive credentials where necessary". [§3](../../SPEC.md#3-required-properties) adds that
 the control plane's language is independent of the project language and the agent image,
-so this decision constrains no repository that Forge Fleet operates on.
+so this decision constrains no repository that Boundwright operates on.
 
 ## Decision
 
-One solution, [ForgeFleet.sln](../../ForgeFleet.sln), laid out as described in
+One solution, [Boundwright.sln](../../Boundwright.sln), laid out as described in
 [SPEC §22](../../SPEC.md#22-repository-layout-and-engineering-approach), with these
 projects. Folder name equals assembly name.
 
 | Project                                                            | Role                                                        | Trust                                     |
 | ------------------------------------------------------------------ | ----------------------------------------------------------- | ----------------------------------------- |
-| [src/ForgeFleet.Contracts](../../src/ForgeFleet.Contracts)         | Domain model, state machine, adapter interface, event names | Shared, no I/O, no dependencies           |
-| [src/ForgeFleet.ControlPlane](../../src/ForgeFleet.ControlPlane)   | Run/command API, scheduler, persistence                     | Trusted cloud                             |
-| [src/ForgeFleet.LlmGateway](../../src/ForgeFleet.LlmGateway)       | Budget enforcement, reservations, metering                  | Trusted cloud, holds provider key         |
-| [src/ForgeFleet.Worker](../../src/ForgeFleet.Worker)               | Lease acquisition, namespace lifecycle                      | Trusted cluster                           |
-| [src/ForgeFleet.Workspace.Api](../../src/ForgeFleet.Workspace.Api) | Fixed-template workspace operations                         | Trusted cluster                           |
-| [src/ForgeFleet.Workspace.Cli](../../src/ForgeFleet.Workspace.Cli) | Agent-facing `workspace` CLI                                | Untrusted side of the API                 |
-| [src/ForgeFleet.Integrations](../../src/ForgeFleet.Integrations)   | GitHub App, Telegram                                        | Trusted, separate process for credentials |
+| [src/Boundwright.Contracts](../../src/Boundwright.Contracts)         | Domain model, state machine, adapter interface, event names | Shared, no I/O, no dependencies           |
+| [src/Boundwright.ControlPlane](../../src/Boundwright.ControlPlane)   | Run/command API, scheduler, persistence                     | Trusted cloud                             |
+| [src/Boundwright.LlmGateway](../../src/Boundwright.LlmGateway)       | Budget enforcement, reservations, metering                  | Trusted cloud, holds provider key         |
+| [src/Boundwright.Worker](../../src/Boundwright.Worker)               | Lease acquisition, namespace lifecycle                      | Trusted cluster                           |
+| [src/Boundwright.Workspace.Api](../../src/Boundwright.Workspace.Api) | Fixed-template workspace operations                         | Trusted cluster                           |
+| [src/Boundwright.Workspace.Cli](../../src/Boundwright.Workspace.Cli) | Agent-facing `workspace` CLI                                | Untrusted side of the API                 |
+| [src/Boundwright.Integrations](../../src/Boundwright.Integrations)   | GitHub App, Telegram                                        | Trusted, separate process for credentials |
 
 `Contracts` is the only assembly referenced from both sides of a trust boundary. It is a
 pure domain library: no logging, no HTTP, no database, no `PackageReference`. Everything
@@ -78,10 +78,10 @@ string; see [AGENTS.md](../../AGENTS.md) for the rule.
 
 ## Verification
 
-`dotnet build ForgeFleet.sln -warnaserror` and `dotnet test ForgeFleet.sln`, both wired as
+`dotnet build Boundwright.sln -warnaserror` and `dotnet test Boundwright.sln`, both wired as
 editor tasks in [.vscode/tasks.json](../../.vscode/tasks.json).
 
-The [Contracts unit tests](../../tests/unit/ForgeFleet.Contracts.Tests) exercise the
+The [Contracts unit tests](../../tests/unit/Boundwright.Contracts.Tests) exercise the
 [SPEC §11.2](../../SPEC.md#112-agentrun) state edges, the command precedence of
 [§9.1](../../SPEC.md#91-command-authorization-and-precedence), the budget reservation and
 reconciliation rules of [§15.2](../../SPEC.md#152-gateway-musts-lifecycle-accounting), and

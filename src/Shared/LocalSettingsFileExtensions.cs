@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 
-namespace ForgeFleet.Shared;
+namespace Boundwright.Shared;
 
 /// <summary>
 /// Loads <c>appsettings.local.json</c> in Development only, so a developer's provider key
@@ -21,7 +21,7 @@ public static class LocalSettingsFileExtensions
     public const string FileName = "appsettings.local.json";
 
     /// <summary>Set to <c>1</c> by the local stack, whose process environment is the only configuration source.</summary>
-    public const string StackMarkerVariable = "FORGEFLEET_DEV_STACK";
+    public const string StackMarkerVariable = "boundwright_DEV_STACK";
 
     public static IConfigurationBuilder AddLocalSettingsFile(this IConfigurationBuilder builder)
     {

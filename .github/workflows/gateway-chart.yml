@@ -1,6 +1,6 @@
 name: Gateway chart
 
-# Gate for the LLM Gateway policy chart (charts/forgefleet-gateway, issue #88). It renders the
+# Gate for the LLM Gateway policy chart (charts/boundwright-gateway, issue #88). It renders the
 # policies, asserts ingress admits attempt namespaces and nothing else and egress is DNS plus the
 # provider the operator states, and proves each assertion rejects a deliberately broken manifest
 # (empty selector, ipBlock on ingress, a second namespace, a wrong port, a provider rule nobody
@@ -14,13 +14,13 @@ name: Gateway chart
 on:
   pull_request:
     paths:
-      - charts/forgefleet-gateway/**
+      - charts/boundwright-gateway/**
       - scripts/gateway/**
       - .github/workflows/gateway-chart.yml
   push:
     branches: [main]
     paths:
-      - charts/forgefleet-gateway/**
+      - charts/boundwright-gateway/**
       - scripts/gateway/**
       - .github/workflows/gateway-chart.yml
 

@@ -1,6 +1,6 @@
 #!/usr/sbin/nft -f
 #
-# Node-level workload egress allowlist for the Forge Fleet execution VM.
+# Node-level workload egress allowlist for the Boundwright execution VM.
 #
 # This is the "baseline node firewall" SPEC §9.1 requires, and it is the layer that
 # Kubernetes NetworkPolicy cannot provide on its own: NetworkPolicy is per-namespace

@@ -1,4 +1,4 @@
-namespace ForgeFleet.Shared;
+namespace Boundwright.Shared;
 
 /// <summary>
 /// Combines a configured base URL with a fixed endpoint path.

@@ -79,20 +79,20 @@ for entry in "${images[@]}"; do
 done
 
 # ---------------------------------------------------------------------------------------------------------------------
-# The Forge Fleet images the charts run. A base-image pin protects the layer a tag re-point would change; these protect
+# The Boundwright images the charts run. A base-image pin protects the layer a tag re-point would change; these protect
 # what the deployment actually starts, and the install criteria in #76 ask for a digest rather than a tag for every one.
 # The check reads each chart's values and reports whether the image is pinned by digest. A chart that names a tag alone is
 # reported, not failed, unless --strict: the digest is set by whoever publishes the image, and this script does not guess.
 # ---------------------------------------------------------------------------------------------------------------------
 echo
-echo "Forge Fleet images referenced by the install charts:"
+echo "Boundwright images referenced by the install charts:"
 
 # chart|values path to the image repository|values path to the digest
 # Only the charts an install actually runs. The Control Plane and Gateway charts exist but the local install keeps those
 # processes on the host (`make dev-stack`), and there is no chart at all for PostgreSQL, so listing them would report tags
 # for images nothing starts.
 charts=(
-  "charts/forgefleet-worker|image"
+  "charts/boundwright-worker|image"
 )
 
 unpinned=0

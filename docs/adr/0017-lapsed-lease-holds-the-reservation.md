@@ -4,10 +4,10 @@
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Status**       | Accepted (PoC scope)                                                                                                                                                                                                                                                                                                        |
 | **Date**         | 2026-12-01                                                                                                                                                                                                                                                                                                                  |
-| **Gap closed**   | Fixes the expiry under-count reported in [#15](https://github.com/forge-fleet/forge-fleet/issues/15): the reservation was returned before a request that was still running could settle it.                                                                                                                                 |
+| **Gap closed**   | Fixes the expiry under-count reported in [#15](https://github.com/boundwright/Boundwright/issues/15): the reservation was returned before a request that was still running could settle it.                                                                                                                                 |
 | **Spec**         | [§15.2 Gateway MUSTs](../../SPEC.md#152-gateway-musts-lifecycle-accounting) · [LLM-02, LLM-03, LLM-04](../../SPEC.md#151-functional-requirements)                                                                                                                                                                           |
 | **Related**      | [ADR index](README.md) · [ADR-0012 in-flight leases](0012-crash-safe-in-flight-request-accounting.md) · [ADR-0015 claim-scoped reservations](0015-claim-scoped-budget-reservations.md) · [ADR-0016 cancel/failure charges the reservation](0016-cancel-and-failure-charge-the-reservation.md) · [M0 evidence](../m0-poc.md) |
-| **Verification** | [PostgresGrantStoreTests](../../tests/unit/ForgeFleet.LlmGateway.Tests/PostgresGrantStoreTests.cs) · [GatewayMeteringTests](../../tests/unit/ForgeFleet.LlmGateway.Tests/GatewayMeteringTests.cs)                                                                                                                           |
+| **Verification** | [PostgresGrantStoreTests](../../tests/unit/Boundwright.LlmGateway.Tests/PostgresGrantStoreTests.cs) · [GatewayMeteringTests](../../tests/unit/Boundwright.LlmGateway.Tests/GatewayMeteringTests.cs)                                                                                                                           |
 
 ## Context
 
@@ -24,9 +24,9 @@ passes, and the next claim on the grant prunes the row and folds its reservation
 row. The request is still in flight and will still be billed. When it finally settles, `SettleAsync`
 and `ChargeReservedAsync` both look the row up and find nothing, so they do nothing: the provider's
 reported usage is **discarded by the enforcement ledger**. That is the under-count described in
-[#15](https://github.com/forge-fleet/forge-fleet/issues/15).
+[#15](https://github.com/boundwright/Boundwright/issues/15).
 
-It is the same direction as [#12](https://github.com/forge-fleet/forge-fleet/issues/12) and worse in
+It is the same direction as [#12](https://github.com/boundwright/Boundwright/issues/12) and worse in
 one respect: the spend is *known* — the provider reported it — and still dropped. `CommittedInputTokens`
 / `CommittedOutputTokens` drive `TryReserve`, so under-counting opens an overspend window under a
 hard limit. The metered record at `/v1/usage/{attemptId}` still shows the spend, so the evidence and
@@ -37,7 +37,7 @@ this decision: liveness of a slot is *derived* from `ExpiresAt`, so a lapsed lea
 counting without the row being deleted. The reservation was different only because the prune both
 deleted the row and released the amount as a single unconditional act.
 
-The invariant the three prior ADRs imply but never wrote down, and which [#15](https://github.com/forge-fleet/forge-fleet/issues/15)
+The invariant the three prior ADRs imply but never wrote down, and which [#15](https://github.com/boundwright/Boundwright/issues/15)
 states: **a reservation is released only when nothing can later report usage for it.**
 
 ## Decision
@@ -80,7 +80,7 @@ longer deadline passes.**
 
 - **The ledger no longer drops known spend.** A request that outlives its lease settles its real
   usage, so `/v1/usage` and the enforcement budget describe the same request. This is the acceptance
-  criterion for [#15](https://github.com/forge-fleet/forge-fleet/issues/15).
+  criterion for [#15](https://github.com/boundwright/Boundwright/issues/15).
 - **A crash costs the attempt up to `LeaseDuration + LapsedHoldDuration` of held budget**, instead of
   `LeaseDuration`. With the defaults that is roughly seventeen minutes rather than two. A crashed
   attempt is starved for longer than before, which is the price of not releasing a reservation a live
@@ -92,7 +92,7 @@ longer deadline passes.**
 - **The heartbeat's stop condition is now harmless to the ledger.** When `RenewRequestAsync` reports
   the claim gone, the scope stops renewing; because the reservation is still held, the settle or
   charge that follows at the end of the call still lands. The scope does not need to re-claim (the
-  alternative [#15](https://github.com/forge-fleet/forge-fleet/issues/15) rejected as option 2), so a
+  alternative [#15](https://github.com/boundwright/Boundwright/issues/15) rejected as option 2), so a
   running request is never re-checked against the caps it was already admitted past.
 - **Still no reaper.** The release happens lazily in the next claim's locked transaction, exactly as
   before; the only change is which deadline triggers it. [ADR-0011](0011-stateless-services-and-grant-persistence.md)'s
@@ -102,12 +102,12 @@ longer deadline passes.**
   missing row.
 - **The finalization-reserve adjacency is not addressed here.** `TryBeginRequestAsync` still reserves
   without `allowFinalizationReserve`, so the finalization reserve is unreachable rather than
-  protected. [#15](https://github.com/forge-fleet/forge-fleet/issues/15) records it as a separate
+  protected. [#15](https://github.com/boundwright/Boundwright/issues/15) records it as a separate
   decision needing a finalization claim; this ADR does not touch it.
 
 ## Verification
 
-`dotnet test ForgeFleet.sln`. The fix is proven against real PostgreSQL via Testcontainers, and
+`dotnet test Boundwright.sln`. The fix is proven against real PostgreSQL via Testcontainers, and
 each test fails when the prune is reverted to releasing at the lease expiry:
 
 - `PostgresGrantStoreTests.ALapsedClaim_KeepsItsReservation_SoALateSettleCharges` — a claim is taken,

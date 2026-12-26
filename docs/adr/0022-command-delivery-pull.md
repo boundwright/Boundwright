@@ -6,7 +6,7 @@
 | **Date**         | 2026-12-04                                                                                                                                                                                                                                                                                                                                                                                                                |
 | **Spec**         | [§10 Data model](../../SPEC.md#10-data-model) · [§11.3 Leases and fencing](../../SPEC.md#113-leases-and-fencing) · [§12.3 Control Plane API](../../SPEC.md#123-control-plane-api--agent-runs) · [§16.4 Delivery and reconciliation](../../SPEC.md#164-delivery-and-reconciliation) · [§16.11 Events](../../SPEC.md#1611-events-and-observability) · [§25 Open decisions](../../SPEC.md#25-open-decisions-and-adr-backlog) |
 | **Related**      | [ADR index](README.md) · [ADR-0003](0003-development-jwt-authentication.md) development auth · [ADR-0004](0004-postgresql-storage.md) storage and outbox · [ADR-0007](0007-command-application-layer.md) command applier · [ADR-0011](0011-stateless-services-and-grant-persistence.md) stateless services · [ADR-0021](0021-lease-lifecycle-and-expiry.md) leases and fencing                                            |
-| **Verification** | [CommandDeliveryTests](../../tests/unit/ForgeFleet.Contracts.Tests/CommandDeliveryTests.cs) · [CommandDeliveryEndpointTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/CommandDeliveryEndpointTests.cs) · [PostgresCommandDeliveryStoreTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/PostgresCommandDeliveryStoreTests.cs) · [WorkerLoopTests](../../tests/unit/ForgeFleet.Worker.Tests/WorkerLoopTests.cs)  |
+| **Verification** | [CommandDeliveryTests](../../tests/unit/Boundwright.Contracts.Tests/CommandDeliveryTests.cs) · [CommandDeliveryEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/CommandDeliveryEndpointTests.cs) · [PostgresCommandDeliveryStoreTests](../../tests/unit/Boundwright.ControlPlane.Tests/PostgresCommandDeliveryStoreTests.cs) · [WorkerLoopTests](../../tests/unit/Boundwright.Worker.Tests/WorkerLoopTests.cs)  |
 
 ## Context
 
@@ -21,7 +21,7 @@ story, [LC-01](../../SPEC.md#202-lifecycle-lc) could not pass, and the delivery 
 Three questions had to be answered, and none is answered by the spec text:
 
 1. **Where does a pull read from — `commands` or the event log (then the outbox)?** The issue names this as one decision, the
-   same one [#10](https://github.com/forge-fleet/forge-fleet/issues/10) left open.
+   same one [#10](https://github.com/boundwright/Boundwright/issues/10) left open.
 2. **What does "at-least-once with a cursor" mean for a command already handed over?** A worker that
    loses the response asks again; the answer must be a redelivery, not a second side effect.
 3. **How are two workers of one run kept apart?** [§11.3](../../SPEC.md#113-leases-and-fencing) says a
@@ -129,7 +129,7 @@ was, so the next successful pull re-offers what was not acknowledged.
 
 ## Verification
 
-`dotnet test ForgeFleet.sln`. Against real PostgreSQL through Testcontainers:
+`dotnet test Boundwright.sln`. Against real PostgreSQL through Testcontainers:
 
 - `ASubmittedCommand_ReachesDelivered_ThenAcknowledged_ThenApplied_AsInspectionReportsEach` and
   `ACursorPastADeliveredCommand_ReturnsAnEmptyBatchRatherThanRepeatingIt` — the happy path and the cursor.

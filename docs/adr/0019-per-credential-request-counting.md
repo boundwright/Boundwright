@@ -4,10 +4,10 @@
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Status**       | Accepted (PoC scope)                                                                                                                                                                                                                                                                                                                             |
 | **Date**         | 2026-12-04                                                                                                                                                                                                                                                                                                                                       |
-| **Gap closed**   | Makes the finalization reserve reachable for *requests*, which [ADR-0018](0018-finalization-credential-spends-the-reserve.md) made reachable only for **tokens**. This is [#17](https://github.com/forge-fleet/forge-fleet/issues/17).                                                                                                          |
+| **Gap closed**   | Makes the finalization reserve reachable for *requests*, which [ADR-0018](0018-finalization-credential-spends-the-reserve.md) made reachable only for **tokens**. This is [#17](https://github.com/boundwright/Boundwright/issues/17).                                                                                                          |
 | **Spec**         | [§15.2 Gateway MUSTs](../../SPEC.md#152-gateway-musts-lifecycle-accounting) · [§16.5 budgets and soft termination](../../SPEC.md#165-budgets-and-soft-termination) · [LC-03](../../SPEC.md#202-lifecycle-lc) · [§11.2 `Running → Finalizing`](../../SPEC.md#112-agentrun)                                                                        |
 | **Related**      | [ADR index](README.md) · [ADR-0012 leases](0012-crash-safe-in-flight-request-accounting.md) · [ADR-0015 claim-scoped reservations](0015-claim-scoped-budget-reservations.md) · [ADR-0017 lapsed lease holds the reservation](0017-lapsed-lease-holds-the-reservation.md) · [ADR-0018 the finalization credential](0018-finalization-credential-spends-the-reserve.md) |
-| **Verification** | [PostgresGrantStoreTests](../../tests/unit/ForgeFleet.LlmGateway.Tests/PostgresGrantStoreTests.cs) · [GatewayMeteringTests](../../tests/unit/ForgeFleet.LlmGateway.Tests/GatewayMeteringTests.cs) · [ModelAccessGrantTests](../../tests/unit/ForgeFleet.Contracts.Tests/ModelAccessGrantTests.cs)                                          |
+| **Verification** | [PostgresGrantStoreTests](../../tests/unit/Boundwright.LlmGateway.Tests/PostgresGrantStoreTests.cs) · [GatewayMeteringTests](../../tests/unit/Boundwright.LlmGateway.Tests/GatewayMeteringTests.cs) · [ModelAccessGrantTests](../../tests/unit/Boundwright.Contracts.Tests/ModelAccessGrantTests.cs)                                          |
 
 ## Context
 
@@ -95,12 +95,12 @@ half of the same "what the credential, not the request, decides" rule.
   the attempt's ceiling would refuse a finalizing credential on ordinary work's spend.
 - **Still out of scope:** attribution of a finalization request in usage records as distinct from
   ordinary work (SPEC LLM-05 records the model, not the scope), a Control Plane → Gateway channel to
-  drive the transition automatically ([#10](https://github.com/forge-fleet/forge-fleet/issues/10)), and
+  drive the transition automatically ([#10](https://github.com/boundwright/Boundwright/issues/10)), and
   a per-scope metric.
 
 ## Verification
 
-`dotnet test ForgeFleet.sln`.
+`dotnet test Boundwright.sln`.
 
 - `PostgresGrantStoreTests.AFinalizingRun_CanSpendRequestsAfterOrdinaryWorkExhaustedTheCap` — spend the
   ordinary cap, assert `RequestLimitReached`, mint the finalization credential, assert its request is

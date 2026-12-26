@@ -6,7 +6,7 @@
 | **Date**         | 2026-12-06                                                                                                                                                                                                                                                                                       |
 | **Spec**         | [§9.1 Command authorization and precedence](../../SPEC.md#91-command-authorization-and-precedence) · [§10 Data model](../../SPEC.md#10-data-model) · [§12.3 Control Plane API](../../SPEC.md#123-control-plane-api--agent-runs) · [§20.2 Lifecycle LC](../../SPEC.md#202-lifecycle-lc)           |
 | **Related**      | [ADR index](README.md) · [ADR-0003](0003-development-jwt-authentication.md) authentication · [ADR-0004](0004-postgresql-storage.md) storage · [ADR-0020](0020-one-run-per-attempt.md) one run per attempt · [ADR-0025](0025-worker-registration-and-readiness.md) readiness judged on every read |
-| **Verification** | [ProjectScopingTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/ProjectScopingTests.cs) · [AgentRunEndpointTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/AgentRunEndpointTests.cs)                                                                                                  |
+| **Verification** | [ProjectScopingTests](../../tests/unit/Boundwright.ControlPlane.Tests/ProjectScopingTests.cs) · [AgentRunEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/AgentRunEndpointTests.cs)                                                                                                  |
 
 ## Context
 
@@ -14,8 +14,8 @@
 resources are bound to `projectId` and `attemptId`**. The Control Plane had no project at all: no
 table, no column on `agent_runs`, and no owner in `CreateAgentRunRequest`. Every authenticated caller
 could therefore read every run, which stayed invisible only because the sole read required already
-knowing a run id — and the visibility work ([#41](https://github.com/forge-fleet/forge-fleet/issues/41),
-[#44](https://github.com/forge-fleet/forge-fleet/issues/44)) is about to add reads that do not.
+knowing a run id — and the visibility work ([#41](https://github.com/boundwright/Boundwright/issues/41),
+[#44](https://github.com/boundwright/Boundwright/issues/44)) is about to add reads that do not.
 
 [§9.1](../../SPEC.md#91-command-authorization-and-precedence) says a human operator acts "within
 their own project", and source and priority are assigned by the server from the authenticated
@@ -49,7 +49,7 @@ so the run executes the revision it named rather than an older text id. The rule
 
 **Ownership *is* membership for this milestone.** There is no membership table and no role model,
 because [§9](../../SPEC.md#9-roles-and-authorization)'s roles are an authorization-policy concern
-([#43](https://github.com/forge-fleet/forge-fleet/issues/43)) and inventing a second half-model now
+([#43](https://github.com/boundwright/Boundwright/issues/43)) and inventing a second half-model now
 would be the thing #43 has to replace. A membership row, and a project with more than one human
 acting in it, arrive with that policy work.
 
@@ -96,7 +96,7 @@ which is the enumeration oracle the scoping exists to close.
 
 The worker surfaces — claim, heartbeat, pull, acknowledgement, start report, workspace — stay
 unscoped. A worker holds no project claim and acts on whatever lease it is granted; scoping those is
-the authorization work of [#43](https://github.com/forge-fleet/forge-fleet/issues/43), not a read.
+the authorization work of [#43](https://github.com/boundwright/Boundwright/issues/43), not a read.
 The deadline reconciler likewise sweeps every project: it is platform policy, not a tenant read. The
 operator command surface is scoped on both sides — submission and inspection — but the capability and
 policy checks of [§9.1](../../SPEC.md#91-command-authorization-and-precedence) remain #43's work.
@@ -126,11 +126,11 @@ must not be repeated after one.
 - Runs created before this change are readable by nobody through the API. Nothing is deployed, so
   there is no data to lose; if that changes, an owner has to be assigned explicitly.
 - Worker and lease surfaces are not tenant-isolated yet, so a worker token can still act on another
-  project's run. [#43](https://github.com/forge-fleet/forge-fleet/issues/43) owns that refusal.
+  project's run. [#43](https://github.com/boundwright/Boundwright/issues/43) owns that refusal.
 
 ## Verification
 
-[ProjectScopingTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/ProjectScopingTests.cs) creates
+[ProjectScopingTests](../../tests/unit/Boundwright.ControlPlane.Tests/ProjectScopingTests.cs) creates
 two projects owned by two actors, proves each caller reads its own run `200` and the other's `404` for
 the run, its events, and a command that really exists on it, and proves a token with no project claim,
 two claims, another actor's project, and an unknown project are each refused `403`. It also proves a
@@ -138,5 +138,5 @@ create in one project naming another project's attempt id is `409` and never ret
 and that a command submitted to another project's run is `404` and writes no command row. The one-migration schema is exercised by every
 PostgreSQL test class, each of which creates its schema from these migrations and then writes runs, so
 the `bigint` identity, the project foreign key, and the indexes are all exercised by real inserts.
-[AgentRunEndpointTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/AgentRunEndpointTests.cs) covers
+[AgentRunEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/AgentRunEndpointTests.cs) covers
 the body-naming-a-project `400`.

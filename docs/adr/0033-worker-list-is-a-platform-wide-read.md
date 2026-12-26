@@ -5,12 +5,12 @@
 | **Status**       | Accepted (PoC; **supersedes in part** — narrows [ADR-0031](0031-capabilities-as-authorization-policies.md)’s “worker surfaces remain outside capability policy”)                                                                                                                                                                                                                                                                                                                                                                             |
 | **Date**         | 2026-12-06                                                                                                                                                                                                                                                                                                                                                                                 |
 | **Spec**         | [§10 Data model](../../SPEC.md#10-data-model) · [§12.3 Control Plane API](../../SPEC.md#123-control-plane-api--agent-runs) · [§9 Roles and authorization](../../SPEC.md#9-roles-and-authorization) · [§9.1 Command authorization and precedence](../../SPEC.md#91-command-authorization-and-precedence) · [§19 Reliability](../../SPEC.md#19-reliability-data-and-operations)              |
-| **Related**      | [ADR index](README.md) · [ADR-0025](0025-worker-registration-and-readiness.md) worker registration · [ADR-0031](0031-capabilities-as-authorization-policies.md) capabilities as policies · [ADR-0030](0030-project-binding-and-scoped-run-reads.md) project scope · [ADR-0032](0032-run-list-cursor-paging.md) the runs list · [#57](https://github.com/forge-fleet/forge-fleet/issues/57) |
-| **Verification** | [WorkerListEndpointTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/WorkerListEndpointTests.cs) · [PostgresWorkerStoreTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/PostgresWorkerStoreTests.cs) · [WorkerEndpointTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/WorkerEndpointTests.cs)                                                                               |
+| **Related**      | [ADR index](README.md) · [ADR-0025](0025-worker-registration-and-readiness.md) worker registration · [ADR-0031](0031-capabilities-as-authorization-policies.md) capabilities as policies · [ADR-0030](0030-project-binding-and-scoped-run-reads.md) project scope · [ADR-0032](0032-run-list-cursor-paging.md) the runs list · [#57](https://github.com/boundwright/Boundwright/issues/57) |
+| **Verification** | [WorkerListEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/WorkerListEndpointTests.cs) · [PostgresWorkerStoreTests](../../tests/unit/Boundwright.ControlPlane.Tests/PostgresWorkerStoreTests.cs) · [WorkerEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/WorkerEndpointTests.cs)                                                                               |
 
 ## Context
 
-[#57](https://github.com/forge-fleet/forge-fleet/issues/57) adds `GET /v1/workers` so a surface can show
+[#57](https://github.com/boundwright/Boundwright/issues/57) adds `GET /v1/workers` so a surface can show
 which workers can take work, with readiness computed at the moment of the read. Two questions the spec
 does not answer:
 
@@ -112,7 +112,7 @@ principles).
 
 ## Verification
 
-`dotnet test ForgeFleet.sln`. Against real PostgreSQL through Testcontainers:
+`dotnet test Boundwright.sln`. Against real PostgreSQL through Testcontainers:
 
 - `List_ReturnsRegisteredWorkers_WithReadinessComputedAtNow` — the verdict comes from the row and the
   clock, not from a stored value.

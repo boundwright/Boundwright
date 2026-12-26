@@ -14,11 +14,11 @@ can assert that a completion was actually served rather than trusting `agent_end
 Run it on a loopback port, then point the opt-in test at `http://127.0.0.1:<port>/v1`:
 
     python3 scripts/ci/stub-openai-gateway.py 8099 &
-    FORGEFLEET_REAL_PI=1 \
-    FORGEFLEET_PI_GATEWAY_BASE_URL=http://127.0.0.1:8099/v1 \
-    FORGEFLEET_PI_MODEL=test-model \
-    FORGEFLEET_PI_ATTEMPT_TOKEN=stub-token \
-    dotnet test tests/unit/ForgeFleet.Supervisor.Tests --filter FullyQualifiedName~RealPi
+    boundwright_REAL_PI=1 \
+    boundwright_PI_GATEWAY_BASE_URL=http://127.0.0.1:8099/v1 \
+    boundwright_PI_MODEL=test-model \
+    boundwright_PI_ATTEMPT_TOKEN=stub-token \
+    dotnet test tests/unit/Boundwright.Supervisor.Tests --filter FullyQualifiedName~RealPi
 """
 
 import json

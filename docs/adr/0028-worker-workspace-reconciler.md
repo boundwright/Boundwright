@@ -6,7 +6,7 @@
 | **Date**         | 2026-12-05                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | **Spec**         | [§6.1 What runs where](../../SPEC.md#61-what-runs-where) · [§11.2 AgentRun](../../SPEC.md#112-agentrun) · [§11.3 Leases and fencing](../../SPEC.md#113-leases-and-fencing) · [§16.8 Kubernetes lifecycle](../../SPEC.md#168-kubernetes-lifecycle) · [§17 Security and managed egress](../../SPEC.md#17-security-and-managed-egress) · [§19 Reliability](../../SPEC.md#19-reliability-data-and-operations) · [LC-13](../../SPEC.md#202-lifecycle-lc) · [§27 Contract status](../../SPEC.md#27-contract-status)      |
 | **Related**      | [ADR index](README.md) · [ADR-0011](0011-stateless-services-and-grant-persistence.md) stateless services · [ADR-0021](0021-lease-lifecycle-and-expiry.md) lease lifecycle · [ADR-0023](0023-durable-agent-event-log.md) durable event log · [ADR-0025](0025-worker-registration-and-readiness.md) worker readiness · [ADR-0027](0027-run-deadline-reconciler.md) deadline reconciler · [ADR-0002](README.md) sandbox namespace templates (pending)                                                                 |
-| **Verification** | [WorkspaceTemplateTests](../../tests/unit/ForgeFleet.Worker.Tests/WorkspaceTemplateTests.cs) · [WorkspaceObjectRendererTests](../../tests/unit/ForgeFleet.Worker.Tests/WorkspaceObjectRendererTests.cs) · [WorkspaceReconcilerTests](../../tests/unit/ForgeFleet.Worker.Tests/WorkspaceReconcilerTests.cs) · [WorkerLoopWorkspaceTests](../../tests/unit/ForgeFleet.Worker.Tests/WorkerLoopWorkspaceTests.cs) · [WorkspaceEndpointTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/WorkspaceEndpointTests.cs) |
+| **Verification** | [WorkspaceTemplateTests](../../tests/unit/Boundwright.Worker.Tests/WorkspaceTemplateTests.cs) · [WorkspaceObjectRendererTests](../../tests/unit/Boundwright.Worker.Tests/WorkspaceObjectRendererTests.cs) · [WorkspaceReconcilerTests](../../tests/unit/Boundwright.Worker.Tests/WorkspaceReconcilerTests.cs) · [WorkerLoopWorkspaceTests](../../tests/unit/Boundwright.Worker.Tests/WorkerLoopWorkspaceTests.cs) · [WorkspaceEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/WorkspaceEndpointTests.cs) |
 
 ## Context
 
@@ -101,14 +101,14 @@ cleanup retries. The Control Plane applies each step only through `CleanupTransi
 
 Two different attempt ids always map to different names: the name carries a digest of the full id, because
 sanitizing alone is lossy (`attempt_1` and `attempt-1` both collapse to `attempt-1`), and an existing namespace is
-adopted only when its `forgefleet.io/attempt-id` label is this attempt's — the second line of defense against a
+adopted only when its `boundwright.io/attempt-id` label is this attempt's — the second line of defense against a
 collision becoming a takeover.
 
 A claimed run now has a namespace, a PVC, a quota, limits, and default-deny network policies — the place its Job
 runs, created from a fixed template and deleted with a recorded cleanup. The Worker is the party with the
 cluster authority, so its RBAC must include `get`/`create`/`update`/`delete` on namespaces, `get`/`create`/`update`
 on the namespaced objects, and `get` on the configured StorageClass; the chart that carries them is
-`charts/forgefleet-worker`, and `scripts/worker/verify-worker-rbac.sh` compares it with the Worker's own list. Namespace deletion does not delete registry blobs, so
+`charts/boundwright-worker`, and `scripts/worker/verify-worker-rbac.sh` compares it with the Worker's own list. Namespace deletion does not delete registry blobs, so
 [AC-08](../../SPEC.md#201-platform-ac) is not satisfied by this change, and PVC retention beyond the StorageClass
 reclaim policy is out of scope.
 

@@ -1,6 +1,6 @@
 name: Egress chart
 
-# Gate for the enforcing egress proxy chart (charts/forgefleet-egress, issue #23). It renders the
+# Gate for the enforcing egress proxy chart (charts/boundwright-egress, issue #23). It renders the
 # chart, asserts every property the security case depends on, proves each assertion rejects a
 # deliberately broken manifest, and boots the rendered base config to show it denies with no
 # compiled ACL. See scripts/egress/verify-egress-chart.sh.
@@ -14,7 +14,7 @@ name: Egress chart
 on:
   pull_request:
     paths:
-      - charts/forgefleet-egress/**
+      - charts/boundwright-egress/**
       - scripts/egress/**
       - deploy/crds/egressprofile.yaml
       - deploy/egress-profiles/**
@@ -23,7 +23,7 @@ on:
   push:
     branches: [main]
     paths:
-      - charts/forgefleet-egress/**
+      - charts/boundwright-egress/**
       - scripts/egress/**
       - deploy/crds/egressprofile.yaml
       - deploy/egress-profiles/**

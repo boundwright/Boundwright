@@ -1,4 +1,4 @@
-# Forge Fleet agent image: the shared base.
+# Boundwright agent image: the shared base.
 #
 # Every agent image starts here: Pi at a pinned version, gh, git, a shell, Node (Pi's own runtime),
 # the non-root user, and the entrypoint. A flavour — images/agent-pi-dotnet, images/agent-pi-java,
@@ -9,7 +9,7 @@
 # scripts/m0/verify-agent-image.sh does that, and .github/workflows/agent-images.yml does it in a
 # first job. A flavour never copies from this file.
 #
-#   docker build --tag forgefleet/agent-pi-base:local images/agent-pi
+#   docker build --tag boundwright/agent-pi-base:local images/agent-pi
 #
 # Multi-architecture by construction: TARGETARCH selects the runtime artifacts, so
 # `docker buildx build --platform linux/amd64,linux/arm64` yields one image per architecture. Both
@@ -36,15 +36,15 @@ ARG NODE_IMAGE=node@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebba
 # so a floating dependency cannot ship silently. Pi is MIT (@earendil-works/pi-coding-agent).
 ARG PI_VERSION=1.8.0
 
-# The Forge Fleet agent app is first-party and pinned to this source tree. One package carries two roles that run in
+# The Boundwright agent app is first-party and pinned to this source tree. One package carries two roles that run in
 # different processes: the loopback bridge that is Pi's parent (ADR-0045) and the steering extension Pi loads with `-e`
 # (ADR-0043). Its version is asserted beside Pi's, so a package copied without the matching manifest fails the build.
 # Apache-2.0, the repository's own license; the licenses for agit and Steermate are recorded in ADR-0043.
-ARG FORGE_FLEET_AGENT_VERSION=1.0.0
+ARG BOUNDWRIGHT_AGENT_VERSION=1.0.0
 
 # The extension's directory in the image, derived from the package version so a pin drift is one value. Pi is given this
 # path with `-e`, and the Supervisor's default `Steering:ExtensionPath` names it.
-ARG FORGE_FLEET_AGENT_HOME=/opt/forge-fleet/agent
+ARG BOUNDWRIGHT_AGENT_HOME=/opt/boundwright/agent
 
 # gh CLI, pinned release with per-architecture checksums. The tarball is verified before it is
 # unpacked; an unsupported TARGETARCH fails the build rather than installing a wrong binary.
@@ -53,7 +53,7 @@ ARG GH_SHA256_AMD64=1bbab1a7006c882dcfb729ea48dd592958b0a681b38da26692018f941955
 ARG GH_SHA256_ARM64=b661012cb007e5bb27ddc95946c1a4280d266f93af0c99cae7623b7480b72024
 
 # Helm, pinned release with per-architecture checksums for the same reason as gh. An agent that
-# edits charts/forgefleet must be able to run `helm lint` and `helm template` on its own work: both
+# edits charts/boundwright must be able to run `helm lint` and `helm template` on its own work: both
 # are offline, fast, and need no cluster, which is exactly the loop a chart change wants. The
 # checksum is fetched over TLS from the vendor host and verified against this pin, so a re-pointed
 # release fails the build rather than shipping.
@@ -74,8 +74,8 @@ ARG HELM_VERSION
 ARG HELM_SHA256_AMD64
 ARG HELM_SHA256_ARM64
 ARG PI_VERSION
-ARG FORGE_FLEET_AGENT_VERSION
-ARG FORGE_FLEET_AGENT_HOME
+ARG BOUNDWRIGHT_AGENT_VERSION
+ARG BOUNDWRIGHT_AGENT_HOME
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -177,8 +177,8 @@ ENV HOME=/home/agent \
 
 # Owned by root, mode 0755: the agent executes the entrypoint but cannot rewrite it, so a command
 # the model runs cannot make itself run again with a different credential path on the next start.
-COPY --chmod=0755 entrypoint.sh /usr/local/bin/forge-fleet-entrypoint
-COPY --chmod=0755 lib.sh /usr/local/bin/forge-fleet-lib.sh
+COPY --chmod=0755 entrypoint.sh /usr/local/bin/boundwright-entrypoint
+COPY --chmod=0755 lib.sh /usr/local/bin/boundwright-lib.sh
 
 # verify-runtime LAUNCHER EXPECTED_PREFIX: the one runtime check every flavour shares.
 #
@@ -221,18 +221,18 @@ EOF
 # once. Root-owned and read-only to the agent: a command the model runs cannot replace the process that carries its own
 # session, nor the code that handles its steering key. A missing or wrong dependency would surface as a bridge that
 # cannot start, so the entry point is asserted here (ADR-0043, ADR-0045).
-COPY --chmod=0755 agent ${FORGE_FLEET_AGENT_HOME}
+COPY --chmod=0755 agent ${BOUNDWRIGHT_AGENT_HOME}
 RUN set -eu; \
-    installed_agent="$(node -e "import('${FORGE_FLEET_AGENT_HOME}/package.json', { with: { type: 'json' } }).then((m) => console.log(m.default.version))")"; \
-    if [ "${installed_agent}" != "${FORGE_FLEET_AGENT_VERSION}" ]; then \
-        echo "the agent app reports '${installed_agent}' but the Dockerfile pins '${FORGE_FLEET_AGENT_VERSION}'" >&2; \
+    installed_agent="$(node -e "import('${BOUNDWRIGHT_AGENT_HOME}/package.json', { with: { type: 'json' } }).then((m) => console.log(m.default.version))")"; \
+    if [ "${installed_agent}" != "${BOUNDWRIGHT_AGENT_VERSION}" ]; then \
+        echo "the agent app reports '${installed_agent}' but the Dockerfile pins '${BOUNDWRIGHT_AGENT_VERSION}'" >&2; \
         exit 1; \
     fi; \
-    node --check "${FORGE_FLEET_AGENT_HOME}/forge-fleet-agent.mjs"; \
-    ln -s "${FORGE_FLEET_AGENT_HOME}/forge-fleet-agent.mjs" /usr/local/bin/forge-fleet-agent; \
-    chmod -R a-w "${FORGE_FLEET_AGENT_HOME}"
+    node --check "${BOUNDWRIGHT_AGENT_HOME}/boundwright-agent.mjs"; \
+    ln -s "${BOUNDWRIGHT_AGENT_HOME}/boundwright-agent.mjs" /usr/local/bin/boundwright-agent; \
+    chmod -R a-w "${BOUNDWRIGHT_AGENT_HOME}"
 
 USER 10001:10001
 
-ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/forge-fleet-entrypoint"]
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/boundwright-entrypoint"]
 CMD ["pi"]

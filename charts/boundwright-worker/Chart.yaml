@@ -1,0 +1,18 @@
+apiVersion: v2
+name: boundwright-worker
+description: The trusted cluster component that claims a lease, provisions the attempt namespace from a fixed template, and deletes it.
+type: application
+icon: https://raw.githubusercontent.com/boundwright/Boundwright/main/docs/branding/logo.png
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - boundwright
+  - worker
+  - kubernetes
+home: https://github.com/boundwright/Boundwright
+sources:
+  - https://github.com/boundwright/Boundwright
+maintainers:
+  - name: Boundwright
+annotations:
+  boundwright.io/phase: vertical-slice

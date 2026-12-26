@@ -8,11 +8,11 @@ derivable yet.
 ## Metrics
 
 Every number is computed from a durable table on each scrape by
-[`PostgresMetricsStore`](../src/ForgeFleet.ControlPlane/Observability/PostgresMetricsStore.cs); there is no
+[`PostgresMetricsStore`](../src/Boundwright.ControlPlane/Observability/PostgresMetricsStore.cs); there is no
 counter object and no in-process cache, so two Control Plane instances against one database return the
 same body for every durable family (AGENTS.md rule 4). Queue age is the one exception: it is measured against
 the scraping host's clock, so it is host-relative by design. The endpoint is `GET /metrics` in Prometheus text format, rendered by
-[`PrometheusTextWriter`](../src/ForgeFleet.ControlPlane/Observability/PrometheusTextWriter.cs).
+[`PrometheusTextWriter`](../src/Boundwright.ControlPlane/Observability/PrometheusTextWriter.cs).
 
 ### The scrape requires the `metrics` capability
 
@@ -25,15 +25,15 @@ below.
 
 | Metric                                         | Type      | Labels             | Derived from                                                                                                     |
 | ---------------------------------------------- | --------- | ------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| `forgefleet_control_plane_runs`                | gauge     | `state`            | `agent_runs` grouped by `State`; every state gets a series even at zero                                          |
-| `forgefleet_control_plane_queue_age_seconds`   | gauge     | —                  | age of the oldest `Pending` run (`now − min(CreatedAt)`); 0 when empty                                           |
-| `forgefleet_control_plane_command_deliveries`  | gauge     | `delivery_status`  | each command's effective status (latest-epoch delivery row, else the command row)                                |
-| `forgefleet_control_plane_lease_ends_total`    | counter   | `lease_end_reason` | `leases` where `EndedAt` is set, split `Expired`/`Released` by `EndedAt = ExpiresAt`                             |
-| `forgefleet_control_plane_cleanup_status`      | gauge     | `cleanup_status`   | finished `agent_runs` grouped by `CleanupStatus`                                                                 |
-| `forgefleet_control_plane_cleanup_lag_seconds` | histogram | `le`               | `CleanupCompletedAt − FinishedAt`, bucketed (60/300/900/3600 s + `+Inf`), only where the completion instant was recorded |
-| `forgefleet_control_plane_events_recorded`     | gauge     | —                  | `count(agent_events)`; a durable total, not a windowed rate (a full scan — see scrape cost)                      |
+| `boundwright_control_plane_runs`                | gauge     | `state`            | `agent_runs` grouped by `State`; every state gets a series even at zero                                          |
+| `boundwright_control_plane_queue_age_seconds`   | gauge     | —                  | age of the oldest `Pending` run (`now − min(CreatedAt)`); 0 when empty                                           |
+| `boundwright_control_plane_command_deliveries`  | gauge     | `delivery_status`  | each command's effective status (latest-epoch delivery row, else the command row)                                |
+| `boundwright_control_plane_lease_ends_total`    | counter   | `lease_end_reason` | `leases` where `EndedAt` is set, split `Expired`/`Released` by `EndedAt = ExpiresAt`                             |
+| `boundwright_control_plane_cleanup_status`      | gauge     | `cleanup_status`   | finished `agent_runs` grouped by `CleanupStatus`                                                                 |
+| `boundwright_control_plane_cleanup_lag_seconds` | histogram | `le`               | `CleanupCompletedAt − FinishedAt`, bucketed (60/300/900/3600 s + `+Inf`), only where the completion instant was recorded |
+| `boundwright_control_plane_events_recorded`     | gauge     | —                  | `count(agent_events)`; a durable total, not a windowed rate (a full scan — see scrape cost)                      |
 
-The names and types live in [`MetricNames`](../src/ForgeFleet.ControlPlane/Observability/MetricNames.cs);
+The names and types live in [`MetricNames`](../src/Boundwright.ControlPlane/Observability/MetricNames.cs);
 this table and that file change together.
 
 ### Lease expirations versus releases
@@ -59,7 +59,7 @@ so the family keeps a constant number of series however many runs finish; a per-
 without bound because `agent_runs` is never deleted.
 
 A run is measured only when `CleanupCompletedAt` is set, which is when cleanup reached `Succeeded` through
-[`AgentRun.TryAdvanceCleanup`](../src/ForgeFleet.Contracts/Lifecycle/AgentRun.cs). Two cases make a
+[`AgentRun.TryAdvanceCleanup`](../src/Boundwright.Contracts/Lifecycle/AgentRun.cs). Two cases make a
 `Succeeded` run absent from this family while it still counts in `cleanup_status{cleanup_status="Succeeded"}`:
 
 - **Pre-migration history.** The column was added nullable with no backfill (`AddRunCleanupCompletedAt`, per
@@ -95,14 +95,14 @@ implied away.
 
 `/metrics` and every endpoint run under `OpenTelemetry.Instrumentation.AspNetCore`; the request span is the
 one that already exists, and
-[`ObservabilityActivity`](../src/ForgeFleet.ControlPlane/Observability/ObservabilityActivity.cs) adds the
+[`ObservabilityActivity`](../src/Boundwright.ControlPlane/Observability/ObservabilityActivity.cs) adds the
 correlation attributes to it. Export is OTLP/HTTP and turns on only when
-`ControlPlane:Observability:OtlpEndpoint` names a collector ([`ObservabilityOptions`](../src/ForgeFleet.ControlPlane/Observability/ObservabilityOptions.cs)),
+`ControlPlane:Observability:OtlpEndpoint` names a collector ([`ObservabilityOptions`](../src/Boundwright.ControlPlane/Observability/ObservabilityOptions.cs)),
 so an unconfigured host starts without one.
 
 ### The attribute allowlist
 
-[`ObservabilityAttributes`](../src/ForgeFleet.Contracts/Observability/ObservabilityAttributes.cs) is the
+[`ObservabilityAttributes`](../src/Boundwright.Contracts/Observability/ObservabilityAttributes.cs) is the
 **one** closed set both surfaces use: each entry carries a span key and the Prometheus label of the same
 name, so a dimension cannot be added to a trace and forgotten on a metric (or the reverse). A test
 enumerates it.
@@ -140,6 +140,6 @@ as zero, because a plausible zero is worse than a documented gap.
 | Checkpoint success ratio     | Not derivable yet — `CheckpointStarted`/`Saved`/`Failed` have no producer (SPEC §27).                                       |
 | RPO                          | Not derivable — an operational value, not a row.                                                                            |
 | Orphan resources             | Not derivable yet — the Worker's janitor does not report a count.                                                           |
-| Queue age                    | **Derivable, reported.** `forgefleet_control_plane_queue_age_seconds` is `now − min(CreatedAt)` over `Pending` runs.        |
+| Queue age                    | **Derivable, reported.** `boundwright_control_plane_queue_age_seconds` is `now − min(CreatedAt)` over `Pending` runs.        |
 | Denied egress                | Not derivable in the Control Plane — the egress proxy owns it.                                                              |
 | Build duration               | Not derivable in the Control Plane — the build subsystem owns it.                                                           |

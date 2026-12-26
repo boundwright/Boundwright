@@ -6,7 +6,7 @@
 | **Date**         | 2026-12-04                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | **Spec**         | [§10 Data model](../../SPEC.md#10-data-model) · [§11.2 AgentRun](../../SPEC.md#112-agentrun) · [§11.3 Leases and fencing](../../SPEC.md#113-leases-and-fencing) · [§12.3 Control Plane API](../../SPEC.md#123-control-plane-api--agent-runs) · [LC-09](../../SPEC.md#202-lifecycle-lc)                                                                                                                                                                                     |
 | **Related**      | [ADR index](README.md) · [ADR-0003](0003-development-jwt-authentication.md) development auth · [ADR-0004](0004-postgresql-storage.md) storage · [ADR-0011](0011-stateless-services-and-grant-persistence.md) stateless services · [ADR-0012](0012-crash-safe-in-flight-request-accounting.md) expiry-as-trigger · [ADR-0020](0020-one-run-per-attempt.md) one run per attempt                                                                                              |
-| **Verification** | [LeaseFenceTests](../../tests/unit/ForgeFleet.Contracts.Tests/LeaseFenceTests.cs) · [AgentRunTransitionTests](../../tests/unit/ForgeFleet.Contracts.Tests/AgentRunTransitionTests.cs) · [PostgresLeaseStoreTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/PostgresLeaseStoreTests.cs) · [LeaseEndpointTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/LeaseEndpointTests.cs) · [WorkerLoopTests](../../tests/unit/ForgeFleet.Worker.Tests/WorkerLoopTests.cs) |
+| **Verification** | [LeaseFenceTests](../../tests/unit/Boundwright.Contracts.Tests/LeaseFenceTests.cs) · [AgentRunTransitionTests](../../tests/unit/Boundwright.Contracts.Tests/AgentRunTransitionTests.cs) · [PostgresLeaseStoreTests](../../tests/unit/Boundwright.ControlPlane.Tests/PostgresLeaseStoreTests.cs) · [LeaseEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/LeaseEndpointTests.cs) · [WorkerLoopTests](../../tests/unit/Boundwright.Worker.Tests/WorkerLoopTests.cs) |
 
 ## Context
 
@@ -118,7 +118,7 @@ says the caller is. That is a PoC boundary, not a solved authentication story.
 
 ## Verification
 
-`dotnet test ForgeFleet.sln`. Against real PostgreSQL through Testcontainers:
+`dotnet test Boundwright.sln`. Against real PostgreSQL through Testcontainers:
 
 - `Claim_MovesPendingToStarting_AdvancesTheEpoch_AndWritesOneEvent` — one transaction produces
   the lease, the transition, the epoch, and the event.

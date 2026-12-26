@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Apply the workload egress allowlist to the Forge Fleet VM.
+# Apply the workload egress allowlist to the Boundwright VM.
 #
 # The ruleset lives in infrastructure/local/forge-egress.nft, which is the single
 # source of truth. This script copies it into the guest and loads it on the running
@@ -15,7 +15,7 @@
 # /etc/nftables.conf, whose `flush ruleset` would delete kube-router's tables.
 set -euo pipefail
 
-VM_NAME="${VM_NAME:-forgefleet}"
+VM_NAME="${VM_NAME:-boundwright}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RULESET="$HERE/../../infrastructure/local/forge-egress.nft"
 GUEST_PATH="/etc/nftables.d/forge-egress.nft"
@@ -37,7 +37,7 @@ limactl shell "$VM_NAME" -- bash -lc "sudo install -d -m 0755 /etc/nftables.d &&
 # the unit that loads it cannot disagree about the path.
 limactl shell "$VM_NAME" -- bash -lc "sudo tee /etc/systemd/system/forge-egress.service >/dev/null" <<'UNIT'
 [Unit]
-Description=Forge Fleet workload egress allowlist (SPEC 9.1)
+Description=Boundwright workload egress allowlist (SPEC 9.1)
 After=network-online.target k3s.service
 Wants=network-online.target
 
@@ -55,6 +55,6 @@ UNIT
 # active `--now` is a no-op and the table would stay as it was — which hides a
 # deleted or edited table behind an "active" unit. A restart runs ExecStart again,
 # and `nft -f` replaces the table by name so re-running does not stack duplicates.
-limactl shell "$VM_NAME" -- bash -lc 'sudo systemctl daemon-reload && sudo systemctl enable forge-egress.service && sudo systemctl restart forge-egress.service' 
+limactl shell "$VM_NAME" -- bash -lc 'sudo systemctl daemon-reload && sudo systemctl enable forge-egress.service && sudo systemctl restart forge-egress.service'
 
 echo "Workload egress allowlist applied from infrastructure/local/forge-egress.nft"

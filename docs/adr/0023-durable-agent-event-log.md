@@ -6,13 +6,13 @@
 | **Date**         | 2026-12-04                                                                                                                                                                                                                                                                                                                                                                                                             |
 | **Spec**         | [§10 Data model](../../SPEC.md#10-data-model) · [§12.3 Control Plane API](../../SPEC.md#123-control-plane-api--agent-runs) · [§16.11 Events and observability](../../SPEC.md#1611-events-and-observability) · [§19 Reliability, data, and operations](../../SPEC.md#19-reliability-data-and-operations) · [§27 Contract status](../../SPEC.md#27-contract-status)                                                      |
 | **Related**      | [ADR index](README.md) · [ADR-0004](0004-postgresql-storage.md) storage and outbox · [ADR-0011](0011-stateless-services-and-grant-persistence.md) stateless services · [ADR-0022](0022-command-delivery-pull.md) command delivery pull · [ADR-0025](0025-worker-registration-and-readiness.md) worker registration · [SPEC §25](../../SPEC.md#25-open-decisions-and-adr-backlog)                                       |
-| **Verification** | [AgentEventTests](../../tests/unit/ForgeFleet.Contracts.Tests/AgentEventTests.cs) · [AgentEventEndpointTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/AgentEventEndpointTests.cs) · [PostgresAgentEventStoreTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/PostgresAgentEventStoreTests.cs) · [PostgresAgentRunStoreTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/PostgresAgentRunStoreTests.cs) |
+| **Verification** | [AgentEventTests](../../tests/unit/Boundwright.Contracts.Tests/AgentEventTests.cs) · [AgentEventEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/AgentEventEndpointTests.cs) · [PostgresAgentEventStoreTests](../../tests/unit/Boundwright.ControlPlane.Tests/PostgresAgentEventStoreTests.cs) · [PostgresAgentRunStoreTests](../../tests/unit/Boundwright.ControlPlane.Tests/PostgresAgentRunStoreTests.cs) |
 
 ## Context
 
 [§27](../../SPEC.md#27-contract-status) recorded `Checkpoint` / `AgentEvent` as *"Designed — no type
 exists yet"*, while the platform already behaved as if an event stream existed:
-[`AgentEventNames`](../../src/ForgeFleet.Contracts/Events/AgentEventNames.cs) is a 15-name contract
+[`AgentEventNames`](../../src/Boundwright.Contracts/Events/AgentEventNames.cs) is a 15-name contract
 that clients and tests match on, every command and lease write appended to `control_plane.outbox`,
 and [§12.3](../../SPEC.md#123-control-plane-api--agent-runs) lists `GET /v1/agent-runs/{id}/events`
 — an endpoint that did not exist. The outbox had **no reader**. There were therefore two histories
@@ -197,7 +197,7 @@ not discovered during an incident.
 - The outbox and its `DispatchedAt` dispatcher are gone. ADR-0004's "outbox written though nothing
   consumes it" and ADR-0022's "the outbox is written as before but not drained here" are superseded in
   that one respect: there is no outbox; the event log is written and read.
-- The event vocabulary stays in [`AgentEventNames`](../../src/ForgeFleet.Contracts/Events/AgentEventNames.cs),
+- The event vocabulary stays in [`AgentEventNames`](../../src/Boundwright.Contracts/Events/AgentEventNames.cs),
   as a `varchar(64)` column and not a `TypeId` lookup table. It is a closed contract, so a name outside
   the set must be a compile error, a consumer must be able to switch on the wire value, and §27 must be
   verifiable from the tree; a table would trade all three for a join on every read. A lookup table is
@@ -213,7 +213,7 @@ not discovered during an incident.
 
 ## Verification
 
-`dotnet test ForgeFleet.sln`. The tests run against real PostgreSQL and cover:
+`dotnet test Boundwright.sln`. The tests run against real PostgreSQL and cover:
 
 - creating a run and applying a command produce `RunStarted` then `CommandAccepted` with sequences 1
   and 2, both `Observed`;

@@ -20,7 +20,7 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-image="forgefleet/gateway:$(date -u +%Y%m%d)-m0"
+image="boundwright/gateway:$(date -u +%Y%m%d)-m0"
 push_ref=""
 target=""
 workdir="$(mktemp -d)"
@@ -30,13 +30,13 @@ if [[ "${1:-}" == "--push" && -n "${2:-}" ]]; then
   push_ref="$2"
 elif [[ "${1:-}" == "--agent" ]]; then
   target="agent-pi"
-  image="forgefleet/${target}:$(date -u +%Y%m%d)-m0"
+  image="boundwright/${target}:$(date -u +%Y%m%d)-m0"
 elif [[ "${1:-}" == "--supervisor" ]]; then
   target="supervisor"
-  image="forgefleet/${target}:$(date -u +%Y%m%d)-m0"
+  image="boundwright/${target}:$(date -u +%Y%m%d)-m0"
 elif [[ "${1:-}" == "--flavour" && -n "${2:-}" ]]; then
   target="agent-pi-$2"
-  image="forgefleet/${target}:$(date -u +%Y%m%d)-m0"
+  image="boundwright/${target}:$(date -u +%Y%m%d)-m0"
 fi
 
 if [[ "${target:-}" == "supervisor" ]]; then
@@ -54,7 +54,7 @@ elif [[ -n "${target:-}" ]]; then
   # manifest"), so it is built with the same --platform as the flavour, through `--load`. An OCI
   # output cannot be used as a build input, which is why this is a separate build rather than a
   # reuse of the archive below.
-  base_ref="forgefleet/agent-pi-base:multi"
+  base_ref="boundwright/agent-pi-base:multi"
   echo "== building the prerequisite base $base_ref for both platforms"
   docker buildx build --file "$repo_root/images/agent-pi/Dockerfile" \
     --platform linux/amd64,linux/arm64 --tag "$base_ref" --load \

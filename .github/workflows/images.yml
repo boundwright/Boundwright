@@ -20,8 +20,8 @@ on:
     paths:
       - images/gateway/**
       - scripts/m0/**
-      - src/ForgeFleet.LlmGateway/**
-      - src/ForgeFleet.Contracts/**
+      - src/Boundwright.LlmGateway/**
+      - src/Boundwright.Contracts/**
       - src/Shared/**
       - Directory.Build.props
       - Directory.Packages.props
@@ -32,8 +32,8 @@ on:
     paths:
       - images/gateway/**
       - scripts/m0/**
-      - src/ForgeFleet.LlmGateway/**
-      - src/ForgeFleet.Contracts/**
+      - src/Boundwright.LlmGateway/**
+      - src/Boundwright.Contracts/**
       - src/Shared/**
       - Directory.Build.props
       - Directory.Packages.props

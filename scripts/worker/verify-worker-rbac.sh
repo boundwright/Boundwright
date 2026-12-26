@@ -18,8 +18,8 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-chart="$repo_root/charts/forgefleet-worker"
-source_file="$repo_root/src/ForgeFleet.Worker/KubernetesWorkspaceCluster.cs"
+chart="$repo_root/charts/boundwright-worker"
+source_file="$repo_root/src/Boundwright.Worker/KubernetesWorkspaceCluster.cs"
 release="worker-check"
 workdir="$(mktemp -d)"
 trap 'rm -rf "$workdir"' EXIT

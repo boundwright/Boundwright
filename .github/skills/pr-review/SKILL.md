@@ -110,7 +110,7 @@ Follow the order. Each step exists because skipping it produced a wrong review s
    an unreadable check as green, and never report an environment denial as a defect in the PR.
    Local mode: run it yourself, and chain the commands so a stale binary cannot read as green:
    ```bash
-   dotnet build ForgeFleet.sln -warnaserror && dotnet test ForgeFleet.sln && dotnet format ForgeFleet.sln --verify-no-changes
+   dotnet build Boundwright.sln -warnaserror && dotnet test Boundwright.sln && dotnet format Boundwright.sln --verify-no-changes
    ```
    If any is red, that is the first finding and the rest is secondary. If they are green, say so — a green
    build means the findings are about behaviour, not compilation, and the review should say which.

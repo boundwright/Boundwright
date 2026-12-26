@@ -3,7 +3,7 @@
 # is published on 127.0.0.1, so the database is not reachable from another host.
 #
 #   docker compose up -d
-#   dotnet run --project src/ForgeFleet.ControlPlane
+#   dotnet run --project src/Boundwright.ControlPlane
 #
 # `make dev-stack` runs this container together with the three host processes (ADR-0046).
 # The Control Plane reads ConnectionStrings:ControlPlane (see appsettings.Development.json).
@@ -16,13 +16,13 @@
 services:
   postgres:
     image: postgres:18-alpine
-    container_name: forge-fleet-postgres
+    container_name: boundwright-postgres
     environment:
-      POSTGRES_USER: forgefleet
-      POSTGRES_DB: forgefleet
+      POSTGRES_USER: boundwright
+      POSTGRES_DB: boundwright
       # From the stack's generated file when it is running. The literal is the single-user, standalone default only; it
       # is not a credential for a shared host.
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-forgefleet}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-boundwright}
     ports:
       # 54318 avoids colliding with a Postgres already listening on 5432 on a dev machine, and the host address
       # keeps the dependency off the network: this file is Development-only.
@@ -30,13 +30,13 @@ services:
     volumes:
       # PostgreSQL 18 moved its data directory; mounting /var/lib/postgresql (not .../data)
       # is the documented layout for the 18+ image and keeps pg_upgrade workable.
-      - forge-fleet-pgdata:/var/lib/postgresql
+      - boundwright-pgdata:/var/lib/postgresql
     healthcheck:
       # The Control Plane waits for this before running migrations.
-      test: ["CMD-SHELL", "pg_isready -U forgefleet -d forgefleet"]
+      test: ["CMD-SHELL", "pg_isready -U boundwright -d boundwright"]
       interval: 2s
       timeout: 3s
       retries: 15
 
 volumes:
-  forge-fleet-pgdata:
+  boundwright-pgdata:

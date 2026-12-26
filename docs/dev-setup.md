@@ -85,7 +85,7 @@ this change and still holds the old role password; `make dev-stack-reset CONFIRM
 ### One source of truth per setting
 
 A host started by hand reads its project's `appsettings.local.json`. A host started by the stack does not: every
-setting is an environment variable the script sets, and the script exports `FORGEFLEET_DEV_STACK=1`, so
+setting is an environment variable the script sets, and the script exports `boundwright_DEV_STACK=1`, so
 [`LocalSettingsFileExtensions`](../src/Shared/LocalSettingsFileExtensions.cs) skips the file. The file cannot
 override the stack, and the two paths cannot drift.
 
@@ -167,7 +167,7 @@ local-operator	actor=local-operator	project=1	capabilities=steer checkpoint budg
 
 ## Per-host procedure
 
-> **Single-user only.** The per-host path below uses the compose file's `forgefleet` database password, which is in the
+> **Single-user only.** The per-host path below uses the compose file's `boundwright` database password, which is in the
 > repository. That is acceptable on one developer's own machine and on nothing else: the database now holds the console
 > users, so anyone who can reach it can write an operator. `make dev-stack` generates a password instead and is the
 > path to use anywhere the machine is shared.
@@ -188,7 +188,7 @@ docker compose up -d
 That runs `postgres:18-alpine` on **port 54318** (not 5432, to avoid colliding with a
 Postgres already on your machine). The Control Plane reads
 `ConnectionStrings:ControlPlane` from the ignored
-`src/ForgeFleet.ControlPlane/appsettings.local.json`. Create that file with your local
+`src/Boundwright.ControlPlane/appsettings.local.json`. Create that file with your local
 connection string:
 
 ```json
@@ -199,11 +199,11 @@ connection string:
 }
 ```
 
-The committed [appsettings.Development.json](../src/ForgeFleet.ControlPlane/appsettings.Development.json)
+The committed [appsettings.Development.json](../src/Boundwright.ControlPlane/appsettings.Development.json)
 keeps this setting empty. Run the host from its project directory so the local file is loaded:
 
 ```bash
-cd src/ForgeFleet.ControlPlane
+cd src/Boundwright.ControlPlane
 dotnet run
 ```
 
@@ -229,7 +229,7 @@ capability a command needs is refused `403` by the authorization policy
 ([ADR-0031](adr/0031-capabilities-as-authorization-policies.md)):
 
 ```bash
-dotnet user-jwts create --name local-operator --audience forgefleet-control-plane \
+dotnet user-jwts create --name local-operator --audience boundwright-control-plane \
   --claim project=1 --valid-for 1h \
   --claim capabilities=steer --claim capabilities=checkpoint \
   --claim capabilities=budget --claim capabilities=finalize --claim capabilities=kill \
@@ -248,7 +248,7 @@ token implies ([ADR-0033](adr/0033-worker-list-is-a-platform-wide-read.md)). Min
 the list:
 
 ```bash
-dotnet user-jwts create --name local-operator --audience forgefleet-control-plane \
+dotnet user-jwts create --name local-operator --audience boundwright-control-plane \
   --claim capabilities=workers --valid-for 1h
 ```
 
@@ -297,7 +297,7 @@ Everything after it is created with `make users-create` (or the host's `users cr
 minted a token before (this invalidates any token minted earlier):
 
 ```bash
-cd src/ForgeFleet.ControlPlane
+cd src/Boundwright.ControlPlane
 dotnet user-jwts key --reset --force
 ```
 
@@ -307,7 +307,7 @@ off by default; an install with no users answers `503`, not `401`-as-any-user, a
 `401` with reason `InvalidCredentials`. Production still has no issuer: this endpoint is the Development issuer
 [ADR-0003](adr/0003-development-jwt-authentication.md) names, and nothing replaces it with an accept-all fallback.
 
-In the browser, run `npm run dev` from `src/ForgeFleet.Console` (it proxies `/v1` to port 5031) and open
+In the browser, run `npm run dev` from `src/Boundwright.Console` (it proxies `/v1` to port 5031) and open
 `http://127.0.0.1:5173`. A token that expires or is refused makes the API answer `401`, and the console returns to
 this sign-in page. For a single-origin deployment, build
 [the Control Plane image](../images/control-plane/Dockerfile); it serves the console from `wwwroot`.
@@ -383,16 +383,16 @@ needs `Worker:Workspace:Agent:Enabled=true` and a digest-pinned `Image`, because
 from owning a namespace. Give it the Control Plane's URL and a Development token whose subject is the worker id:
 
 ```bash
-cd src/ForgeFleet.ControlPlane
-dotnet user-jwts create --name worker-local --audience forgefleet-control-plane --valid-for 8h -o token
+cd src/Boundwright.ControlPlane
+dotnet user-jwts create --name worker-local --audience boundwright-control-plane --valid-for 8h -o token
 ```
 
-Copy that token into `src/ForgeFleet.Worker/appsettings.local.json` (gitignored; see
-[the example](../src/ForgeFleet.Worker/appsettings.local.json.example)), set
+Copy that token into `src/Boundwright.Worker/appsettings.local.json` (gitignored; see
+[the example](../src/Boundwright.Worker/appsettings.local.json.example)), set
 `Worker:ControlPlane:BaseUrl` to the Control Plane's URL, and run from the Worker's directory:
 
 ```bash
-cd src/ForgeFleet.Worker
+cd src/Boundwright.Worker
 dotnet run
 ```
 
@@ -409,7 +409,7 @@ The Worker can also create the per-attempt namespace, workspace PVC, quota, `Lim
 token-less ServiceAccount, and default-deny network policies from a fixed template, and delete them
 once the run finishes ([ADR-0028](adr/0028-worker-workspace-reconciler.md)). It is **off by default**,
 so a Worker pointed only at a Control Plane does not need a cluster. To enable it, set in
-`src/ForgeFleet.Worker/appsettings.local.json`:
+`src/Boundwright.Worker/appsettings.local.json`:
 
 ```json
 {
@@ -432,7 +432,7 @@ workspace that cannot make its first model call. The same rule covers `EgressPro
 template's other required values such as `ReclaimPolicy`: a namespace that is not a DNS-1123 label, a port
 outside 1..65535, or a blank reclaim policy is refused at startup, because the template rejects it later
 and that exception is not a provision outcome the loop retries. The Gateway's own policy is
-[charts/forgefleet-gateway](../charts/forgefleet-gateway/README.md), which admits attempt namespaces
+[charts/boundwright-gateway](../charts/boundwright-gateway/README.md), which admits attempt namespaces
 on the same port and renders the Gateway's own egress (cluster DNS plus the provider the operator
 names).
 
@@ -469,11 +469,11 @@ another identity; this is Development authentication, not a production worker id
 ([ADR-0003](adr/0003-development-jwt-authentication.md), [ADR-0021](adr/0021-lease-lifecycle-and-expiry.md)).
 
 Migrations live in
-[src/ForgeFleet.ControlPlane/Persistence/Migrations](../src/ForgeFleet.ControlPlane/Persistence/Migrations).
+[src/Boundwright.ControlPlane/Persistence/Migrations](../src/Boundwright.ControlPlane/Persistence/Migrations).
 After changing the model:
 
 ```bash
-dotnet ef migrations add <Name> --project src/ForgeFleet.ControlPlane   --output-dir Persistence/Migrations
+dotnet ef migrations add <Name> --project src/Boundwright.ControlPlane   --output-dir Persistence/Migrations
 ```
 
 ### Host verbs
@@ -482,8 +482,8 @@ The Control Plane binary also carries commands that run before the host starts, 
 deployment needs come from the same image and the same code as the API:
 
 ```bash
-dotnet run --project src/ForgeFleet.ControlPlane -- migrate
-dotnet run --project src/ForgeFleet.ControlPlane -- token --actor-id worker-local
+dotnet run --project src/Boundwright.ControlPlane -- migrate
+dotnet run --project src/Boundwright.ControlPlane -- token --actor-id worker-local
 ```
 
 `migrate` applies the migrations and exits, so a deployment can make migration an ordered step instead of racing several
@@ -504,8 +504,8 @@ is the intended fix.
 ## Build and test
 
 ```bash
-dotnet build ForgeFleet.sln -warnaserror
-dotnet test ForgeFleet.sln
+dotnet build Boundwright.sln -warnaserror
+dotnet test Boundwright.sln
 ```
 
 The integration tests use Testcontainers and start their own PostgreSQL, so they do not
@@ -513,11 +513,11 @@ need `docker compose up`. They do need a running Docker daemon.
 
 Build output goes to `artifacts/` (`Directory.Build.props`), which is gitignored.
 
-`tests/unit` holds five suites: `ForgeFleet.Contracts.Tests` (pure domain),
-`ForgeFleet.ControlPlane.Tests` (PostgreSQL integration, needs Docker),
-`ForgeFleet.Worker.Tests` (the Worker loop around a scripted Control Plane),
-`ForgeFleet.LlmGateway.Tests` (the real gateway pipeline around a fake provider), and
-`ForgeFleet.Integrations.Tests` (the real token client around a fake GitHub handler). All but the
+`tests/unit` holds five suites: `Boundwright.Contracts.Tests` (pure domain),
+`Boundwright.ControlPlane.Tests` (PostgreSQL integration, needs Docker),
+`Boundwright.Worker.Tests` (the Worker loop around a scripted Control Plane),
+`Boundwright.LlmGateway.Tests` (the real gateway pipeline around a fake provider), and
+`Boundwright.Integrations.Tests` (the real token client around a fake GitHub handler). All but the
 Control Plane suite need no external service, so they run anywhere.
 
 ## Secrets
@@ -530,13 +530,13 @@ its own file with only the keys that project uses; there is no shared secret fil
 in sync.
 
 ```bash
-cp src/ForgeFleet.LlmGateway/appsettings.local.json.example \
-   src/ForgeFleet.LlmGateway/appsettings.local.json
+cp src/Boundwright.LlmGateway/appsettings.local.json.example \
+   src/Boundwright.LlmGateway/appsettings.local.json
 # then edit it
 ```
 
 The file is loaded **only** when `ASPNETCORE_ENVIRONMENT` or `DOTNET_ENVIRONMENT` is
-`Development`, and **not** when `FORGEFLEET_DEV_STACK=1` is set — the marker [`make dev-stack`](#local-stack) exports
+`Development`, and **not** when `boundwright_DEV_STACK=1` is set — the marker [`make dev-stack`](#local-stack) exports
 so its environment is the only configuration source. A stack run therefore ignores the file, and a per-host run
 still uses it.
 
@@ -550,7 +550,7 @@ still uses it.
 the working tree entirely, user-secrets work too and are also environment-scoped:
 
 ```bash
-dotnet user-secrets --project src/ForgeFleet.LlmGateway set LlmGateway:Provider:ApiKey "<key>"
+dotnet user-secrets --project src/Boundwright.LlmGateway set LlmGateway:Provider:ApiKey "<key>"
 ```
 
 Verify nothing accidental is staged before committing:
@@ -575,12 +575,12 @@ and can run as several instances. It uses the same compose instance as the Contr
 ```json
 {
   "ConnectionStrings": {
-    "LlmGateway": "Host=localhost;Port=54318;Database=forgefleet;Username=forgefleet;Password=forgefleet"
+    "LlmGateway": "Host=localhost;Port=54318;Database=boundwright;Username=boundwright;Password=boundwright"
   }
 }
 ```
 
-The committed [appsettings.Development.json](../src/ForgeFleet.LlmGateway/appsettings.Development.json)
+The committed [appsettings.Development.json](../src/Boundwright.LlmGateway/appsettings.Development.json)
 already points at that database, so `dotnet run` works after `docker compose up -d`. The host
 applies migrations at startup (switch off with `LlmGateway:MigrateOnStartup=false`).
 
@@ -597,11 +597,11 @@ service never reasons about another's history. This keeps a single container for
 without letting two contexts contend for the same table names.
 
 Migrations live in
-[src/ForgeFleet.LlmGateway/Persistence/Migrations](../src/ForgeFleet.LlmGateway/Persistence/Migrations):
+[src/Boundwright.LlmGateway/Persistence/Migrations](../src/Boundwright.LlmGateway/Persistence/Migrations):
 
 ```bash
-ConnectionStrings__LlmGateway="Host=localhost;Port=54318;Database=forgefleet;Username=forgefleet;Password=forgefleet" \
-  dotnet ef migrations add <Name> --project src/ForgeFleet.LlmGateway --output-dir Persistence/Migrations
+ConnectionStrings__LlmGateway="Host=localhost;Port=54318;Database=boundwright;Username=boundwright;Password=boundwright" \
+  dotnet ef migrations add <Name> --project src/Boundwright.LlmGateway --output-dir Persistence/Migrations
 ```
 
 ## Provider
@@ -609,7 +609,7 @@ ConnectionStrings__LlmGateway="Host=localhost;Port=54318;Database=forgefleet;Use
 The LLM Gateway speaks an OpenAI-compatible wire API
 ([SPEC §15](../SPEC.md#15-llm-gateway-and-budget-accounting)). The reference provider is Ollama
 Cloud; `LlmGateway:Provider:BaseUrl` and the model allowlist live in
-[appsettings.json](../src/ForgeFleet.LlmGateway/appsettings.json), and the key comes from one of the
+[appsettings.json](../src/Boundwright.LlmGateway/appsettings.json), and the key comes from one of the
 two options above.
 
 The upstream key is never exposed to an agent. An agent presents an opaque, attempt-scoped token
@@ -646,7 +646,7 @@ The Integrations process mints short-lived installation tokens
 and a private key **outside this checkout**, readable only by you:
 
 ```bash
-install -m 600 ~/secrets/forgefleet-app.pem /run/user/$(id -u)/forgefleet-app.pem
+install -m 600 ~/secrets/boundwright-app.pem /run/user/$(id -u)/boundwright-app.pem
 ```
 
 ```json
@@ -656,14 +656,14 @@ install -m 600 ~/secrets/forgefleet-app.pem /run/user/$(id -u)/forgefleet-app.pe
       "App": {
         "AppId": "<app id>",
         "InstallationId": "<installation id>",
-        "PrivateKeyPath": "/run/user/1000/forgefleet-app.pem"
+        "PrivateKeyPath": "/run/user/1000/boundwright-app.pem"
       }
     }
   }
 }
 ```
 
-Put that in `src/ForgeFleet.Integrations/appsettings.local.json`. The App block is nested because that
+Put that in `src/Boundwright.Integrations/appsettings.local.json`. The App block is nested because that
 is the shape the Control Plane binds too: both hosts share one `GitHubIntegrationOptions`, so the same
 file works in either project ([ADR-0039](adr/0039-installation-token-sealed-at-rest.md)). A key inside
 the repository or a configured workspace root is refused at runtime, as is a group- or world-readable
@@ -671,7 +671,7 @@ one.
 
 The **Control Plane** mints the same kind of token at lease claim, so an agent can clone, branch, and open a PR
 without the App key ([ADR-0039](adr/0039-installation-token-sealed-at-rest.md)). To enable it, give that host the
-App identity plus a 32-byte sealing key, in `src/ForgeFleet.ControlPlane/appsettings.local.json`:
+App identity plus a 32-byte sealing key, in `src/Boundwright.ControlPlane/appsettings.local.json`:
 
 ```json
 {
@@ -681,7 +681,7 @@ App identity plus a 32-byte sealing key, in `src/ForgeFleet.ControlPlane/appsett
       "App": {
         "AppId": "<app id>",
         "InstallationId": "<installation id>",
-        "PrivateKeyPath": "/run/user/1000/forgefleet-app.pem"
+        "PrivateKeyPath": "/run/user/1000/boundwright-app.pem"
       },
       "TokenSealingKey": "<base64 of 32 random bytes>"
     }
@@ -699,8 +699,8 @@ revoked. Leaving `Enabled` false is the default: the Control Plane starts and a 
 Then:
 
 ```bash
-cd src/ForgeFleet.Integrations
-ASPNETCORE_ENVIRONMENT=Development dotnet run -- issue --repo forge-fleet/forge-fleet
+cd src/Boundwright.Integrations
+ASPNETCORE_ENVIRONMENT=Development dotnet run -- issue --repo boundwright/boundwright
 ```
 
 The argument is `owner/name` but only the **name** reaches GitHub: the owner is already determined

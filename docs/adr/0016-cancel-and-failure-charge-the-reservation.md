@@ -4,10 +4,10 @@
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Status**       | Accepted (PoC scope; **extended** by [ADR-0038](0038-gateway-streams-and-charges-a-broken-stream.md), which applies this rule to a stream cancelled or broken mid-flight)                                                                                                                                                                                                                                                                                                                                                                               |
 | **Date**         | 2026-12-01                                                                                                                                                                                                                                                                                                                                                                                         |
-| **Gap closed**   | Fixes the cancellation under-count reported in [#12](https://github.com/forge-fleet/forge-fleet/issues/12); the direction [ADR-0015](0015-claim-scoped-budget-reservations.md) left implicit when it separated release from settlement.                                                                                                                                                            |
+| **Gap closed**   | Fixes the cancellation under-count reported in [#12](https://github.com/boundwright/Boundwright/issues/12); the direction [ADR-0015](0015-claim-scoped-budget-reservations.md) left implicit when it separated release from settlement.                                                                                                                                                            |
 | **Spec**         | [§15.2 Gateway MUSTs](../../SPEC.md#152-gateway-musts-lifecycle-accounting) · [LLM-02, LLM-03, LLM-04](../../SPEC.md#151-functional-requirements)                                                                                                                                                                                                                                                  |
 | **Related**      | [ADR index](README.md) · [ADR-0011 stateless services](0011-stateless-services-and-grant-persistence.md) · [ADR-0012 in-flight leases](0012-crash-safe-in-flight-request-accounting.md) · [ADR-0015 claim-scoped reservations](0015-claim-scoped-budget-reservations.md) · [ADR-0017 lapsed lease holds the reservation](0017-lapsed-lease-holds-the-reservation.md) · [M0 evidence](../m0-poc.md) |
-| **Verification** | [PostgresGrantStoreTests](../../tests/unit/ForgeFleet.LlmGateway.Tests/PostgresGrantStoreTests.cs) · [GatewayMeteringTests](../../tests/unit/ForgeFleet.LlmGateway.Tests/GatewayMeteringTests.cs) · [RunBudgetStateTests](../../tests/unit/ForgeFleet.Contracts.Tests/RunBudgetStateTests.cs)                                                                                                      |
+| **Verification** | [PostgresGrantStoreTests](../../tests/unit/Boundwright.LlmGateway.Tests/PostgresGrantStoreTests.cs) · [GatewayMeteringTests](../../tests/unit/Boundwright.LlmGateway.Tests/GatewayMeteringTests.cs) · [RunBudgetStateTests](../../tests/unit/Boundwright.Contracts.Tests/RunBudgetStateTests.cs)                                                                                                      |
 
 ## Context
 
@@ -82,7 +82,7 @@ return budget.**
 - **A cancelled request is no longer cheaper than a settled one against the same body.** Against a
   settle that reports less than it reserved — the common case, since the reservation is an upper
   bound — the cancelled request is charged at least as much. That is the acceptance criterion in
-  [#12](https://github.com/forge-fleet/forge-fleet/issues/12), and it removes the overspend window.
+  [#12](https://github.com/boundwright/Boundwright/issues/12), and it removes the overspend window.
 - **The charge is conservative in the same direction ADR-0015 already was.** It can *over*-count a
   cancellation (the provider may have generated fewer output tokens than the cap), and that is the
   intended trade: an over-count refuses work that would have fit, an under-count permits spend that
@@ -103,7 +103,7 @@ return budget.**
 
 ## Verification
 
-`dotnet test ForgeFleet.sln`. The cancellation and failure directions are proven against real
+`dotnet test Boundwright.sln`. The cancellation and failure directions are proven against real
 PostgreSQL via Testcontainers:
 
 - `GatewayMeteringTests.ACancelledInFlightRequest_ChargesTheReservationRatherThanReleasingIt` —
@@ -111,7 +111,7 @@ PostgreSQL via Testcontainers:
   positive input estimate, with nothing outstanding. It then settles an identical body with a tiny
   reported usage and asserts the cancelled request's `CommittedInputTokens` / `CommittedOutputTokens`
   are **not lower**. **Restoring the settle-as-unknown path makes it fail** on `HasUnknownUsage` and
-  on the committed comparison, which is the bug [#12](https://github.com/forge-fleet/forge-fleet/issues/12)
+  on the committed comparison, which is the bug [#12](https://github.com/boundwright/Boundwright/issues/12)
   describes.
 - `GatewayMeteringTests.AProviderTransportFailure_ChargesTheReservationRatherThanReturningIt` — an
   `HttpRequestException` is charged at the reserved amount, not returned and not marked unknown.

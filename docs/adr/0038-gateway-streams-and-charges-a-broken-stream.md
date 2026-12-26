@@ -6,7 +6,7 @@
 | **Date**         | 2026-12-07                                                                                                                                                                                                                                                                                                                                                        |
 | **Spec**         | [§15 LLM Gateway](../../SPEC.md#15-llm-gateway-and-budget-accounting) · [LLM-02…LLM-05](../../SPEC.md#151-functional-requirements) · [§15.2 Gateway MUSTs](../../SPEC.md#152-gateway-musts-lifecycle-accounting)                                                                                                                                            |
 | **Related**      | [ADR-0008](0008-attempt-scoped-llm-tokens.md) the non-streaming PoC this extends · [ADR-0012](0012-crash-safe-in-flight-request-accounting.md) the heartbeat that now must outlive a stream · [ADR-0015](0015-claim-scoped-budget-reservations.md) · [ADR-0016](0016-cancel-and-failure-charge-the-reservation.md) the charge rule applied to a broken stream |
-| **Verification** | [GatewayStreamingTests](../../tests/unit/ForgeFleet.LlmGateway.Tests/GatewayStreamingTests.cs) · [HttpProviderClientTests](../../tests/unit/ForgeFleet.LlmGateway.Tests/HttpProviderClientTests.cs) · [GatewayMeteringTests](../../tests/unit/ForgeFleet.LlmGateway.Tests/GatewayMeteringTests.cs)                                                             |
+| **Verification** | [GatewayStreamingTests](../../tests/unit/Boundwright.LlmGateway.Tests/GatewayStreamingTests.cs) · [HttpProviderClientTests](../../tests/unit/Boundwright.LlmGateway.Tests/HttpProviderClientTests.cs) · [GatewayMeteringTests](../../tests/unit/Boundwright.LlmGateway.Tests/GatewayMeteringTests.cs)                                                             |
 
 ## Context
 
@@ -31,7 +31,7 @@ copy of admission and metering.
 
 ### Admission runs once, before the transport is chosen
 
-[`GatewayService.HandleAsync`](../../src/ForgeFleet.LlmGateway/GatewayService.cs) admits the request — token,
+[`GatewayService.HandleAsync`](../../src/Boundwright.LlmGateway/GatewayService.cs) admits the request — token,
 grant, model allowlist, request/concurrency caps, reservation — and only then branches on the caller's
 `stream` flag. A refused request never touches the provider and never writes a byte, so the streaming
 refusal is the same JSON error the non-streaming path returns. The `stream` flag is read from the body, refused if it is present and not a boolean, and
@@ -46,14 +46,14 @@ unknown field. A provider that still reports nothing is handled by the unknown-u
 
 ### The response write is behind a sink, so the Gateway writes no HTTP
 
-[`IGatewayStreamSink`](../../src/ForgeFleet.LlmGateway/IGatewayStreamSink.cs) is the seam: the service starts
+[`IGatewayStreamSink`](../../src/Boundwright.LlmGateway/IGatewayStreamSink.cs) is the seam: the service starts
 the committed response on the first provider event, forwards each frame and flushes it, and can abort the
 connection on a mid-stream provider failure. An abort is a truncated stream, not a fabricated `[DONE]`,
 because a client that saw a clean end would believe an incomplete answer was complete.
 
 ### Four endings, and a successful stream is the only one recorded `Succeeded`
 
-[`RequestOutcome`](../../src/ForgeFleet.LlmGateway/RequestOutcome.cs) makes the endings explicit. Two settle
+[`RequestOutcome`](../../src/Boundwright.LlmGateway/RequestOutcome.cs) makes the endings explicit. Two settle
 and two charge, so the choice is not "settle unless something went wrong" but "settle against what the
 provider reported, or charge the reservation":
 
@@ -83,7 +83,7 @@ reserved worst case is known — unknown is reserved for a provider that finishe
 
 ### The upstream connection's lifetime is the sequence's lifetime
 
-[`HttpProviderClient.StreamAsync`](../../src/ForgeFleet.LlmGateway/HttpProviderClient.cs) returns an
+[`HttpProviderClient.StreamAsync`](../../src/Boundwright.LlmGateway/HttpProviderClient.cs) returns an
 `IAsyncEnumerable<ProviderStreamEvent>` that disposes the `HttpResponseMessage` when enumeration ends — by
 completion, by a read failure, or by the consumer's `await foreach` stopping early. A client disconnect stops
 the consumer, disposes the response, and closes the upstream request, so the provider is not left generating
@@ -113,11 +113,11 @@ mechanism that ADR anticipated for exactly this case.
 
 ## Verification
 
-`dotnet test ForgeFleet.sln`. [GatewayStreamingTests](../../tests/unit/ForgeFleet.LlmGateway.Tests/GatewayStreamingTests.cs)
+`dotnet test Boundwright.sln`. [GatewayStreamingTests](../../tests/unit/Boundwright.LlmGateway.Tests/GatewayStreamingTests.cs)
 boots the real pipeline and covers ordered forwarding, the unchanged non-streaming body, a refusal with no
 token and over the request cap before any byte, settle on reported usage, charge on a mid-stream break, the
 unknown-usage hold, the upstream close and charge on a client disconnect, a provider refusal, and the absence
-of the key and the prompt in the stream. [HttpProviderClientTests](../../tests/unit/ForgeFleet.LlmGateway.Tests/HttpProviderClientTests.cs)
+of the key and the prompt in the stream. [HttpProviderClientTests](../../tests/unit/Boundwright.LlmGateway.Tests/HttpProviderClientTests.cs)
 covers the wire edge: chunk-split reading, the usage on the last event, the `[DONE]` marker, an
 EOF-truncated body flagged rather than settled, CRLF framing normalised to LF, a JSON answer that is not a
 stream, and an error status that keeps its body.
