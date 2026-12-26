@@ -20,4 +20,4 @@ annotations:
   # Gateway's policy: attempt namespaces in, and cluster DNS plus the operator-stated provider out.
   # It does not deploy the Gateway itself; the deployment belongs to the install issue (#76), which
   # adds its own objects to this chart or its sibling.
-  forgefleet.io/phase: P1
+  boundwright.io/phase: P1

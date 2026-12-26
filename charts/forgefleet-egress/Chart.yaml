@@ -18,4 +18,4 @@ maintainers:
 annotations:
   # P1 of docs/architecture/infrastructure-management.md §14. Installs into the `platform`
   # namespace that charts/forgefleet creates; it does not create the namespace itself.
-  forgefleet.io/phase: P1
+  boundwright.io/phase: P1

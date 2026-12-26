@@ -5,7 +5,7 @@ metadata:
   name: platform-quota
   namespace: {{ .Values.namespaces.platform.name }}
   labels:
-    {{- include "forgefleet.labels" . | nindent 4 }}
+    {{- include "boundwright.labels" . | nindent 4 }}
 spec:
   hard:
     requests.cpu: {{ .Values.platformQuota.requestsCpu | quote }}

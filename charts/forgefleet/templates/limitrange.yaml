@@ -7,7 +7,7 @@ metadata:
   name: defaults
   namespace: {{ $ns.name }}
   labels:
-    {{- include "forgefleet.labels" $ | nindent 4 }}
+    {{- include "boundwright.labels" $ | nindent 4 }}
 spec:
   limits:
     - type: Container

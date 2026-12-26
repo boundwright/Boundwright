@@ -15,4 +15,4 @@ sources:
 maintainers:
   - name: Boundwright
 annotations:
-  forgefleet.io/phase: vertical-slice
+  boundwright.io/phase: vertical-slice

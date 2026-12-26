@@ -1,5 +1,5 @@
 # npm package download. docs/egress-profiles.md §4.4.
-apiVersion: forgefleet.io/v1alpha1
+apiVersion: boundwright.io/v1alpha1
 kind: EgressProfile
 metadata:
   name: packages-npm

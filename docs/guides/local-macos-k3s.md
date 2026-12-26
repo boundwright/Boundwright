@@ -248,7 +248,7 @@ make kubeconfig   # install the `forgefleet` context and open the tunnel it need
 make tunnel       # re-open only the tunnel, after a VM restart
 ```
 
-`make kubeconfig` writes `~/.kube/forgefleet.yaml` and merges a `forgefleet` context into
+`make kubeconfig` writes `~/.kube/boundwright.yaml` and merges a `forgefleet` context into
 `~/.kube/config`, so a bare `kubectl` targets the VM while other contexts (microk8s, etc.) are
 preserved:
 

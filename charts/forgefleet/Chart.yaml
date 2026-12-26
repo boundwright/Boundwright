@@ -17,4 +17,4 @@ maintainers:
 annotations:
   # P1 of docs/architecture/infrastructure-management.md §14. The chart installs the
   # platform foundation only; the Worker, egress proxy, and registry are later charts.
-  forgefleet.io/phase: P1
+  boundwright.io/phase: P1

@@ -474,7 +474,7 @@ PY
     for _ in $(seq 1 30); do
       # Any HTTP status line means Squid is parsing requests. A plain-HTTP request is used so
       # this needs no upstream: the base config refuses it without resolving or connecting.
-      line="$(probe 'GET http://forgefleet.invalid/ HTTP/1.1' || true)"
+      line="$(probe 'GET http://boundwright.invalid/ HTTP/1.1' || true)"
       if [[ -n "$line" ]]; then return 0; fi
       sleep 1
     done

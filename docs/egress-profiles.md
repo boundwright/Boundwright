@@ -108,7 +108,7 @@ Rules must use canonical DNS names. Exact matches are the default; an explicitly
 ### 3.2 Proposed profile contract
 
 ```yaml
-apiVersion: forgefleet.io/v1alpha1
+apiVersion: boundwright.io/v1alpha1
 kind: EgressProfile
 metadata:
   name: dotnet-developer
@@ -315,7 +315,7 @@ Restricted DNS and controller-mediated browser access must be allowed separately
 ## 7. Workload Configuration Examples
 
 ```yaml
-apiVersion: forgefleet.io/v1alpha1
+apiVersion: boundwright.io/v1alpha1
 kind: AgentDefinition
 metadata:
   name: dotnet-developer
@@ -329,7 +329,7 @@ spec:
 ```
 
 ```yaml
-apiVersion: forgefleet.io/v1alpha1
+apiVersion: boundwright.io/v1alpha1
 kind: EgressProfile
 metadata:
   name: packages-nuget
@@ -342,7 +342,7 @@ spec:
 ```
 
 ```yaml
-apiVersion: forgefleet.io/v1alpha1
+apiVersion: boundwright.io/v1alpha1
 kind: EgressProfile
 metadata:
   name: offline

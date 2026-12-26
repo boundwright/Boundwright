@@ -47,8 +47,8 @@ public sealed partial record WorkspaceLabels
         {
             ["app.kubernetes.io/name"] = "forgefleet-workspace",
             ["app.kubernetes.io/managed-by"] = ManagedBy,
-            ["forgefleet.io/run-id"] = RunLabel,
-            ["forgefleet.io/attempt-id"] = AttemptLabel,
+            ["boundwright.io/run-id"] = RunLabel,
+            ["boundwright.io/attempt-id"] = AttemptLabel,
             // Setting all six together is what makes a downgrade visible rather than silent (SPEC §17 SEC-02).
             ["pod-security.kubernetes.io/enforce"] = PodSecurityLevel,
             ["pod-security.kubernetes.io/enforce-version"] = "latest",
@@ -78,7 +78,7 @@ public sealed partial record WorkspaceLabels
 
         // The digest is always appended, over the full untruncated id, for the same reason the namespace name
         // carries one: sanitizing is lossy, so two ids that differ only in a dropped character or a truncated
-        // tail would otherwise share a label, and a `forgefleet.io/attempt-id` label that cannot tell two
+        // tail would otherwise share a label, and a `boundwright.io/attempt-id` label that cannot tell two
         // attempts apart is exactly the ambiguity the adopt-refusal in the cluster adapter relies on avoiding.
         // ADR-0028.
         var digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(id)))[..DigestLength];

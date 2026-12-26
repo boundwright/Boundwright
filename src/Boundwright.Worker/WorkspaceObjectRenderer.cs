@@ -316,7 +316,7 @@ public static class WorkspaceObjectRenderer
     private static Dictionary<string, string> LabelsWith(WorkspaceDesiredState desired, string component, long leaseEpoch)
     {
         var labels = LabelsWithComponent(desired, component);
-        labels["forgefleet.io/lease-epoch"] = leaseEpoch.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        labels["boundwright.io/lease-epoch"] = leaseEpoch.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return labels;
     }
 

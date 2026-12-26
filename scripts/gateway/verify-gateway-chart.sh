@@ -289,7 +289,7 @@ echo "== 4. the namespace and port are configuration"
 if render "$workdir/configured" \
   --set namespace=gateway-b \
   --set gateway.port=9090 \
-  --set-json 'attemptNamespaces.matchLabels={"app.kubernetes.io/name":"forgefleet-workspace","forgefleet.io/scope":"attempt"}'; then
+  --set-json 'attemptNamespaces.matchLabels={"app.kubernetes.io/name":"forgefleet-workspace","boundwright.io/scope":"attempt"}'; then
   pass "helm template renders a moved Gateway"
 else
   fail "helm template failed for a moved Gateway"
@@ -310,7 +310,7 @@ src = p["spec"]["ingress"][0]["from"][0]
 assert src["namespaceSelector"]["matchLabels"] == {
     "app.kubernetes.io/name": "forgefleet-workspace",
     "app.kubernetes.io/managed-by": "forgefleet",
-    "forgefleet.io/scope": "attempt",
+    "boundwright.io/scope": "attempt",
 }, src["namespaceSelector"]["matchLabels"]
 assert p["spec"]["ingress"][0]["ports"] == [{"protocol": "TCP", "port": 9090}], p["spec"]["ingress"][0]["ports"]
 ' "$workdir/configured/manifest.json"

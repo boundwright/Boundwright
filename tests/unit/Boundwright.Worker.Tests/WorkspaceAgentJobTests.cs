@@ -51,7 +51,7 @@ public sealed class WorkspaceAgentJobTests
         Assert.Equal(AttemptWorkspaceNames.AgentJob("attempt-agent", 1), first.Metadata.Name);
         Assert.Equal(first.Metadata.Name, again.Metadata.Name);
         Assert.NotEqual(first.Metadata.Name, requeued.Metadata.Name);
-        Assert.Equal("2", requeued.Metadata.Labels["forgefleet.io/lease-epoch"]);
+        Assert.Equal("2", requeued.Metadata.Labels["boundwright.io/lease-epoch"]);
     }
 
     [Fact]

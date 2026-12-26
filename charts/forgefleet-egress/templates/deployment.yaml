@@ -41,7 +41,7 @@ spec:
         # Records which single profile this proxy is installed to enforce, so an auditor can
         # read it off the pod without cross-referencing values. It is a label of intent, not
         # enforcement: the ACL itself comes from compiledAcls.configMapName.
-        forgefleet.io/egress-profile: {{ .Values.compiledAcls.defaultProfile | quote }}
+        boundwright.io/egress-profile: {{ .Values.compiledAcls.defaultProfile | quote }}
     spec:
       automountServiceAccountToken: false
       securityContext:

@@ -11,7 +11,7 @@ metadata:
   name: default-deny
   namespace: {{ .Values.namespaces.platform.name }}
   labels:
-    {{- include "forgefleet.labels" . | nindent 4 }}
+    {{- include "boundwright.labels" . | nindent 4 }}
 spec:
   podSelector: {}
   policyTypes:

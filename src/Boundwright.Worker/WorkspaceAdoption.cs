@@ -13,7 +13,7 @@ namespace Boundwright.Worker;
 public sealed record WorkspaceAdoption
 {
     /// <summary>The label carrying the full attempt id that the namespace must match before it is adopted.</summary>
-    public const string AttemptIdLabel = "forgefleet.io/attempt-id";
+    public const string AttemptIdLabel = "boundwright.io/attempt-id";
 
     public required AdoptionDecision Decision { get; init; }
 

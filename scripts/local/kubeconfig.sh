@@ -19,7 +19,7 @@ VM_NAME="${VM_NAME:-forgefleet}"
 LOCAL_PORT="${LOCAL_PORT:-16443}"
 GUEST_PORT="${GUEST_PORT:-6443}"
 CONTEXT="${CONTEXT:-forgefleet}"
-KUBECONFIG_PATH="${KUBECONFIG_PATH:-$HOME/.kube/forgefleet.yaml}"
+KUBECONFIG_PATH="${KUBECONFIG_PATH:-$HOME/.kube/boundwright.yaml}"
 MAIN_KUBECONFIG="${MAIN_KUBECONFIG:-$HOME/.kube/config}"
 SSH_CONFIG="$HOME/.lima/$VM_NAME/ssh.config"
 

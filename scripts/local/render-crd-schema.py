@@ -12,7 +12,7 @@ import sys
 CRD = "deploy/crds/egressprofile.yaml"
 OUT = "deploy/crds/egressprofile.schema.json"
 VERSION = "v1alpha1"
-API = f"forgefleet.io/{VERSION}"
+API = f"boundwright.io/{VERSION}"
 
 
 def render() -> dict:

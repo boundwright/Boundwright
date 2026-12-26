@@ -36,7 +36,7 @@ proxy:
     type: ClusterIP
 
 resources:
-  # Bounded, matching the platform LimitRange defaults in charts/forgefleet. Squid for a
+  # Bounded, matching the platform LimitRange defaults in charts/boundwright. Squid for a
   # single small node is small; raise after measuring (§14).
   requests:
     cpu: 100m

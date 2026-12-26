@@ -13,6 +13,6 @@ kind: Namespace
 metadata:
   name: {{ $ns.name }}
   labels:
-    {{- include "forgefleet.labels" $ | nindent 4 }}
-    {{- include "forgefleet.podSecurityLabels" $ns.podSecurity | nindent 4 }}
+    {{- include "boundwright.labels" $ | nindent 4 }}
+    {{- include "boundwright.podSecurityLabels" $ns.podSecurity | nindent 4 }}
 {{- end }}

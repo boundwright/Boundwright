@@ -101,7 +101,7 @@ cleanup retries. The Control Plane applies each step only through `CleanupTransi
 
 Two different attempt ids always map to different names: the name carries a digest of the full id, because
 sanitizing alone is lossy (`attempt_1` and `attempt-1` both collapse to `attempt-1`), and an existing namespace is
-adopted only when its `forgefleet.io/attempt-id` label is this attempt's — the second line of defense against a
+adopted only when its `boundwright.io/attempt-id` label is this attempt's — the second line of defense against a
 collision becoming a takeover.
 
 A claimed run now has a namespace, a PVC, a quota, limits, and default-deny network policies — the place its Job
