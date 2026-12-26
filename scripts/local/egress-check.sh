@@ -11,7 +11,7 @@
 set -euo pipefail
 
 VM_NAME="${VM_NAME:-boundwright}"
-POD="forge-egress-check"
+POD="boundwright-egress-check"
 NAMESPACE="${NAMESPACE:-default}"
 
 if ! limactl shell "$VM_NAME" -- true 2>/dev/null; then

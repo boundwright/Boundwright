@@ -68,7 +68,7 @@ What the Lima profile genuinely provides ([`infrastructure/local/lima.yaml`](../
 
 - no host mounts (`mounts: []`), no SSH agent forwarding, no published application or API ports;
 - a node-level workload egress deny for the pod CIDR (`ip saddr 10.42.0.0/16 … drop` in
-  [`forge-egress.nft`](../../infrastructure/local/forge-egress.nft));
+  [`boundwright-egress.nft`](../../infrastructure/local/boundwright-egress.nft));
 - a VM between the agent and macOS.
 
 What it does not provide, as the guide itself records
