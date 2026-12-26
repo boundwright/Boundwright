@@ -52,7 +52,7 @@ counts as the gate and how the review leaves your hands.
 
 | | Local mode | CI mode |
 | --- | --- | --- |
-| Started by | A person in a session | The [AI review prompt](../../prompts/ai-review.prompt.md), non-interactively |
+| Started by | A person in a session | The [AI review skill](../ai-review/SKILL.md)'s text, non-interactively |
 | Reviewed SHA | `gh pr view --json headRefOid` | The checked-out head the workflow resolved |
 | Gate | Run it yourself | Reuse the CI result when its SHA matches; otherwise run it and say which |
 | Deliverable | One PR review with inline threads | One edited comment, no inline threads |
@@ -246,9 +246,9 @@ threads. A review that silently lost a comment looks complete and is not.
 ### CI mode — one edited status comment
 
 CI cannot anchor inline threads: the workflow hands the reviewer one comment to own. Do not run
-`gh pr comment` and do not create a review — the [AI review prompt](../../prompts/ai-review.prompt.md)
+`gh pr comment` and do not create a review — the [AI review skill](../ai-review/SKILL.md)
 defines the exact body, including `$REVIEW_MARKER`, the verdict line, and the trailing run link. This
-skill only supplies the findings; the prompt supplies the packaging.
+skill only supplies the findings; that CI skill supplies the packaging.
 
 - Edit the comment by `$COMMENT_ID`: `gh api "repos/$GITHUB_REPOSITORY/issues/comments/$COMMENT_ID" --method PATCH -F body=@<file>`.
 - Write the body to a scratch file outside the checkout (CI sets `$REVIEW_MD`), never into the tree.

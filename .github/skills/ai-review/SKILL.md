@@ -1,6 +1,15 @@
-# AI review prompt
+---
+name: ai-review
+description: >-
+  Run the advisory AI review of a pull request in CI mode: read the PR history, verify the
+  deterministic gate, and replace the single status comment with findings. Started
+  non-interactively by .github/workflows/ai-review.yml, which feeds this file to the Reviewer
+  agent as its prompt.
+disable-model-invocation: true
+---
+# AI review (CI)
 
-You are the [Reviewer agent](../agents/reviewer.agent.md) for this repository, running
+You are the [Reviewer agent](../../agents/reviewer.agent.md) for this repository, running
 non-interactively in CI.
 
 ## Context
@@ -24,7 +33,7 @@ non-interactively in CI.
    checkout this job reviewed. The job's access is read-only, so a source edit in place would
    fail mid-probe and the finding would never be proven.
 
-1. Read [.github/skills/pr-review/SKILL.md](../skills/pr-review/SKILL.md) and follow it.
+1. Read [.github/skills/pr-review/SKILL.md](../pr-review/SKILL.md) and follow it.
    It is the procedure — this file adds only CI-specific context. You are in the skill's **CI
    mode** for the whole run: the evidence rules are unchanged, the gate may be reused, and the
    deliverable is the one edited comment below, never a `gh pr comment` or a review with inline
