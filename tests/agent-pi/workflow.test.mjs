@@ -554,8 +554,13 @@ test('the pod layout starts a session with no repository: helpers in /tmp, empty
         fs.chmodSync(path.join(helpers, name), 0o755);
     }
 
+    // A workspace that is deliberately not a checkout. `sandbox()` runs `git init` on `box.workspace`, so
+    // reusing it would take the repository branch and never reach the path this test is named for.
+    const notARepo = path.join(box.root, 'not-a-repo');
+    fs.mkdirSync(notARepo);
+
     const result = run(box, path.join(helpers, 'task-session.sh'), [], {
-        WORKSPACE_DIR: box.workspace,
+        WORKSPACE_DIR: notARepo,
         SESSION_ROOT: path.join(box.root, 's'),
         TASK_ROLE: 'developer',
         TASK_INTENT: 'review',
@@ -566,6 +571,11 @@ test('the pod layout starts a session with no repository: helpers in /tmp, empty
     // role prompt is what Pi receives.
     assert.match(result.stderr, /task preparation failed/);
     assert.match(fs.readFileSync(box.recorder, 'utf8'), /--append-system-prompt/);
+    // And the banner did its job rather than dying: the steps were listed. `check.sh list` refusing here
+    // made the session exit 2 before the prompt, which is the regression this test is named for.
+    assert.match(result.stdout, /runs here:/);
+    assert.match(result.stderr, /no git checkout found/);
+    assert.doesNotMatch(result.stderr, /validation banner failed/);
 });
 
 test('a checkout that is not a repository warns and still starts the session', (t) => {
@@ -726,24 +736,40 @@ test('--full forces a full review and is never forwarded to pi as an unknown fla
     assert.equal(argv.includes('<--full>'), false, '--full was forwarded to pi');
 });
 
-test('clean finds the state on whichever instance holds it, and the glob matches the real key', (t) => {
-    // Two instances exist; only the second holds the state. The stub answers the search and the exec, so
-    // the loop that matches <role>-<n>[-<intent>] is what decides — with the old `*-<n>` pattern neither
-    // directory would be named and this test would fail.
+test('the state-removal loop matches <role>-<n>[-<intent>] and leaves longer numbers alone', (t) => {
+    // Runs the script's own loop against a temporary directory, so the pattern is executed rather than
+    // described: a stub answering `kubectl exec` would test the stub. Narrow the glob to `*-<n>` and this
+    // fails, because `developer-136-review` would survive.
+    const box = sandbox(t);
+    const root = path.join(box.root, 'sessions');
+    for (const name of ['developer-136-review', 'reviewer-136-review', 'reviewer-1360', 'reviewer-13', 'untouched-999']) {
+        fs.mkdirSync(path.join(root, name), { recursive: true });
+    }
+
+    const result = run(box, script('start.sh'), ['__clean', '136'], { STATE_ROOT: root });
+    assert.equal(result.status, 0, result.stderr);
+
+    assert.match(result.stdout, /developer-136-review/);
+    assert.match(result.stdout, /reviewer-136-review/);
+    assert.deepEqual(fs.readdirSync(root).sort(), ['reviewer-1360', 'reviewer-13', 'untouched-999'].sort());
+});
+
+test('clean selects the Pod that holds the state and names it', (t) => {
+    // Pod selection, which the loop test above does not cover: two instances exist, the search finds both,
+    // and each answer is labelled so a reader knows which one had the state.
     const box = sandbox(t, {
         kubectl: 'cat >/dev/null 2>&1 || true\n'
             + 'case " $* " in\n'
             + '  *" get pods "*) printf "agent-pi-dotnet-1\\nagent-pi-dotnet-2\\n" ;;\n'
-            + '  *" exec "*"agent-pi-dotnet-2"*) echo "removing /tmp/boundwright-sessions/reviewer-136-review" ;;\n'
-            + '  *" exec "*) echo "no prepared state for 136" ;;\n'
+            + '  *"agent-pi-dotnet-2"*" __clean "*) echo "removing /tmp/boundwright-sessions/reviewer-136-review" ;;\n'
+            + '  *" __clean "*) echo "no prepared state for 136" ;;\n'
             + 'esac\nexit 0',
     });
 
     const result = run(box, script('start.sh'), ['clean', '136']);
     assert.equal(result.status, 0, result.stderr);
-    // The exec script is answered by the stub, so this asserts which Pod was targeted and that its output
-    // reached the caller — not a claim in prose.
     assert.match(result.stderr, /\[agent-pi-dotnet-2\] removing .*reviewer-136-review/);
+    assert.match(result.stderr, /\[agent-pi-dotnet-1\] no prepared state for 136/);
 });
 
 test('clean refuses a missing number and reports a Pod it cannot find', (t) => {

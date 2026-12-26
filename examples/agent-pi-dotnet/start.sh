@@ -68,6 +68,23 @@ fi
 # the directory the entrypoint made and put the variable back before the shell runs.
 kube() { kubectl --context "$context" "$@"; }
 
+# remove_task_state ROOT NUMBER: remove every prepared-state directory for a task under ROOT, and print
+# one line per candidate. A state directory is named <role>-<number>[-<intent>], so the number is a middle
+# field — `*-<n>` alone matches nothing, which is the defect this function exists to avoid.
+#
+# It lives here, not inline in the `clean` arm, so a test can run this exact code against a temporary
+# directory: a stub that answers `kubectl exec` tests the stub, not the pattern.
+remove_task_state() {
+    local root="$1" number="$2" found=0 dir
+    for dir in "$root"/*-"$number" "$root"/*-"$number"-*; do
+        [ -d "$dir" ] || continue
+        echo "removing $dir"
+        rm -rf -- "$dir"
+        found=1
+    done
+    [ "$found" = 1 ] || echo "no prepared state for #$number"
+}
+
 # usage prints every call this script accepts, with the one thing each is for. One place, so `help`, a
 # bad mode, and a missing task number cannot describe the script differently.
 usage() {
@@ -167,6 +184,15 @@ apply_interactive() {
     kube wait --for=condition=Ready "pod/$pod" --timeout=180s >/dev/null
 }
 
+# Internal, not a documented mode: a copy of this file is shipped to the Pod, and `clean` runs it there so
+# the removal loop exists once and is executed rather than pasted into an exec string. Nothing outside this
+# script calls it, and `usage` does not list it.
+if [[ "$mode" == "__clean" ]]; then
+    # `mode` is $1 and was shifted off already, so the number is $1 now.
+    remove_task_state "${STATE_ROOT:-/tmp/boundwright-sessions}" "${1:-}"
+    exit 0
+fi
+
 case "$mode" in
     help|-h|--help)
         usage
@@ -244,22 +270,12 @@ case "$mode" in
             fi
         fi
 
-        # The state directory is named <role>-<number>[-<intent>], so the number is a middle field. The
-        # pattern is passed as a positional argument, never interpolated into the script: it is the one
-        # value here that comes from the command line.
+        # The loop itself is `remove_task_state`, defined beside `usage`, so a test can run the same code
+        # against a temporary directory. It is shipped to the Pod inside this script's own body, which is
+        # why the remote call invokes this script rather than pasting a copy of the loop.
         cleaned=0
         for target in "${targets[@]}"; do
-            output="$(kube exec "$target" -- bash -lc '
-                set -u
-                found=0
-                for dir in /tmp/boundwright-sessions/*-"$1" /tmp/boundwright-sessions/*-"$1"-*; do
-                    [ -d "$dir" ] || continue
-                    echo "removing $dir"
-                    rm -rf -- "$dir"
-                    found=1
-                done
-                [ "$found" = 1 ] || echo "no prepared state for #$1"
-            ' bash "$number" 2>&1 || true)"
+            output="$(kube exec "$target" -- bash /tmp/start.sh __clean "$number" 2>&1 || true)"
             case "$output" in
                 *"removing "*) cleaned=1 ;;
             esac
@@ -332,12 +348,12 @@ case "$mode" in
         # The helpers are copied into the pod on every start, so a host edit takes effect without a
         # rebuild. They land in /tmp, not /workspace: the checkout stays exactly the code under work.
         apply_interactive
-        tar -C "$dir" -cf - check.sh pi-context.sh pi-task.sh task-session.sh \
+        tar -C "$dir" -cf - start.sh check.sh pi-context.sh pi-task.sh task-session.sh \
             | kube exec -i "$pod" -- tar -C /tmp -xf - || {
                 echo "copying the task helpers into the pod failed" >&2
                 exit 1
             }
-        kube exec "$pod" -- chmod 700 /tmp/check.sh /tmp/pi-context.sh /tmp/pi-task.sh /tmp/task-session.sh
+        kube exec "$pod" -- chmod 700 /tmp/start.sh /tmp/check.sh /tmp/pi-context.sh /tmp/pi-task.sh /tmp/task-session.sh
 
         term="${TERM:-xterm-256color}"
         case "$term" in dumb) term=xterm-256color ;; esac

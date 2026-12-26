@@ -157,9 +157,12 @@ echo " Reviewed tree: ${TASK_REVIEW_TREE:-none (the workspace checkout is the tr
 echo " Container limits: $([[ "$has_image_notes" == 1 ]] \
     && echo "from the image's AGENTS.md, loaded by Pi for every repository" \
     || echo "none in the image; the fallback paragraph is appended")"
-# `|| true`: the banner is information. A session with no repository must still start, with the role
-# prompt and an empty task, which is what the README documents.
-"$here/check.sh" list || true
+# The banner is information, so its failure must not abort a session with no repository — but it must not
+# vanish either: a silent `|| true` hides a broken helper, which is how the previous regression reached a
+# review. Report it, then continue with the role prompt and an empty task.
+if ! "$here/check.sh" list; then
+    echo "warning: the validation banner failed; the steps above are incomplete" >&2
+fi
 echo "──────────────────────────────────────────────────────────────────────────────"
 
 # The prompt addendum must exist even when task preparation fails, so the session never runs with an
