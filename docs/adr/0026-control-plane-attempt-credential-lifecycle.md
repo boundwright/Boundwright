@@ -154,7 +154,9 @@ failure**, not a runtime `503` on every claim: a Control Plane configured to min
 authenticate would answer every claim with a credential failure, which [§19](../../SPEC.md#19-reliability-data-and-operations)
 calls out as the silent degradation to avoid. Disabled means the fail-closed
 [`DisabledLifecycleGatewayClient`](../../src/Boundwright.ControlPlane/DisabledLifecycleGatewayClient.cs)
-answers "no credential", and a claim still succeeds because this build's Worker does not present one yet.
+answers "no credential", and a claim still succeeds; the Worker starts no Job unless `Worker:Workspace:Agent:Enabled`
+is set, and an enabled agent with no minted token receives an empty Secret value its image refuses rather than inventing
+a key.
 
 ### `ExtendBudget` is capability-gated, validated before the Gateway, and serialized on the run row
 

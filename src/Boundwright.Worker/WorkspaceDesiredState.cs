@@ -36,6 +36,19 @@ public sealed record WorkspaceDesiredState
     public WorkspaceAgentSpec? Agent { get; init; }
 
     /// <summary>
+    /// The purpose-built Secret the Job references. It is separate from the Job so no token can become a literal in
+    /// the rendered PodSpec, and it is deleted with the attempt's Job rather than outliving it (SPEC §17 SEC-06).
+    /// </summary>
+    public WorkspaceAgentSecretSpec? AgentSecret { get; init; }
+
+    /// <summary>
+    /// Never renders a credential. A generated record text would include the nested Secret's values, and this value is
+    /// logged on the failure paths. The Secret itself overrides <c>ToString</c> for the same reason.
+    /// </summary>
+    public override string ToString() =>
+        $"WorkspaceDesiredState(namespace={Namespace}, agent={(Agent is null ? "none" : Agent.Name)})";
+
+    /// <summary>
     /// The attempt Job's fields, in one place so the main check stays readable. Every one of them is copied straight from
     /// configuration by the template, so a bad value is caught here rather than by the API server at apply (SPEC §16.7).
     /// </summary>
@@ -66,6 +79,26 @@ public sealed record WorkspaceDesiredState
         {
             throw new InvalidOperationException("The attempt Job's BackoffLimit must not be negative.");
         }
+
+        if (agent.ActiveDeadlineSeconds <= 0)
+        {
+            throw new InvalidOperationException("The attempt Job needs a positive activeDeadlineSeconds derived from the run deadline.");
+        }
+
+        if (agent.TaskId <= 0 || agent.RequirementsRevision <= 0)
+        {
+            throw new InvalidOperationException("The attempt Job's task and requirements revision ids must be positive.");
+        }
+
+        if (string.IsNullOrWhiteSpace(agent.SecretName) || string.IsNullOrWhiteSpace(agent.GatewayBaseUrl))
+        {
+            throw new InvalidOperationException("The attempt Job needs a Secret name and a configured Gateway base URL.");
+        }
+
+        if (string.IsNullOrWhiteSpace(agent.ProxyUrl))
+        {
+            throw new InvalidOperationException("The attempt Job needs the configured egress proxy URL so git and gh use the only permitted path.");
+        }
     }
 
     private static readonly string[] RequiredPodSecurityLabels =
@@ -88,6 +121,16 @@ public sealed record WorkspaceDesiredState
     public void Validate()
     {
         ValidateAgent(Agent);
+
+        if ((Agent is null) != (AgentSecret is null))
+        {
+            throw new InvalidOperationException("A workspace must render the agent Job and its Secret together, or neither. SPEC §17 SEC-06.");
+        }
+
+        if (Agent is { } job && AgentSecret is { } secret && job.SecretName != secret.Name)
+        {
+            throw new InvalidOperationException("The attempt Job must reference the same purpose-built Secret the workspace renders (SPEC §17 SEC-06).");
+        }
 
         ArgumentException.ThrowIfNullOrWhiteSpace(Namespace);
 

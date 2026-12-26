@@ -107,11 +107,13 @@ public sealed class WorkerLoop(
                         var provision = await ProvisionWorkspaceAsync(held, stoppingToken);
                         if (provision is ProvisionDecision.Drop)
                         {
+                            await StopWorkspaceAsync(held, stoppingToken);
                             held = null;
                         }
                         else if (provision is ProvisionDecision.FailClosed)
                         {
                             authorityDenied = true;
+                            await StopWorkspaceAsync(held, stoppingToken);
                             await ReleaseAsync(held);
                             held = null;
                             break;
@@ -121,11 +123,19 @@ public sealed class WorkerLoop(
                     continue;
                 }
 
-                held = await RenewOrLoseAsync(held, stoppingToken);
-                if (held is null)
+                var previousHold = held;
+                var renewed = await RenewOrLoseAsync(held, stoppingToken);
+                if (renewed is null)
                 {
+                    // A fenced or unconfirmed heartbeat ends the hold. Stop the old epoch before forgetting it, so a
+                    // new holder cannot find the Pod alive; the epoch in the name makes this safe even if a newer
+                    // holder already rendered its own Job (SPEC §11.3, §16.8, §19).
+                    await StopWorkspaceAsync(previousHold, stoppingToken);
+                    held = null;
                     continue;
                 }
+
+                held = renewed;
 
                 if (workspaces is not null)
                 {
@@ -136,6 +146,7 @@ public sealed class WorkerLoop(
                     var converged = await ProvisionWorkspaceAsync(held, stoppingToken);
                     if (converged is ProvisionDecision.Drop)
                     {
+                        await StopWorkspaceAsync(held, stoppingToken);
                         held = null;
                         continue;
                     }
@@ -143,13 +154,20 @@ public sealed class WorkerLoop(
                     if (converged is ProvisionDecision.FailClosed)
                     {
                         authorityDenied = true;
+                        await StopWorkspaceAsync(held, stoppingToken);
                         await ReleaseAsync(held);
                         held = null;
                         break;
                     }
                 }
 
+                var currentHold = held;
                 var (nextHeld, nextCursor) = await PollCommandsAsync(held, cursor, stoppingToken);
+                if (nextHeld is null)
+                {
+                    await StopWorkspaceAsync(currentHold, stoppingToken);
+                }
+
                 held = nextHeld;
                 cursor = nextCursor;
             }
@@ -349,6 +367,13 @@ public sealed class WorkerLoop(
     }
 
     /// <summary>
+    /// Deletes and awaits the attempt's Job and Secret when workspace provisioning is enabled. Idempotent, so a stop
+    /// after a fenced apply or a terminal pull is safe even when nothing was created (SPEC §16.8, §19).
+    /// </summary>
+    private Task StopWorkspaceAsync(WorkerLease held, CancellationToken cancellationToken) =>
+        workspaces is null ? Task.CompletedTask : workspaces.StopAsync(held, cancellationToken);
+
+    /// <summary>
     /// Releases a lease the loop is abandoning, using a token that cannot cancel so a stopping Worker does not
     /// leave a live lease behind. SPEC §11.3, §19.
     /// </summary>
@@ -362,6 +387,13 @@ public sealed class WorkerLoop(
     /// </summary>
     private async Task ShutdownAsync(WorkerLease? held, bool authorityDenied)
     {
+        if (held is not null)
+        {
+            // Stop before releasing: the next holder must not be able to find this epoch's Pod alive. The stop uses a
+            // token that cannot cancel, because shutdown still owes the cluster this mutation (SPEC §16.8, §19).
+            await StopWorkspaceAsync(held, CancellationToken.None);
+        }
+
         // A Worker that was refused authority reports Draining like any other shutdown, but it stops for a
         // different reason: it could not provision, so it takes no new work until an operator restores its
         // permission. The log says which, so an alert keyed on the two is not fooled. SPEC §19, ADR-0028.

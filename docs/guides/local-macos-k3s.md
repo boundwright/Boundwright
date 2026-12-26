@@ -476,15 +476,17 @@ addresses it must not guess: the host gateway (`host.docker.internal`, the SPEC 
 names as an `ipBlock`) and the API server's **node** address and port, because kube-proxy DNATs the `kubernetes` Service
 before NetworkPolicy matches, so a rule on the ClusterIP admits nothing.
 
-Starting an agent needs an image and, today, a credential the Worker does not inject:
+Starting an agent needs a digest-pinned image:
 
 ```bash
 AGENT_IMAGE=ghcr.io/boundwright/boundwright/agent-pi-dotnet@sha256:6a51b1… make install
 ```
 
-The Job is created with no `env` at all, so the image's own entrypoint fails closed with
-`PI_API_KEY is required` until the attempt-credential hand-over exists. That is the intended shape: the Worker is not a
-second place a provider key is stored.
+The Worker creates a purpose-built Secret holding the lease's attempt token and GitHub installation token, and the Job
+reads them as `PI_API_KEY` and `GITHUB_TOKEN`. No token is a literal in the Job spec and the Secret is deleted with the
+Job. The Job also gets `BOUNDWRIGHT_TASK_ID`, `BOUNDWRIGHT_REQUIREMENTS_REVISION`, the configured `PI_BASE_URL`, and
+`HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` from `workspace.egressProxy`; no upstream provider key or App private key is
+injected. The Worker is not a second place a provider key is stored.
 
 **Known limitation.** The pinned Squid build is OOM-killed by this node's cgroup accounting (its address space grows to
 ~595 GB under the kubelet limit, measured on 7.2 and 6.6, Debian and Alpine). `make install` therefore skips the egress

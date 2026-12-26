@@ -24,12 +24,26 @@
       "StorageClass": "local-path",
       "ReclaimPolicy": "Delete",
       "PvcSize": "10Gi",
-      "EgressProxy": { "Namespace": "platform", "Port": 3128 },
-      // Required when enabled: the LLM Gateway's namespace and port. The attempt reaches it directly, and
-      // the Gateway's own ingress policy admits attempt namespaces. A blank namespace refuses startup, like
-      // a missing StorageClass, rather than rendering a workspace that fails its first model call.
-      "Gateway": { "Namespace": "platform", "Port": 8080 },
-      "Dns": { "Namespace": "kube-system", "Port": 53 }
+      // Required when enabled: the proxy's URL is what the agent's HTTP_PROXY/HTTPS_PROXY name. NO_PROXY
+      // keeps the direct Gateway peer and loopback off the proxy. SPEC §6.2, §17 SEC-03.
+      "EgressProxy": {
+        "Namespace": "platform",
+        "Port": 3128,
+        "Url": "http://boundwright-egress.platform.svc.cluster.local:3128",
+        "NoProxy": "localhost,127.0.0.1,host.docker.internal,.svc,.cluster.local"
+      },
+      // Required when enabled: the LLM Gateway's namespace, port, and OpenAI-compatible base URL from a Pod.
+      // The attempt reaches it directly, and the Gateway's own ingress policy admits attempt namespaces. A
+      // blank namespace or URL refuses startup, like a missing StorageClass, rather than rendering a
+      // workspace that fails its first model call.
+      "Gateway": {
+        "Namespace": "platform",
+        "Port": 8080,
+        "BaseUrl": "http://host.docker.internal:5249/v1"
+      },
+      "Dns": { "Namespace": "kube-system", "Port": 53 },
+      // How long a stop waits for the Job and Pod to disappear before the lease is released.
+      "StopTimeout": "00:00:30"
     }
   }
 }

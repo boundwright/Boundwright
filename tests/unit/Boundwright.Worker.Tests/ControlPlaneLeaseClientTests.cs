@@ -83,11 +83,12 @@ public sealed class ControlPlaneLeaseClientTests
         var (client, handler) = CreateClient();
         handler.Respond(
             HttpStatusCode.Created,
-            """{"leaseId":1,"runId":1,"leaseEpoch":2,"expiresAt":"2026-12-04T00:00:00Z","steerKey":"steer-key-from-the-lease"}""");
+            """{"leaseId":1,"runId":1,"leaseEpoch":2,"expiresAt":"2026-12-04T00:00:00Z","deadline":"2026-12-04T01:30:00Z","steerKey":"steer-key-from-the-lease"}""");
 
         var acquired = Assert.IsType<LeaseAcquisition.Acquired>(await client.ClaimAsync(CancellationToken.None));
         Assert.Equal(1, acquired.Lease.LeaseId);
         Assert.Equal(2, acquired.Lease.LeaseEpoch);
+        Assert.Equal(new DateTimeOffset(2026, 12, 4, 1, 30, 0, TimeSpan.Zero), acquired.Lease.Deadline);
         Assert.Equal("steer-key-from-the-lease", acquired.Lease.SteerKey);
     }
 

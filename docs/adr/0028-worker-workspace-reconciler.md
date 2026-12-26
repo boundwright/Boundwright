@@ -6,7 +6,7 @@
 | **Date**         | 2026-12-05                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | **Spec**         | [§6.1 What runs where](../../SPEC.md#61-what-runs-where) · [§11.2 AgentRun](../../SPEC.md#112-agentrun) · [§11.3 Leases and fencing](../../SPEC.md#113-leases-and-fencing) · [§16.8 Kubernetes lifecycle](../../SPEC.md#168-kubernetes-lifecycle) · [§17 Security and managed egress](../../SPEC.md#17-security-and-managed-egress) · [§19 Reliability](../../SPEC.md#19-reliability-data-and-operations) · [LC-13](../../SPEC.md#202-lifecycle-lc) · [§27 Contract status](../../SPEC.md#27-contract-status)      |
 | **Related**      | [ADR index](README.md) · [ADR-0011](0011-stateless-services-and-grant-persistence.md) stateless services · [ADR-0021](0021-lease-lifecycle-and-expiry.md) lease lifecycle · [ADR-0023](0023-durable-agent-event-log.md) durable event log · [ADR-0025](0025-worker-registration-and-readiness.md) worker readiness · [ADR-0027](0027-run-deadline-reconciler.md) deadline reconciler · [ADR-0002](README.md) sandbox namespace templates (pending)                                                                 |
-| **Verification** | [WorkspaceTemplateTests](../../tests/unit/Boundwright.Worker.Tests/WorkspaceTemplateTests.cs) · [WorkspaceObjectRendererTests](../../tests/unit/Boundwright.Worker.Tests/WorkspaceObjectRendererTests.cs) · [WorkspaceReconcilerTests](../../tests/unit/Boundwright.Worker.Tests/WorkspaceReconcilerTests.cs) · [WorkerLoopWorkspaceTests](../../tests/unit/Boundwright.Worker.Tests/WorkerLoopWorkspaceTests.cs) · [WorkspaceEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/WorkspaceEndpointTests.cs) |
+| **Verification** | [WorkspaceTemplateTests](../../tests/unit/Boundwright.Worker.Tests/WorkspaceTemplateTests.cs) · [WorkspaceObjectRendererTests](../../tests/unit/Boundwright.Worker.Tests/WorkspaceObjectRendererTests.cs) · [WorkspaceAgentJobTests](../../tests/unit/Boundwright.Worker.Tests/WorkspaceAgentJobTests.cs) · [WorkspaceReconcilerTests](../../tests/unit/Boundwright.Worker.Tests/WorkspaceReconcilerTests.cs) · [WorkerLoopWorkspaceTests](../../tests/unit/Boundwright.Worker.Tests/WorkerLoopWorkspaceTests.cs) · [WorkspaceEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/WorkspaceEndpointTests.cs) |
 
 ## Context
 
@@ -117,7 +117,8 @@ permissions above when `Worker:Workspace:Enabled` is true; it is off by default 
 Control Plane still runs. The reconciler is not a generic controller: it applies no object a request supplies,
 and the "correct an existing namespace" branch is limited to the template's own labels. No Supervisor executes in the
 namespace yet — that is the next issue — though the Worker creates the attempt Job from the same template when
-`Worker:Workspace:Agent:Enabled` is true, and then the place is no longer empty.
+`Worker:Workspace:Agent:Enabled` is true, with its two credentials projected from a purpose-built Secret and its Job
+deleted and awaited before the lease is released.
 
 ## Verification
 
@@ -129,7 +130,10 @@ Gateway peer is itself configuration (`Worker:Workspace:Gateway` `Namespace` and
 hostname, and an enabled workspace without it refuses startup rather than rendering a workspace that fails its
 first model call (issue #88, SPEC §6.2, §17 SEC-03). Each assertion is written so removing the property fails
 the test. `WorkspaceObjectRendererTests` asserts the same properties on
-the Kubernetes objects the Worker actually sends. `WorkspaceReconcilerTests` proves a claim provisions once and a
+the Kubernetes objects the Worker actually sends. `WorkspaceAgentJobTests` proves the Job's exact environment is the two
+Secret-backed credentials, the task/revision ids, and the configured proxy/base-URL settings; that the tokens are absent
+from the rendered Job and present only in its Secret; that `activeDeadlineSeconds` follows the run deadline plus the
+finalization reserve; and that no hostPath, privileged container, or ServiceAccount token appears. `WorkspaceReconcilerTests` proves a claim provisions once and a
 second pass converges, a re-claim at a higher epoch re-applies the same namespace, a lost lease stops before the
 record, an RBAC denial fails closed, a transient failure retries, and cleanup moves `InProgress → Succeeded` with
 a `Failed` retry that leaves the outcome alone. `WorkerLoopWorkspaceTests` proves the loop provisions after a

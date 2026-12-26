@@ -84,14 +84,22 @@ spec:
               value: {{ .Values.workspace.egressProxy.namespace | quote }}
             - name: Worker__Workspace__EgressProxy__Port
               value: {{ .Values.workspace.egressProxy.port | quote }}
+            - name: Worker__Workspace__EgressProxy__Url
+              value: {{ required "workspace.egressProxy.url is required when the workspace is enabled" .Values.workspace.egressProxy.url | quote }}
+            - name: Worker__Workspace__EgressProxy__NoProxy
+              value: {{ .Values.workspace.egressProxy.noProxy | quote }}
             - name: Worker__Workspace__Gateway__Namespace
               value: {{ .Values.workspace.gateway.namespace | quote }}
             - name: Worker__Workspace__Gateway__Port
               value: {{ .Values.workspace.gateway.port | quote }}
+            - name: Worker__Workspace__Gateway__BaseUrl
+              value: {{ required "workspace.gateway.baseUrl is required when the workspace is enabled" .Values.workspace.gateway.baseUrl | quote }}
             - name: Worker__Workspace__Dns__Namespace
               value: {{ .Values.workspace.dns.namespace | quote }}
             - name: Worker__Workspace__Dns__Port
               value: {{ .Values.workspace.dns.port | quote }}
+            - name: Worker__Workspace__StopTimeout
+              value: {{ .Values.workspace.stopTimeout | quote }}
             {{- if .Values.workspace.agent.enabled }}
             {{- $agent := .Values.workspace.agent }}
             {{- if not (contains "@sha256:" $agent.image) }}
@@ -109,6 +117,8 @@ spec:
               value: {{ $agent.backoffLimit | quote }}
             - name: Worker__Workspace__Agent__RunAsUser
               value: {{ $agent.runAsUser | quote }}
+            - name: Worker__Workspace__Agent__FinalizationReserveSeconds
+              value: {{ $agent.finalizationReserveSeconds | quote }}
             {{- end }}
             {{- end }}
           resources:

@@ -56,8 +56,8 @@ public sealed class WorkspaceOptions
 
     /// <summary>
     /// The startup rule for an enabled workspace: the storage class, PVC size, reclaim policy, every
-    /// rendered peer, the reconcile interval, and the cleanup bound must all be present. Kept here so the
-    /// host and a test use one predicate rather than two that can drift.
+    /// rendered peer, the configured proxy and Gateway URLs, the reconcile interval, and the cleanup bound must
+    /// all be present. Kept here so the host and a test use one predicate rather than two that can drift.
     /// </summary>
     /// <remarks>
     /// Every required value the template renders is checked, not just the Gateway: the peer namespaces and
@@ -73,10 +73,13 @@ public sealed class WorkspaceOptions
             && !string.IsNullOrWhiteSpace(workspace.PvcSize)
             && !string.IsNullOrWhiteSpace(workspace.ReclaimPolicy)
             && IsUsablePeer(workspace.EgressProxy.Namespace, workspace.EgressProxy.Port)
+            && IsHttpUrl(workspace.EgressProxy.Url)
             && IsUsablePeer(workspace.Gateway.Namespace, workspace.Gateway.Port)
+            && IsHttpUrl(workspace.Gateway.BaseUrl)
             && IsUsablePeer(workspace.Dns.Namespace, workspace.Dns.Port)
             && workspace.ReconcileInterval > TimeSpan.Zero
             && workspace.MaxCleanupPerPass > 0
+            && workspace.StopTimeout > TimeSpan.Zero
             && LimitRangeFitsQuota(workspace));
 
     /// <summary>
@@ -86,6 +89,14 @@ public sealed class WorkspaceOptions
     /// </summary>
     private static bool IsUsablePeer(string? peerNamespace, int port) =>
         WorkspacePeerNamespace.IsValid(peerNamespace) && port is > 0 and <= 65535;
+
+    /// <summary>
+    /// Whether a value is an absolute HTTP(S) URL. The Job exports the proxy and Gateway base URLs verbatim, so a
+    /// relative or non-HTTP value would start an agent that cannot make its first model call (SPEC §6.2).
+    /// </summary>
+    private static bool IsHttpUrl(string? value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri)
+        && uri.Scheme is "http" or "https";
 
     /// <summary>
     /// Whether one container's LimitRange defaults fit inside the namespace quota. The agent Job takes both its requests
@@ -146,11 +157,17 @@ public sealed class WorkspaceOptions
 
     /// <summary>The operator-facing refusal used by startup validation.</summary>
     public const string EnabledRequirementsMessage =
-        "Worker:Workspace with Enabled=true requires StorageClass, PvcSize, ReclaimPolicy, a DNS-1123 namespace and a 1..65535 port for EgressProxy, Gateway, and Dns, a positive ReconcileInterval, MaxCleanupPerPass, and a LimitRange whose per-container requests and limits fit inside the quota.";
+        "Worker:Workspace with Enabled=true requires StorageClass, PvcSize, ReclaimPolicy, an absolute HTTP(S) EgressProxy.Url and Gateway.BaseUrl, a DNS-1123 namespace and a 1..65535 port for EgressProxy, Gateway, and Dns, a positive ReconcileInterval and StopTimeout, MaxCleanupPerPass, and a LimitRange whose per-container requests and limits fit inside the quota.";
 
     /// <summary>How often the reconciler converges a held workspace and drains cleanup work.</summary>
     public TimeSpan ReconcileInterval { get; set; } = TimeSpan.FromSeconds(30);
 
     /// <summary>The most finished runs whose namespaces one pass reclaims, so a backlog drains in bounded steps.</summary>
     public int MaxCleanupPerPass { get; set; } = 10;
+
+    /// <summary>
+    /// How long a stop waits for the attempt Job and its Pod to disappear. The stop is awaited before a lease is
+    /// released, so a new holder cannot find the old Pod alive (SPEC §16.8, §19).
+    /// </summary>
+    public TimeSpan StopTimeout { get; set; } = TimeSpan.FromSeconds(30);
 }

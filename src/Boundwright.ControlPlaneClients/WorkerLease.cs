@@ -19,7 +19,8 @@ public sealed record WorkerLease(
     string Instruction = "",
     string? InstallationToken = null,
     DateTimeOffset? InstallationTokenExpiresAt = null,
-    string? SteerKey = null)
+    string? SteerKey = null,
+    DateTimeOffset Deadline = default)
 {
     /// <summary>
     /// Never prints either credential, for the same reason <see cref="Leases.LeaseClaim"/> does not: a record's
@@ -28,7 +29,7 @@ public sealed record WorkerLease(
     /// </summary>
     public override string ToString() =>
         $"WorkerLease(leaseId={LeaseId}, runId={RunId}, epoch={LeaseEpoch}, expires={ExpiresAt:O}, " +
-        $"taskId={TaskId}, requirementsRevision={RequirementsRevision}, " +
+        $"deadline={Deadline:O}, taskId={TaskId}, requirementsRevision={RequirementsRevision}, " +
         $"attemptToken={(AttemptToken is null ? "none" : "present")}, " +
         $"installationToken={(InstallationToken is null ? "none" : "present")}, " +
         $"steerKey={(SteerKey is null ? "none" : "present")})";

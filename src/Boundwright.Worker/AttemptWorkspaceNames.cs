@@ -31,6 +31,7 @@ public static partial class AttemptWorkspaceNames
     private const string DefaultDenySuffix = "-default-deny";
     private const string AllowSuffix = "-allow";
     private const string AgentJobSuffix = "-agent";
+    private const string AgentSecretSuffix = "-agent-secret";
 
     /// <summary>The digest suffix length, in hex characters. Eight hex chars is thirty-two bits of the id.</summary>
     private const int DigestLength = 8;
@@ -54,6 +55,16 @@ public static partial class AttemptWorkspaceNames
         // is not a value a lease reaches; clamping keeps the name valid rather than making the API server reject it.
         var epoch = Math.Clamp(leaseEpoch, 0, (long)Math.Pow(10, MaxEpochDigits) - 1);
         return $"{Sanitize(attemptId)}{AgentJobSuffix}-e{epoch.ToString(CultureInfo.InvariantCulture)}";
+    }
+
+    /// <summary>
+    /// The purpose-built Secret's name. One per attempt per epoch like the Job, so a requeue cannot make a new Job
+    /// read the previous attempt's credentials.
+    /// </summary>
+    public static string AgentSecret(string attemptId, long leaseEpoch)
+    {
+        var epoch = Math.Clamp(leaseEpoch, 0, (long)Math.Pow(10, MaxEpochDigits) - 1);
+        return $"{Sanitize(attemptId)}{AgentSecretSuffix}-e{epoch.ToString(CultureInfo.InvariantCulture)}";
     }
 
     /// <summary>The workspace PVC's name. It is never owned by a Job, so it outlives one (SPEC §16.8).</summary>
@@ -98,11 +109,15 @@ public static partial class AttemptWorkspaceNames
         // `attempt-1`), and a name without it would then be ambiguous (ADR-0028).
         var digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(attemptId)))[..DigestLength];
 
-        // Bounded by the longest name derived from it. The PVC's suffix is the longest fixed part, and the agent Job adds
-        // `-agent-e<epoch>`, whose epoch is capped at 9 digits, so the suffix budget is the larger of the two. Sizing only
-        // for the PVC left an epoch of 7+ digits over the limit (SPEC §16.7).
-        // `-agent-e` is AgentJobSuffix plus the literal 'e' and its hyphen, then the digits.
-        var longestSuffix = Math.Max(WorkspacePvcSuffix.Length, AgentJobSuffix.Length + 2 + MaxEpochDigits);
+        // Bounded by the longest name derived from it. The agent Secret adds `-agent-secret-e<epoch>`, whose epoch is
+        // capped at 9 digits, so the suffix budget must cover that plus the Job and PVC forms. Sizing only for the PVC
+        // left an epoch of 7+ digits over the limit (SPEC §16.7).
+        var longestSuffix = new[]
+        {
+            WorkspacePvcSuffix.Length,
+            AgentJobSuffix.Length + 2 + MaxEpochDigits,
+            AgentSecretSuffix.Length + 2 + MaxEpochDigits,
+        }.Max();
         var budget = MaxNameLength - longestSuffix - DigestLength - 1;
         var slug = trimmed.Length <= budget ? trimmed : trimmed[..budget].TrimEnd('-');
 

@@ -18,4 +18,11 @@ public sealed class WorkspaceGatewayOptions
 
     /// <summary>The Gateway's TCP port, the one its Service exposes to attempt namespaces.</summary>
     public int Port { get; set; } = 8080;
+
+    /// <summary>
+    /// The OpenAI-compatible base URL the agent presents to Pi, for example
+    /// <c>http://host.docker.internal:5249/v1</c>. It is configuration because the Gateway may be in the cluster or
+    /// on the trusted host, and a baked-in service name would be wrong for one of them (SPEC §6.2, §15).
+    /// </summary>
+    public string BaseUrl { get; set; } = string.Empty;
 }

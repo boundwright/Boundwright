@@ -43,6 +43,13 @@ public sealed partial class WorkspaceAgentOptions
     public long RunAsUser { get; set; } = 10001;
 
     /// <summary>
+    /// Extra seconds added to the Job's <c>activeDeadlineSeconds</c> beyond the run's remaining deadline. The run
+    /// deadline is the application boundary; the reserve keeps the Job's outer fuse from killing the Pod while a
+    /// finalization or checkpoint is still inside its bounded grace window (SPEC §16.8).
+    /// </summary>
+    public int FinalizationReserveSeconds { get; set; } = 300;
+
+    /// <summary>
     /// The startup rule for an enabled agent: every field the rendered Job needs is present and usable. Kept here so the
     /// host and a test use one predicate, and so a value the API server would reject at apply is a startup failure rather
     /// than an attempt that retries forever (SPEC §19, SEC-08).
@@ -54,7 +61,8 @@ public sealed partial class WorkspaceAgentOptions
             && !string.IsNullOrWhiteSpace(agent.WorkspacePath)
             && agent.WorkspacePath.StartsWith('/')
             && agent.RunAsUser > 0
-            && agent.BackoffLimit >= 0);
+            && agent.BackoffLimit >= 0
+            && agent.FinalizationReserveSeconds >= 0);
 
     /// <summary>
     /// Whether <paramref name="image"/> names an immutable digest: <c>name@sha256:</c> followed by exactly 64 lowercase
@@ -67,7 +75,7 @@ public sealed partial class WorkspaceAgentOptions
     /// <summary>The operator-facing refusal used by startup validation.</summary>
     public const string EnabledRequirementsMessage =
         "Worker:Workspace:Agent with Enabled=true requires Image of the form name@sha256:<64 hex>, a WorkspacePath that "
-        + "starts with '/', a positive RunAsUser, and a non-negative BackoffLimit (SEC-08, SPEC §19).";
+        + "starts with '/', a positive RunAsUser, a non-negative BackoffLimit, and a non-negative FinalizationReserveSeconds (SEC-08, SPEC §19).";
 
     [GeneratedRegex(@"^[^\s@]+@sha256:[0-9a-f]{64}$", RegexOptions.CultureInvariant)]
     private static partial Regex DigestImage();

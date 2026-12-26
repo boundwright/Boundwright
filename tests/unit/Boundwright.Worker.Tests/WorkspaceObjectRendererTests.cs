@@ -16,8 +16,8 @@ public sealed class WorkspaceObjectRendererTests
         {
             Enabled = true,
             StorageClass = "local-path",
-            EgressProxy = new WorkspaceEgressProxyOptions { Namespace = "platform", Port = 3128 },
-            Gateway = new WorkspaceGatewayOptions { Namespace = "llm-gateway", Port = 8080 },
+            EgressProxy = new WorkspaceEgressProxyOptions { Namespace = "platform", Port = 3128, Url = "http://boundwright-egress.platform.svc.cluster.local:3128" },
+            Gateway = new WorkspaceGatewayOptions { Namespace = "llm-gateway", Port = 8080, BaseUrl = "http://llm-gateway.llm-gateway.svc.cluster.local:8080/v1" },
             Dns = new WorkspaceDnsOptions { Namespace = "kube-system", Port = 53 },
         }, new WorkspaceAgentOptions()).Render(1, "attempt-1");
 

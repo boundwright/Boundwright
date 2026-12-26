@@ -1,3 +1,5 @@
+using Boundwright.ControlPlaneClients;
+
 namespace Boundwright.Worker;
 
 /// <summary>
@@ -6,22 +8,47 @@ namespace Boundwright.Worker;
 /// identifiers, and the shape is closed (SPEC §16.8, §17 SEC-02, SEC-03, ADR-0028).
 /// </summary>
 /// <remarks>
-/// The template is a pure function of the attempt and the operator's configuration, so the same attempt
-/// always renders the same desired state. That is what makes a retry converge on what a previous pass
-/// created rather than computing a second, different object (ADR-0028).
+/// The template is a pure function of the attempt, its deadline, and the operator's configuration, so the same
+/// attempt at the same instant always renders the same desired state. That is what makes a retry converge on
+/// what a previous pass created rather than computing a second, different object (ADR-0028).
 /// </remarks>
 public sealed class WorkspaceTemplate(WorkspaceOptions options, WorkspaceAgentOptions agent)
 {
     /// <summary>
-    /// The desired state for <paramref name="attemptId"/> on <paramref name="runId"/>, validated before it is
-    /// returned so a model that fails a negative control is never rendered or applied.
+    /// The namespace-only desired state for a test or a Worker that has no attempt lease. The agent branch uses
+    /// <see cref="Render(WorkerLease, DateTimeOffset)"/> because a Job needs the run's deadline and credentials.
     /// </summary>
     public WorkspaceDesiredState Render(long runId, string attemptId, long leaseEpoch = 1)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(runId);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(leaseEpoch);
-        ArgumentException.ThrowIfNullOrWhiteSpace(attemptId);
+        var deadline = DateTimeOffset.UnixEpoch.AddDays(1);
+        return Render(
+            new WorkerLease(
+                LeaseId: 0,
+                RunId: runId,
+                LeaseEpoch: leaseEpoch,
+                ExpiresAt: deadline,
+                AttemptId: attemptId,
+                TaskId: 1,
+                RequirementsRevision: 1,
+                Deadline: deadline),
+            DateTimeOffset.UnixEpoch);
+    }
 
+    /// <summary>
+    /// The desired state for <paramref name="lease"/>, validated before it is returned so a model that fails a
+    /// negative control is never rendered or applied. <paramref name="now"/> is passed rather than read so the
+    /// active deadline is a deterministic function of the run deadline.
+    /// </summary>
+    public WorkspaceDesiredState Render(WorkerLease lease, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(lease);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(lease.RunId);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(lease.LeaseEpoch);
+        ArgumentException.ThrowIfNullOrWhiteSpace(lease.AttemptId);
+
+        var runId = lease.RunId;
+        var attemptId = lease.AttemptId;
+        var leaseEpoch = lease.LeaseEpoch;
         var labels = WorkspaceLabels.For(runId, attemptId);
 
         var state = new WorkspaceDesiredState
@@ -90,8 +117,28 @@ public sealed class WorkspaceTemplate(WorkspaceOptions options, WorkspaceAgentOp
 
         if (agent.Enabled)
         {
+            // The run deadline is the application boundary; the Job's fuse extends past it by the operator's
+            // finalization reserve so the bounded finalization window is not cut short (SPEC §16.8).
+            var remainingSeconds = Math.Ceiling((lease.Deadline - now).TotalSeconds);
+            var activeDeadlineSeconds = (long)remainingSeconds + agent.FinalizationReserveSeconds;
+            if (activeDeadlineSeconds <= 0)
+            {
+                throw new InvalidOperationException(
+                    "The run deadline has already passed; refusing to start a Job whose outer fuse would be non-positive (SPEC §16.8).");
+            }
+
+            var secretName = AttemptWorkspaceNames.AgentSecret(attemptId, leaseEpoch);
+            var gatewayBaseUrl = Required(options.Gateway.BaseUrl, $"{nameof(options.Gateway)}:{nameof(options.Gateway.BaseUrl)}");
+            var proxyUrl = Required(options.EgressProxy.Url, $"{nameof(options.EgressProxy)}:{nameof(options.EgressProxy.Url)}");
+
             state = state with
             {
+                AgentSecret = new WorkspaceAgentSecretSpec
+                {
+                    Name = secretName,
+                    AttemptToken = lease.AttemptToken ?? string.Empty,
+                    InstallationToken = lease.InstallationToken ?? string.Empty,
+                },
                 Agent = new WorkspaceAgentSpec
                 {
                     // The epoch is part of the name, so a run requeued at a higher epoch starts a new Job rather than
@@ -99,6 +146,13 @@ public sealed class WorkspaceTemplate(WorkspaceOptions options, WorkspaceAgentOp
                     Name = AttemptWorkspaceNames.AgentJob(attemptId, leaseEpoch),
                     LeaseEpoch = leaseEpoch,
                     Image = Required(agent.Image, "Agent:Image"),
+                    SecretName = secretName,
+                    ActiveDeadlineSeconds = activeDeadlineSeconds,
+                    TaskId = lease.TaskId,
+                    RequirementsRevision = lease.RequirementsRevision,
+                    GatewayBaseUrl = gatewayBaseUrl,
+                    ProxyUrl = proxyUrl,
+                    NoProxy = options.EgressProxy.NoProxy,
                     Command = agent.Command,
                     BackoffLimit = agent.BackoffLimit,
                     WorkspacePath = agent.WorkspacePath,

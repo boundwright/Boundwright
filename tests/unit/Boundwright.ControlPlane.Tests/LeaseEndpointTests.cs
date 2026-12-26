@@ -103,6 +103,10 @@ public sealed class LeaseEndpointTests(PostgresFixture fixture)
         Assert.Equal(TestTasks.Branch, body["branch"]!.GetValue<string>());
         Assert.Equal(TestTasks.Instruction, body["instruction"]!.GetValue<string>());
         Assert.Equal(Contracts.Tasks.TaskRevision.FirstRevision, body["requirementsRevision"]!.GetValue<long>());
+
+        // The Worker derives the Job's outer activeDeadlineSeconds from this absolute run deadline, not from the
+        // lease expiry (SPEC §16.8). ADR-0028.
+        Assert.True(body["deadline"]!.GetValue<DateTimeOffset>() > DateTimeOffset.UtcNow);
         Assert.Equal($"/v1/workers/{WorkerId}/leases/{leaseId}", response.Headers.Location!.ToString());
 
         await using var scope = _factory.Services.CreateAsyncScope();

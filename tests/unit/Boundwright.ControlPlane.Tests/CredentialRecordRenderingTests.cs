@@ -81,6 +81,7 @@ public sealed class CredentialRecordRenderingTests
             LeaseEpoch: 3,
             ExpiresAt: DateTimeOffset.UnixEpoch,
             HeartbeatAt: DateTimeOffset.UnixEpoch,
+            Deadline: DateTimeOffset.UnixEpoch.AddMinutes(90),
             AttemptToken: AttemptToken,
             CredentialExpiresAt: DateTimeOffset.UnixEpoch,
             CredentialRequestLimit: 10,

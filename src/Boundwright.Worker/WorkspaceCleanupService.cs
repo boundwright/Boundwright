@@ -53,23 +53,26 @@ public sealed class WorkspaceCleanupService(
 
         try
         {
+            // Stop and await the Job before deleting the namespace, so a terminal run's Pod is gone even while the
+            // namespace deletion is still terminating. The stop is idempotent when a fenced lease already removed it.
+            await cluster.StopAsync(work.AttemptId, work.LeaseEpoch, cancellationToken);
             await cluster.DeleteAsync(work.WorkspaceId, cancellationToken);
         }
         catch (WorkspaceAuthorityDeniedException ex)
         {
             logger.LogError(
                 ex,
-                "The cluster refused to delete namespace {WorkspaceId} for run {RunId}; the run stays Failed and is retried.",
+                "The cluster refused to stop or delete workspace {WorkspaceId} for run {RunId}; the run stays Failed and is retried.",
                 work.WorkspaceId,
                 work.RunId);
             await TryRecordAsync(work, CleanupStatus.Failed, ex.Message, cancellationToken);
             return false;
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or k8s.Autorest.HttpOperationException && !cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or k8s.Autorest.HttpOperationException or TimeoutException && !cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning(
                 ex,
-                "Deleting namespace {WorkspaceId} for run {RunId} failed; the run stays Failed and is retried.",
+                "Stopping or deleting workspace {WorkspaceId} for run {RunId} failed; the run stays Failed and is retried.",
                 work.WorkspaceId,
                 work.RunId);
             await TryRecordAsync(work, CleanupStatus.Failed, ex.Message, cancellationToken);

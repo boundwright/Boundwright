@@ -14,7 +14,18 @@ public sealed class WorkspaceReconcilerTests
     {
         Enabled = true,
         StorageClass = "local-path",
-        Gateway = new WorkspaceGatewayOptions { Namespace = "llm-gateway", Port = 8080 },
+        EgressProxy = new WorkspaceEgressProxyOptions
+        {
+            Namespace = "platform",
+            Port = 3128,
+            Url = "http://boundwright-egress.platform.svc.cluster.local:3128",
+        },
+        Gateway = new WorkspaceGatewayOptions
+        {
+            Namespace = "llm-gateway",
+            Port = 8080,
+            BaseUrl = "http://llm-gateway.llm-gateway.svc.cluster.local:8080/v1",
+        },
     };
 
     private static WorkspaceReconciler CreateReconciler(
@@ -26,6 +37,7 @@ public sealed class WorkspaceReconcilerTests
         var provisioner = new WorkspaceProvisioner(
             cluster,
             controlPlane,
+            TimeProvider.System,
             NullLogger<WorkspaceProvisioner>.Instance);
         var cleanup = new WorkspaceCleanupService(
             cluster,
@@ -169,6 +181,37 @@ public sealed class WorkspaceReconcilerTests
     }
 
     [Fact]
+    public async Task StoppingAnAttempt_DeletesTheJobAndSecretForThatEpoch()
+    {
+        var cluster = new FakeWorkspaceCluster();
+        var controlPlane = new FakeWorkspaceControlPlaneClient();
+        var reconciler = CreateReconciler(cluster, controlPlane);
+
+        await reconciler.StopAsync(Lease(epoch: 4), CancellationToken.None);
+
+        Assert.Equal(("attempt-1", 4L), Assert.Single(cluster.Stopped));
+    }
+
+    [Fact]
+    public async Task Cleanup_StopsTheJobBeforeDeletingItsNamespace()
+    {
+        var cluster = new FakeWorkspaceCluster();
+        cluster.AfterStop = () => Assert.Empty(cluster.Deleted);
+        var controlPlane = new FakeWorkspaceControlPlaneClient();
+        controlPlane.Pending.Add(new WorkspaceCleanupWork(1, "attempt-1", "ws-attempt-1", 2));
+        var cleanup = new WorkspaceCleanupService(
+            cluster,
+            controlPlane,
+            NullLogger<WorkspaceCleanupService>.Instance);
+
+        var reclaimed = await cleanup.CleanupAsync(10, CancellationToken.None);
+
+        Assert.Equal(1, reclaimed);
+        Assert.Equal(("attempt-1", 2L), Assert.Single(cluster.Stopped));
+        Assert.Equal(["ws-attempt-1"], cluster.Deleted);
+    }
+
+    [Fact]
     public async Task Cleanup_DeletesThenReportsInProgressThenSucceeded()
     {
         var cluster = new FakeWorkspaceCluster();
@@ -212,6 +255,31 @@ public sealed class WorkspaceReconcilerTests
         // The run was never marked Succeeded, so it stays a cleanup candidate; the next pass retries it. The
         // cleanup report carries no outcome, so the run's Outcome cannot be changed by a reclaim. LC-13.
         Assert.DoesNotContain(controlPlane.Reports, r => r.Status == CleanupStatus.Succeeded);
+    }
+
+    [Fact]
+    public async Task ACleanupStopThatTimesOut_LeavesTheRunFailedAndRetries()
+    {
+        var cluster = new FakeWorkspaceCluster
+        {
+            StopThrows = new TimeoutException("the attempt Job did not disappear before the stop timeout"),
+        };
+        var controlPlane = new FakeWorkspaceControlPlaneClient();
+        controlPlane.Pending.Add(new WorkspaceCleanupWork(1, "attempt-1", "ws-attempt-1", 2));
+        var cleanup = new WorkspaceCleanupService(
+            cluster,
+            controlPlane,
+            NullLogger<WorkspaceCleanupService>.Instance);
+
+        var reclaimed = await cleanup.CleanupAsync(10, CancellationToken.None);
+
+        // The status is Failed, not InProgress: the stop was attempted and did not complete, and the next pass
+        // must retry it rather than reporting a namespace deletion that never happened. SPEC §16.8, LC-13.
+        Assert.Equal(0, reclaimed);
+        Assert.Equal(
+            [CleanupStatus.InProgress, CleanupStatus.Failed],
+            controlPlane.Reports.Select(r => r.Status));
+        Assert.Empty(cluster.Deleted);
     }
 
     [Fact]

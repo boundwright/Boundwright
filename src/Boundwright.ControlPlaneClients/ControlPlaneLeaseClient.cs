@@ -74,7 +74,8 @@ public sealed class ControlPlaneLeaseClient(
                     body.Instruction ?? "",
                     body.InstallationToken,
                     body.InstallationTokenExpiresAt,
-                    body.SteerKey));
+                    body.SteerKey,
+                    body.Deadline));
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {
@@ -192,7 +193,8 @@ public sealed class ControlPlaneLeaseClient(
         string? Instruction,
         string? InstallationToken,
         DateTimeOffset? InstallationTokenExpiresAt,
-        string? SteerKey);
+        string? SteerKey,
+        DateTimeOffset Deadline);
 
     private sealed record ProblemBody(string? Reason, string? Readiness);
 }

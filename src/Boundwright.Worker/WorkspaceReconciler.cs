@@ -76,9 +76,7 @@ public sealed class WorkspaceReconciler(
         }
 
         var outcome = await provisioner.ProvisionAsync(
-            held.RunId,
-            held.AttemptId,
-            held.LeaseEpoch,
+            held,
             template,
             fence,
             cancellationToken);
@@ -106,6 +104,34 @@ public sealed class WorkspaceReconciler(
         }
 
         return outcome;
+    }
+
+    /// <summary>
+    /// Deletes and awaits this epoch's Job and its Secret. The loop calls this before it releases a lease, before it
+    /// forgets a fenced lease, and on shutdown, so a new holder cannot find the old Pod alive. It is idempotent; a
+    /// failure is logged and does not change the lease decision (SPEC §16.8, §19).
+    /// </summary>
+    public async Task StopAsync(WorkerLease held, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(held);
+
+        try
+        {
+            await cluster.StopAsync(held.AttemptId, held.LeaseEpoch, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(
+                ex,
+                "Stopping attempt Job for run {RunId} at epoch {LeaseEpoch} failed; the lease decision is unchanged. SPEC §16.8, §19.",
+                held.RunId,
+                held.LeaseEpoch);
+        }
+        finally
+        {
+            // A stopped attempt must re-apply if this process somehow holds the same run again.
+            _progress.Reset();
+        }
     }
 
     /// <summary>

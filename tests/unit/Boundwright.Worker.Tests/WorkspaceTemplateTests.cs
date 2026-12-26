@@ -17,8 +17,8 @@ public sealed class WorkspaceTemplateTests
         StorageClass = "local-path",
         ReclaimPolicy = "Delete",
         PvcSize = "10Gi",
-        EgressProxy = new WorkspaceEgressProxyOptions { Namespace = "platform", Port = 3128 },
-        Gateway = new WorkspaceGatewayOptions { Namespace = "llm-gateway", Port = 8080 },
+        EgressProxy = new WorkspaceEgressProxyOptions { Namespace = "platform", Port = 3128, Url = "http://boundwright-egress.platform.svc.cluster.local:3128" },
+        Gateway = new WorkspaceGatewayOptions { Namespace = "llm-gateway", Port = 8080, BaseUrl = "http://llm-gateway.llm-gateway.svc.cluster.local:8080/v1" },
         Dns = new WorkspaceDnsOptions { Namespace = "kube-system", Port = 53 },
     };
 
@@ -96,8 +96,8 @@ public sealed class WorkspaceTemplateTests
         {
             Enabled = true,
             StorageClass = "local-path",
-            EgressProxy = new WorkspaceEgressProxyOptions { Namespace = "platform", Port = 3128 },
-            Gateway = new WorkspaceGatewayOptions { Namespace = "gateway-b", Port = 9090 },
+            EgressProxy = new WorkspaceEgressProxyOptions { Namespace = "platform", Port = 3128, Url = "http://boundwright-egress.platform.svc.cluster.local:3128" },
+            Gateway = new WorkspaceGatewayOptions { Namespace = "gateway-b", Port = 9090, BaseUrl = "http://gateway-b.gateway-b.svc.cluster.local:9090/v1" },
             Dns = new WorkspaceDnsOptions { Namespace = "kube-system", Port = 53 },
         }, new WorkspaceAgentOptions()).Render(1, "attempt-1");
 
@@ -113,7 +113,7 @@ public sealed class WorkspaceTemplateTests
         // render a policy that lets the agent start and then fail its first model request. SPEC §6.2, §17
         // SEC-03, §19.
         var options = Options();
-        options.Gateway = new WorkspaceGatewayOptions { Namespace = string.Empty, Port = 8080 };
+        options.Gateway = new WorkspaceGatewayOptions { Namespace = string.Empty, Port = 8080, BaseUrl = "http://gateway/v1" };
 
         Assert.False(WorkspaceOptions.SatisfiesEnabledRequirements(options));
 
