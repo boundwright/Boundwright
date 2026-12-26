@@ -90,9 +90,10 @@ inter-host path is the worker's outbound control connection" does not allow. The
   address in `Cidrs`. That is one more coordinate in `Worker:Workspace`, and a mismatch (or a CIDR that is not
   the address a Pod resolves) is a `NetworkPolicy` that admits nothing — the failure mode the startup gate
   narrows but cannot eliminate.
-- An off-cluster Gateway's `BaseUrl`, `Cidrs`, and `EgressProxy.NoProxy` must agree. The Job cannot discover
-  that they do not; the first model call hangs. The local install script derives all three from the resolved
-  host gateway so the local guide does not rely on a remembered address.
+- An off-cluster Gateway's `Cidrs`, `Port`, `BaseUrl`, and `EgressProxy.NoProxy` must agree. The Job cannot
+  discover that they do not; the first model call hangs. The local install script derives the port from the
+  base URL and all four coordinates from the resolved host gateway, so the local guide does not rely on a
+  remembered address.
 - Installing the chart in a namespace that is not default-deny adds rules that are redundant, not harmful.
   Installing it where the Gateway does not run leaves the Gateway mute; the chart cannot tell.
 - The provider destinations are a trust assumption of the install: an over-broad `cidr` is a permitted route the

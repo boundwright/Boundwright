@@ -26,6 +26,11 @@ public sealed class WorkspaceReconciler(
     ILogger<WorkspaceReconciler> logger)
 {
     private readonly WorkspaceProgress _progress = new();
+
+    // A stop that failed transiently is retried on a later pass while this process stays alive. This queue is
+    // deliberately in-memory: the durable signal is the lease expiring, and the attempt namespace's eventual deletion is
+    // the backstop if the process exits first. It never substitutes for that durability, and it is drained only while
+    // the loop holds no lease, so a slow retry cannot cost a live lease its heartbeat (SPEC §16.8, §19).
     private readonly ConcurrentDictionary<(string AttemptId, long LeaseEpoch), byte> _pendingStops = new();
 
     /// <summary>
@@ -162,11 +167,15 @@ public sealed class WorkspaceReconciler(
     /// <summary>
     /// Retries stops that failed earlier, independent of whether the run has reached terminal cleanup. A fenced or lost
     /// lease can have no cleanup record, so this is the only path that removes its old Job and Secret. It is safe to
-    /// retry an older epoch after a new holder has started: the names carry the epoch.
+    /// retry an older epoch after a new holder has started: the names carry the epoch. The loop calls this only when it
+    /// holds no lease, so a stop can consume its timeout without delaying a heartbeat of a live run. At most
+    /// <see cref="WorkspaceOptions.MaxCleanupPerPass"/> retries run per call, and the method returns whether any retry
+    /// was refused for authority so the caller can fail closed.
     /// </summary>
-    private async Task RetryPendingStopsAsync(CancellationToken cancellationToken)
+    public async Task<bool> RetryStopsAsync(CancellationToken cancellationToken)
     {
-        foreach (var key in _pendingStops.Keys)
+        var authorityDenied = false;
+        foreach (var key in _pendingStops.Keys.Take(options.Value.MaxCleanupPerPass))
         {
             try
             {
@@ -175,6 +184,7 @@ public sealed class WorkspaceReconciler(
             }
             catch (WorkspaceAuthorityDeniedException ex)
             {
+                authorityDenied = true;
                 logger.LogCritical(
                     ex,
                     "The cluster still denies stopping attempt {AttemptId} at epoch {LeaseEpoch}; keeping it queued. SPEC §16.8, §19.",
@@ -190,6 +200,8 @@ public sealed class WorkspaceReconciler(
                     key.LeaseEpoch);
             }
         }
+
+        return authorityDenied;
     }
 
     /// <summary>
@@ -197,11 +209,8 @@ public sealed class WorkspaceReconciler(
     /// backlog drains in bounded steps rather than holding the Worker for minutes. Operator configuration,
     /// never a request field. SPEC §19, LC-13.
     /// </summary>
-    public async Task<int> CleanupAsync(CancellationToken cancellationToken)
-    {
-        await RetryPendingStopsAsync(cancellationToken);
-        return await cleanup.CleanupAsync(options.Value.MaxCleanupPerPass, cancellationToken);
-    }
+    public Task<int> CleanupAsync(CancellationToken cancellationToken) =>
+        cleanup.CleanupAsync(options.Value.MaxCleanupPerPass, cancellationToken);
 
     /// <summary>
     /// How often the loop converges a held workspace and drains cleanup work. Operator configuration.

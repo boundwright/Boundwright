@@ -92,6 +92,12 @@ public sealed class WorkerLoop(
 
                 if (held is null)
                 {
+                    if (await RetryWorkspaceStopsAsync(stoppingToken))
+                    {
+                        authorityDenied = true;
+                        break;
+                    }
+
                     held = await TryClaimAsync(stoppingToken);
 
                     // A fresh grant is a fresh run for this worker, so the cursor restarts. The Control
@@ -399,6 +405,33 @@ public sealed class WorkerLoop(
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Workspace cleanup pass failed; the next pass retries. SPEC §11.2, LC-13.");
+        }
+    }
+
+    /// <summary>
+    /// Retries stops that failed transiently. Called only while no lease is held, so a stop that consumes its timeout
+    /// cannot delay the heartbeat of a live run. Returns whether the cluster refused the retry for authority, which makes
+    /// the loop fail closed rather than keep claiming while it cannot remove an old Job. SPEC §16.8, §19.
+    /// </summary>
+    private async Task<bool> RetryWorkspaceStopsAsync(CancellationToken stoppingToken)
+    {
+        if (workspaces is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            return await workspaces.RetryStopsAsync(stoppingToken);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Retrying a stop failed; it stays queued for a later pass. SPEC §16.8, §19.");
+            return false;
         }
     }
 

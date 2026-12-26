@@ -26,6 +26,7 @@ public sealed class WorkspaceReconcilerTests
             Port = 8080,
             BaseUrl = "http://llm-gateway.llm-gateway.svc.cluster.local:8080/v1",
         },
+        MaxCleanupPerPass = 1,
     };
 
     private static WorkspaceReconciler CreateReconciler(
@@ -193,10 +194,10 @@ public sealed class WorkspaceReconcilerTests
     }
 
     [Fact]
-    public async Task AFailedStop_IsRetriedByTheNextCleanupPass_AndIsNotReportedAsStopped()
+    public async Task AFailedStop_IsRetriedOnALaterPass_AndIsNotReportedAsStopped()
     {
         // A timeout or API failure must not be swallowed into success: the caller releases a lease only on Stopped,
-        // and the next cleanup pass retries the same epoch independently of a terminal run record.
+        // and a later idle pass retries the same epoch independently of a terminal run record.
         var cluster = new FakeWorkspaceCluster { StopThrows = new TimeoutException("the API server did not answer") };
         var controlPlane = new FakeWorkspaceControlPlaneClient();
         var reconciler = CreateReconciler(cluster, controlPlane);
@@ -205,9 +206,29 @@ public sealed class WorkspaceReconcilerTests
         Assert.Equal(WorkspaceStopResult.Failed, await reconciler.StopAsync(lease, CancellationToken.None));
         Assert.Empty(cluster.Stopped);
 
-        await reconciler.CleanupAsync(CancellationToken.None);
+        Assert.False(await reconciler.RetryStopsAsync(CancellationToken.None));
 
         Assert.Equal(("attempt-1", 1L), Assert.Single(cluster.Stopped));
+    }
+
+    [Fact]
+    public async Task RetryingStops_IsBoundedPerPass()
+    {
+        // Two failed stops, one retry per pass: the second stays queued instead of blocking the loop on every timeout.
+        var cluster = new FakeWorkspaceCluster();
+        cluster.StopFailures.Enqueue(new TimeoutException("first"));
+        cluster.StopFailures.Enqueue(new TimeoutException("second"));
+        var controlPlane = new FakeWorkspaceControlPlaneClient();
+        var reconciler = CreateReconciler(cluster, controlPlane);
+
+        await reconciler.StopAsync(Lease(epoch: 1), CancellationToken.None);
+        await reconciler.StopAsync(Lease(epoch: 2), CancellationToken.None);
+
+        Assert.False(await reconciler.RetryStopsAsync(CancellationToken.None));
+        Assert.Single(cluster.Stopped);
+
+        Assert.False(await reconciler.RetryStopsAsync(CancellationToken.None));
+        Assert.Equal([1L, 2L], cluster.Stopped.Select(stop => stop.LeaseEpoch).Order());
     }
 
     [Fact]
@@ -226,7 +247,7 @@ public sealed class WorkspaceReconcilerTests
         Assert.Equal(WorkspaceStopResult.AuthorityDenied, await reconciler.StopAsync(lease, CancellationToken.None));
         Assert.Empty(cluster.Stopped);
 
-        await reconciler.CleanupAsync(CancellationToken.None);
+        Assert.False(await reconciler.RetryStopsAsync(CancellationToken.None));
 
         Assert.Equal(("attempt-1", 1L), Assert.Single(cluster.Stopped));
     }

@@ -118,7 +118,11 @@ Control Plane still runs. The reconciler is not a generic controller: it applies
 and the "correct an existing namespace" branch is limited to the template's own labels. No Supervisor executes in the
 namespace yet — that is the next issue — though the Worker creates the attempt Job from the same template when
 `Worker:Workspace:Agent:Enabled` is true, with its two credentials projected from a purpose-built Secret and its Job
-deleted and awaited before the lease is released.
+deleted and awaited before the lease is released. A stop that fails transiently is retried only while the loop holds
+no lease, bounded by `MaxCleanupPerPass`, so a slow retry cannot delay a live lease's heartbeat. That retry queue is
+in-memory on purpose: the durable signal is the lease expiring, and the attempt namespace's eventual cleanup deletion
+is the backstop if the process exits first. A stop the cluster denies fails closed; an unconfirmed stop at shutdown
+leaves the lease to expire rather than handing a live Pod to the next holder.
 
 ## Verification
 
@@ -136,8 +140,8 @@ Secret-backed credentials, the task/revision ids, and the configured proxy/base-
 from the rendered Job and present only in its Secret; that `activeDeadlineSeconds` follows the run deadline plus the
 finalization reserve; and that no hostPath, privileged container, or ServiceAccount token appears. `WorkspaceReconcilerTests` proves a claim provisions once and a
 second pass converges, a re-claim at a higher epoch re-applies the same namespace, a lost lease stops before the
-record, an RBAC denial fails closed, a transient failure retries, and cleanup moves `InProgress → Succeeded` with
-a `Failed` retry that leaves the outcome alone. `WorkerLoopWorkspaceTests` proves the loop provisions after a
+record, an RBAC denial fails closed, a transient provisioning or stop failure retries (bounded per pass), and cleanup
+moves `InProgress → Succeeded` with a `Failed` retry that leaves the outcome alone. `WorkerLoopWorkspaceTests` proves the loop provisions after a
 claim and drops the lease when the apply is fenced. `WorkspaceEndpointTests` proves the Control Plane records the
 namespace idempotently under the fence, refuses a live run's cleanup, applies only transitions the table allows,
 and keeps a failed reclaim a retry candidate. A real K3s run and the Worker's RBAC manifests remain a separate,

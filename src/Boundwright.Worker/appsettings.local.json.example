@@ -36,10 +36,10 @@
       // Required when enabled: the LLM Gateway's port and OpenAI-compatible base URL from a Pod. Use either an
       // in-cluster `Namespace` (the default, selected by the attempt allow-policy) or explicit `Cidrs` for a
       // Gateway on the host. `192.168.65.254/32` is Docker Desktop's usual host gateway; resolve it as the guide
-      // says rather than assuming it. A blank namespace/URL or an invalid CIDR refuses startup.
+      // says rather than assuming it. Here `Port` is the port the CIDR peer admits, which must be the port in
+      // `BaseUrl`; a blank namespace/URL or an invalid CIDR refuses startup.
       "Gateway": {
-        "Namespace": "platform",
-        "Port": 8080,
+        "Port": 5249,
         "Cidrs": ["192.168.65.254/32"],
         "BaseUrl": "http://host.docker.internal:5249/v1"
       },
