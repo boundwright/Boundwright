@@ -171,7 +171,7 @@ public sealed class WorkspaceAgentJobTests
     }
 
     [Fact]
-    public void TheSecretCarriesBothTokensUnderTheJobReferences()
+    public void TheSecretCarriesBothTokensAndTheControlCapabilityUnderTheJobReferences()
     {
         var desired = Desired();
         var secret = WorkspaceObjectRenderer.AgentSecret(desired);
