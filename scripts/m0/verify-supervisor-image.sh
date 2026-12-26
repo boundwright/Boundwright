@@ -124,9 +124,10 @@ echo "== a scan finds a planted canary, so an empty result means something"
 # result above is also what a broken scanner prints.
 cat >"$workdir/canary.sh" <<'CANARY'
 set -u
-# The literal is assembled at run time: a value that looks like a key in this repository would be a false
-# positive for every scanner that reads it.
-key="sk-canarycanarycanarycanarycanary"
+# Assembled at run time, as the agent image's canary is: a literal shaped like a key in this repository
+# would be a false positive for every scanner that reads it. Only the shape matters here — the scan looks
+# for the prefix and a run of characters, and never validates a value.
+key="sk-$(printf 'c%.0s' $(seq 1 32))"
 mkdir -p /opt/canary
 printf 'token=%s\n' "$key" > /opt/canary/planted
 grep -rIlE 'BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}' /etc /opt /var 2>/dev/null | head -3
