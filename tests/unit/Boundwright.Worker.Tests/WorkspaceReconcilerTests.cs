@@ -32,12 +32,18 @@ public sealed class WorkspaceReconcilerTests
     private static WorkspaceReconciler CreateReconciler(
         FakeWorkspaceCluster cluster,
         FakeWorkspaceControlPlaneClient controlPlane,
-        TimeSpan? stopTimeout = null)
+        TimeSpan? stopTimeout = null,
+        int? maxCleanupPerPass = null)
     {
         var options = Options();
         if (stopTimeout is { } timeout)
         {
             options.StopTimeout = timeout;
+        }
+
+        if (maxCleanupPerPass is { } max)
+        {
+            options.MaxCleanupPerPass = max;
         }
 
         var template = new WorkspaceTemplate(options, new WorkspaceAgentOptions());
@@ -240,13 +246,18 @@ public sealed class WorkspaceReconcilerTests
     [Fact]
     public async Task RetryingStops_StopsAtThePassTimeBudget()
     {
-        // Two queued stops each need 80 ms against a 100 ms pass budget: the first completes, the second is cancelled
-        // at the boundary and stays queued, so the pass cannot overshoot by a whole StopTimeout.
-        var cluster = new FakeWorkspaceCluster { StopDelay = TimeSpan.FromMilliseconds(80) };
+        // Two queued stops each need 400 ms against a 500 ms pass budget: the first completes, the second is
+        // cancelled at the boundary and stays queued, so the pass cannot overshoot by a whole StopTimeout. The count
+        // bound must be above one, otherwise it alone ends the pass and the budget is never reached.
+        var cluster = new FakeWorkspaceCluster { StopDelay = TimeSpan.FromMilliseconds(400) };
         cluster.StopFailures.Enqueue(new TimeoutException("first"));
         cluster.StopFailures.Enqueue(new TimeoutException("second"));
         var controlPlane = new FakeWorkspaceControlPlaneClient();
-        var reconciler = CreateReconciler(cluster, controlPlane, TimeSpan.FromMilliseconds(100));
+        var reconciler = CreateReconciler(
+            cluster,
+            controlPlane,
+            TimeSpan.FromMilliseconds(500),
+            maxCleanupPerPass: 10);
 
         await reconciler.StopAsync(Lease(epoch: 1), CancellationToken.None);
         await reconciler.StopAsync(Lease(epoch: 2), CancellationToken.None);
