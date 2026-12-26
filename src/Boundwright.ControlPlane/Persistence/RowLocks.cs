@@ -56,6 +56,25 @@ internal static class RowLocks
     }
 
     /// <summary>
+    /// One round's row, locked for the read-modify-write the loop performs. The lock makes "the round has no
+    /// reviewer yet" and "the round has no verdict yet" decisions stand against a concurrent instance, while the
+    /// composite primary key and the run indexes are the last line of defense. SPEC §5 step 9.
+    /// </summary>
+    public static async Task<TaskIterationRecord?> LockIterationAsync(
+        ControlPlaneDbContext db,
+        long taskId,
+        long requirementsRevision,
+        long round,
+        CancellationToken cancellationToken)
+    {
+        var rows = await db.TaskIterations
+            .FromSql($"""SELECT * FROM control_plane.task_iterations WHERE "TaskId" = {taskId} AND "RequirementsRevision" = {requirementsRevision} AND "Round" = {round} FOR UPDATE""")
+            .ToListAsync(cancellationToken);
+
+        return rows.Count == 0 ? null : rows[0];
+    }
+
+    /// <summary>
     /// The worker's row, locked for a read-modify-write. Registration decides its write from this read
     /// — including whether a platform <c>Unready</c> verdict stands — so a concurrent writer must not
     /// be able to replace the state between the read and the commit. ADR-0025.

@@ -28,4 +28,10 @@ public static class AgentEventNames
     public const string AgentTerminated = nameof(AgentTerminated);
     public const string RunFinished = nameof(RunFinished);
     public const string CleanupCompleted = nameof(CleanupCompleted);
+
+    /// <summary>A task moved through its closed table (SPEC §11.1) because of a loop run's outcome.</summary>
+    public const string TaskStateChanged = nameof(TaskStateChanged);
+
+    /// <summary>The dev↔review loop reached its configured round cap and started nothing further.</summary>
+    public const string TaskIterationCapped = nameof(TaskIterationCapped);
 }

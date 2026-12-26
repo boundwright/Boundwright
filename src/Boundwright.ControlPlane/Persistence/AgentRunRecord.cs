@@ -31,6 +31,13 @@ public sealed class AgentRunRecord
     public string Instruction { get; set; } = null!;
     public string AgentId { get; set; } = null!;
     public string AttemptId { get; set; } = null!;
+
+    /// <summary>The dev↔review round this run belongs to, or null for a run outside the loop. SPEC §5 step 9.</summary>
+    public long? Round { get; set; }
+
+    /// <summary>Which side of the loop this run executes, or null for a run outside the loop. SPEC §5 step 9.</summary>
+    public IterationRole? IterationRole { get; set; }
+
     public string? WorkspaceId { get; set; }
     public string? RuntimeSessionId { get; set; }
 
@@ -111,6 +118,8 @@ public sealed class AgentRunRecord
         Instruction = Instruction,
         AgentId = AgentId,
         AttemptId = AttemptId,
+        Round = Round,
+        IterationRole = IterationRole,
         WorkspaceId = WorkspaceId,
         RuntimeSessionId = RuntimeSessionId,
         State = State,
@@ -175,6 +184,8 @@ public sealed class AgentRunRecord
         Instruction = run.Instruction,
         AgentId = run.AgentId,
         AttemptId = run.AttemptId,
+        Round = run.Round,
+        IterationRole = run.IterationRole,
         WorkspaceId = run.WorkspaceId,
         RuntimeSessionId = run.RuntimeSessionId,
         State = run.State,

@@ -1,6 +1,7 @@
 using System.Reflection;
 using Boundwright.Contracts.Lifecycle;
 using Boundwright.ControlPlane.AgentRuns;
+using Boundwright.ControlPlane.Iterations;
 using Boundwright.ControlPlane.Persistence;
 using Boundwright.ControlPlane.Projects;
 using Boundwright.ControlPlane.RunObservations;
@@ -25,6 +26,7 @@ public sealed class PersistenceBoundaryTests
         typeof(IProjectStore),
         typeof(Audit.IAuditStore),
         typeof(IRunObservationStore),
+        typeof(ITaskIterationStore),
     };
 
     [Theory]

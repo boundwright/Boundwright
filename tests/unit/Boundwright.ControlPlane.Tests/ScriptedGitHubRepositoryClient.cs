@@ -9,10 +9,15 @@ namespace Boundwright.ControlPlane.Tests;
 internal sealed class ScriptedGitHubRepositoryClient : IGitHubRepositoryClient
 {
     private readonly Queue<GitHubRepositoryObservationOutcome> outcomes = new();
+    private readonly Queue<GitHubPullRequestReviewOutcome> reviewOutcomes = new();
 
     public List<(string? RepositoryUrl, string? Branch)> Calls { get; } = [];
 
+    public List<(string? RepositoryUrl, int PullRequestNumber)> ReviewCalls { get; } = [];
+
     public void Enqueue(GitHubRepositoryObservationOutcome outcome) => outcomes.Enqueue(outcome);
+
+    public void EnqueueReview(GitHubPullRequestReviewOutcome outcome) => reviewOutcomes.Enqueue(outcome);
 
     public Task<GitHubRepositoryObservationOutcome> ObserveAsync(
         string? repositoryUrl,
@@ -24,5 +29,17 @@ internal sealed class ScriptedGitHubRepositoryClient : IGitHubRepositoryClient
         return Task.FromResult(outcomes.Count > 0
             ? outcomes.Dequeue()
             : new GitHubRepositoryObservationOutcome.Unavailable("No scripted observation."));
+    }
+
+    public Task<GitHubPullRequestReviewOutcome> ReadReviewContextAsync(
+        string? repositoryUrl,
+        int pullRequestNumber,
+        CancellationToken cancellationToken)
+    {
+        ReviewCalls.Add((repositoryUrl, pullRequestNumber));
+
+        return Task.FromResult(reviewOutcomes.Count > 0
+            ? reviewOutcomes.Dequeue()
+            : new GitHubPullRequestReviewOutcome.Unavailable("No scripted review context."));
     }
 }

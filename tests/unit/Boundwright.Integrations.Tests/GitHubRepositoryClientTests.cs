@@ -246,6 +246,74 @@ public sealed class GitHubRepositoryClientTests
         Assert.Empty(handler.Requests);
     }
 
+    [Fact]
+    public async Task A_review_context_reads_the_diff_reviews_and_review_comments()
+    {
+        var handler = new FakeGitHubObservationHandler();
+        var broker = new RecordingBroker();
+        var client = Client(handler, broker);
+
+        var outcome = await client.ReadReviewContextAsync(
+            "https://github.com/acme/repo.git",
+            pullRequestNumber: 7,
+            CancellationToken.None);
+
+        var observed = Assert.IsType<GitHubPullRequestReviewOutcome.Observed>(outcome);
+        Assert.Equal("diff --git a/a.cs b/a.cs", observed.Context.Diff);
+        Assert.Equal(7, observed.Context.PullRequestNumber);
+
+        var review = Assert.Single(observed.Context.Reviews);
+        Assert.Equal(PullRequestReviewState.Approved, review.State);
+        Assert.Equal(new string('b', 40), review.CommitId);
+        Assert.Equal("Looks good", review.Body);
+
+        var comment = Assert.Single(observed.Context.Comments);
+        Assert.Equal("src/Parser.cs", comment.Path);
+        Assert.Equal(12, comment.Line);
+        Assert.Equal("Nit", comment.Body);
+
+        Assert.Equal("acme/repo", Assert.Single(broker.Minted).FullName);
+        Assert.Contains(
+            handler.Requests,
+            request => request.Headers.Accept.Any(value => value.MediaType == "application/vnd.github.v3.diff"));
+    }
+
+    [Fact]
+    public async Task A_failed_review_comment_read_is_unavailable_rather_than_an_empty_comment_list()
+    {
+        var handler = new FakeGitHubObservationHandler
+        {
+            ReviewCommentsStatusCode = HttpStatusCode.Forbidden,
+        };
+        var client = Client(handler, new RecordingBroker());
+
+        var outcome = await client.ReadReviewContextAsync(
+            "https://github.com/acme/repo",
+            pullRequestNumber: 7,
+            CancellationToken.None);
+
+        var unavailable = Assert.IsType<GitHubPullRequestReviewOutcome.Unavailable>(outcome);
+        Assert.Contains("review comments", unavailable.Reason, StringComparison.OrdinalIgnoreCase);
+        Assert.False(unavailable.Retryable);
+    }
+
+    [Fact]
+    public async Task A_disabled_integration_does_not_read_review_context()
+    {
+        var handler = new FakeGitHubObservationHandler();
+        var broker = new RecordingBroker();
+        var client = Client(handler, broker, enabled: false);
+
+        var outcome = await client.ReadReviewContextAsync(
+            "https://github.com/acme/repo",
+            pullRequestNumber: 7,
+            CancellationToken.None);
+
+        Assert.IsType<GitHubPullRequestReviewOutcome.Unavailable>(outcome);
+        Assert.Empty(broker.Minted);
+        Assert.Empty(handler.Requests);
+    }
+
     private static GitHubRepositoryClient Client(
         FakeGitHubObservationHandler handler,
         IGitHubTokenBroker broker,
