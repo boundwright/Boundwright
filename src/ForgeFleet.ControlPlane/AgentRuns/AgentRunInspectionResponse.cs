@@ -1,3 +1,4 @@
+using ForgeFleet.Contracts.GitHub;
 using ForgeFleet.Contracts.Lifecycle;
 
 namespace ForgeFleet.ControlPlane.AgentRuns;
@@ -33,14 +34,18 @@ public sealed record AgentRunInspectionResponse(
     int? CredentialRequestLimit,
     int? CredentialMaxConcurrentRequests,
     long? CredentialInputTokenLimit,
-    long? CredentialOutputTokenLimit)
+    long? CredentialOutputTokenLimit,
+    ObservedPullRequestResponse? ObservedPullRequest,
+    string? PullRequestObservationUnavailableReason)
 {
     /// <summary>
     /// <see cref="HasBudget"/> reflects whether the Control Plane has recorded a live credential
     /// expiry for the run. The Gateway remains the authority for budget counters; this response
     /// carries metadata only, not a second copy of its ledger. ADR-0004.
     /// </summary>
-    public static AgentRunInspectionResponse FromDomain(AgentRun run) => new(
+    public static AgentRunInspectionResponse FromDomain(
+        AgentRun run,
+        RunPullRequestState? pullRequestObservation) => new(
         run.RunId,
         run.ProjectId,
         run.TaskId,
@@ -65,5 +70,9 @@ public sealed record AgentRunInspectionResponse(
         run.Credential?.RequestLimit,
         run.Credential?.MaxConcurrentRequests,
         run.Credential?.InputTokenLimit,
-        run.Credential?.OutputTokenLimit);
+        run.Credential?.OutputTokenLimit,
+        pullRequestObservation?.Observation is { } observation
+            ? ObservedPullRequestResponse.FromDomain(observation)
+            : null,
+        pullRequestObservation?.UnavailableReason);
 }

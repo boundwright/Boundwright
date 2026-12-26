@@ -4,6 +4,7 @@ using ForgeFleet.Contracts.Lifecycle;
 using ForgeFleet.ControlPlane.Observability;
 using ForgeFleet.ControlPlane.Persistence;
 using ForgeFleet.ControlPlane.Projects;
+using ForgeFleet.ControlPlane.RunObservations;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 
@@ -184,6 +185,7 @@ public static class AgentRunEndpoints
         long runId,
         ClaimsPrincipal user,
         IAgentRunStore store,
+        IRunObservationStore observations,
         IProjectStore projects,
         CancellationToken cancellationToken)
     {
@@ -214,10 +216,15 @@ public static class AgentRunEndpoints
             return NotFound(runId);
         }
 
+        // The observation is a separate row because it is what GitHub said, not a lifecycle transition. A missing
+        // row is "not observed yet"; an unavailable row carries its reason, so an absent SHA is never rendered as
+        // "no pull request". SPEC §11.4, §12.3, LC-06.
+        var pullRequestObservation = await observations.FindAsync(runId, project.ProjectId, cancellationToken);
+
         // The span carries the run, attempt, task, and state from the allowlist, so a slow inspection is
         // traceable back to the run without reading its payload. SPEC §16.11, §19.2.
         ObservabilityActivity.Annotate(Activity.Current, run);
-        return Results.Ok(AgentRunInspectionResponse.FromDomain(run));
+        return Results.Ok(AgentRunInspectionResponse.FromDomain(run, pullRequestObservation));
     }
 
     /// <summary>

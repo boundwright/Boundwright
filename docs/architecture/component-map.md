@@ -161,6 +161,7 @@ Every durable fact has exactly one owner. This table is the short version of
 | Worker registration and readiness       | Control Plane | `control_plane.workers`                        | Control Plane, `GET /v1/workers`      |
 | Grant, credential scopes, budget ledger | LLM Gateway   | `llm_gateway` schema                           | Gateway only                          |
 | Sealed installation token               | Control Plane | `control_plane.agent_runs` (ciphertext)        | Control Plane revocation only         |
+| Observed branch, PR, and check state    | Control Plane | `control_plane.run_pull_requests`              | Inspection API, the dev↔review loop   |
 | Workspace, namespace, PVC               | Worker        | Kubernetes                                     | Worker, Control Plane (`WorkspaceId`) |
 | Session process and its token dir       | Supervisor    | **In-process, ephemeral**                      | Nothing durable                       |
 
@@ -210,6 +211,7 @@ sequenceDiagram
 | Agent pushes to GitHub             | **No**                 | The installation token reaches no runtime ([#77](https://github.com/forge-fleet/forge-fleet/issues/77), [#79](https://github.com/forge-fleet/forge-fleet/issues/79)) |
 | Steering / kill / finalize         | **Yes, adapter level** | `PiRpcAgentRuntimeTests`, `FakeSteerExtension`                                                                                                                       |
 | Deadline reconciler finishes a run | **Yes**                | `RunReconcilerTests`                                                                                                                                                 |
+| Observe the finished run's branch and PR | **Yes**          | `GitHubRepositoryClientTests`, `PostgresRunObservationStoreTests`, `AgentRunObservationEndpointTests`                                                                |
 
 ## 6. Running it locally
 

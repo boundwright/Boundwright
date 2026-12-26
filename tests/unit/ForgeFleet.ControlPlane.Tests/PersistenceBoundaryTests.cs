@@ -3,6 +3,7 @@ using ForgeFleet.Contracts.Lifecycle;
 using ForgeFleet.ControlPlane.AgentRuns;
 using ForgeFleet.ControlPlane.Persistence;
 using ForgeFleet.ControlPlane.Projects;
+using ForgeFleet.ControlPlane.RunObservations;
 
 namespace ForgeFleet.ControlPlane.Tests;
 
@@ -23,6 +24,7 @@ public sealed class PersistenceBoundaryTests
         typeof(IAgentRunStore),
         typeof(IProjectStore),
         typeof(Audit.IAuditStore),
+        typeof(IRunObservationStore),
     };
 
     [Theory]

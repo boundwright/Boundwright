@@ -2,14 +2,16 @@ using ForgeFleet.ControlPlane.Events;
 using ForgeFleet.ControlPlane.GitHub;
 using ForgeFleet.ControlPlane.Persistence;
 using ForgeFleet.ControlPlane.Reconciliation;
+using ForgeFleet.ControlPlane.RunObservations;
 using Microsoft.Extensions.Options;
 
 namespace ForgeFleet.ControlPlane;
 
 /// <summary>
-/// The Control Plane's two background passes: the event-retention sweep and the run deadline reconciler. They are one
-/// extension because an operator enables, disables, and tunes them together in one configuration section each, and
-/// because the options validation belongs with the service it guards. SPEC §19, ADR-0027, ADR-0042.
+/// The Control Plane's background passes: the event-retention sweep, the run deadline reconciler, and the
+/// pull-request observer. They are one extension because an operator enables, disables, and tunes each in its own
+/// configuration section, and because the options validation belongs with the service it guards. SPEC §19, §12.3,
+/// ADR-0027, ADR-0042.
 /// </summary>
 internal static class BackgroundSweepRegistration
 {
@@ -56,6 +58,29 @@ internal static class BackgroundSweepRegistration
         if (builder.Configuration.GetValue($"{ReconcilerOptions.SectionName}:Enabled", true))
         {
             builder.Services.AddHostedService<RunReconcilerService>();
+        }
+
+        // The pull-request observer reads what a finished run actually produced. It is a separate pass because it
+        // calls GitHub rather than the database alone, and its result is the platform's observation, not an agent's
+        // claim; it never advances a run. SPEC §11.4, §12.3, LC-06.
+        builder.Services
+            .AddOptions<RunObservationOptions>()
+            .Bind(builder.Configuration.GetSection(RunObservationOptions.SectionName))
+            .Validate(
+                static options => options.Interval > TimeSpan.Zero
+                    && options.MaxRunsPerPass > 0
+                    && options.RetryInterval > TimeSpan.Zero,
+                "ControlPlane:Observation needs a positive Interval, MaxRunsPerPass, and RetryInterval, or a branch would never be observed.")
+            .ValidateOnStart();
+        builder.Services.AddSingleton(static sp => sp.GetRequiredService<IOptions<RunObservationOptions>>().Value);
+        builder.Services.AddScoped<IRunObservationStore>(static sp => new PostgresRunObservationStore(
+            sp.GetRequiredService<ControlPlaneDbContext>(),
+            sp.GetRequiredService<ForgeFleet.Integrations.IGitHubRepositoryClient>(),
+            sp.GetRequiredService<RunObservationOptions>(),
+            sp.GetRequiredService<ILogger<PostgresRunObservationStore>>()));
+        if (builder.Configuration.GetValue($"{RunObservationOptions.SectionName}:Enabled", true))
+        {
+            builder.Services.AddHostedService<RunObservationService>();
         }
 
         return builder;

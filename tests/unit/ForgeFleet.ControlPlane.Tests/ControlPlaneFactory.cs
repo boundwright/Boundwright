@@ -2,6 +2,7 @@ using System.Globalization;
 using ForgeFleet.ControlPlane.Audit;
 using ForgeFleet.ControlPlane.GitHub;
 using ForgeFleet.ControlPlane.Persistence;
+using ForgeFleet.Integrations;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -28,6 +29,7 @@ public sealed class ControlPlaneFactory(
     Authorization.ICommandCapabilityPolicy? commandPolicy = null,
     string environment = "Development",
     IGitHubCredentialClient? gitHubCredentials = null,
+    IGitHubRepositoryClient? gitHubRepository = null,
     IList<string>? logs = null,
     string? webRoot = null,
     bool useRealJwtBearer = false,
@@ -79,6 +81,9 @@ public sealed class ControlPlaneFactory(
                 // A test that pins a run's state must not have a background sweep move it. The reconciler's
                 // own tests drive it directly (store tests) or boot a host with it enabled.
                 ["ControlPlane:Reconciler:Enabled"] = "false",
+                // The observer reads GitHub after a run finishes. A test that seeds a finished run would otherwise
+                // gain an observation (or an unavailable reason) from a host with no GitHub credentials.
+                ["ControlPlane:Observation:Enabled"] = "false",
                 // Retention would delete a test's old event history the moment the host starts. Tests that
                 // exercise it drive the store or the service pass directly. ADR-0042.
                 ["ControlPlane:EventRetention:Enabled"] = "false",
@@ -115,6 +120,13 @@ public sealed class ControlPlaneFactory(
                 // a network. ADR-0039.
                 services.RemoveAll<IGitHubCredentialClient>();
                 services.AddSingleton(gitHubCredentials);
+            }
+
+            if (gitHubRepository is not null)
+            {
+                // The observer's read, so an inspection test can assert the recorded link and SHA without a network.
+                services.RemoveAll<IGitHubRepositoryClient>();
+                services.AddSingleton(gitHubRepository);
             }
 
             if (authorizationAudit is not null)

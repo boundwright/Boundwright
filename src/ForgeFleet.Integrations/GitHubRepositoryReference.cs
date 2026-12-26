@@ -16,10 +16,20 @@ namespace ForgeFleet.Integrations;
 /// </remarks>
 public sealed record GitHubRepositoryReference
 {
-    private GitHubRepositoryReference(string name) => Name = name;
+    private GitHubRepositoryReference(string owner, string name)
+    {
+        Owner = owner;
+        Name = name;
+    }
+
+    /// <summary>The owner segment, which the repository API needs even though the token request does not.</summary>
+    public string Owner { get; }
 
     /// <summary>The repository name alone, which is what the installation token request carries.</summary>
     public string Name { get; }
+
+    /// <summary>The <c>owner/name</c> form the GitHub REST repository paths use.</summary>
+    public string FullName => $"{Owner}/{Name}";
 
     /// <summary>
     /// The repository named by <paramref name="repositoryUrl"/>, or <see langword="null"/> when the value is
@@ -63,7 +73,7 @@ public sealed record GitHubRepositoryReference
             return null;
         }
 
-        return new GitHubRepositoryReference(name);
+        return new GitHubRepositoryReference(owner, name);
     }
 
     private static bool IsTraversal(string segment) =>
