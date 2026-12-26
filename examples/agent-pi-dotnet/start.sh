@@ -224,33 +224,56 @@ case "$mode" in
         fi
         ;;
     clean)
-        # Prepared task text and session history live in /tmp inside the pod, not in the checkout, so
-        # they outlive `delete`. Removing them by number keeps one task's text from being read by the
-        # next session that reuses the directory.
+        # Prepared task text and session history live in /tmp inside a Pod, not in the checkout, so they
+        # outlive `delete`. Two things make the Pod hard to guess: task modes allocate `agent-pi-dotnet-N`,
+        # and `clean` itself is not in the allocate list. So an explicit INSTANCE wins, and otherwise every
+        # Pod this example owns is searched for state matching the number.
         number="${1:-}"
         [[ "$number" =~ ^[0-9]+$ ]] || { echo "usage: $0 clean <issue-or-pr-number>" >&2; exit 2; }
-        # The same Pod the task mode would reuse: an explicit INSTANCE, or the base Pod. Picking
-        # `{.items[0]}` could clean a different session's state while reporting success.
-        target="$pod"
-        if ! kube get pod "$target" -o name >/dev/null 2>&1; then
-            echo "no pod named $target is running; nothing to clean" >&2
-            echo "pass INSTANCE=<id> to target another, or see: $0 list" >&2
-            exit 0
+
+        if [[ -n "$instance" ]]; then
+            targets=("$pod")
+        else
+            targets=()
+            while IFS= read -r name; do
+                [[ -n "$name" ]] && targets+=("$name")
+            done < <(kube get pods -l "$label" -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null || true)
+            if (( ${#targets[@]} == 0 )); then
+                echo "no pod from this example is running; nothing to clean" >&2
+                exit 0
+            fi
         fi
-        # The state directory is named <role>-<number>[-<intent>], so the number is the middle field.
-        # The pattern is passed as a positional argument, never interpolated into the script: it is the
-        # one value here that comes from the command line.
-        kube exec "$target" -- bash -lc '
-            set -u
-            found=0
-            for dir in /tmp/boundwright-sessions/*-"$1" /tmp/boundwright-sessions/*-"$1"-*; do
-                [ -d "$dir" ] || continue
-                echo "removing $dir"
-                rm -rf -- "$dir"
-                found=1
-            done
-            [ "$found" = 1 ] || echo "no prepared state for #$1 in $HOSTNAME"
-        ' bash "$number"
+
+        # The state directory is named <role>-<number>[-<intent>], so the number is a middle field. The
+        # pattern is passed as a positional argument, never interpolated into the script: it is the one
+        # value here that comes from the command line.
+        cleaned=0
+        for target in "${targets[@]}"; do
+            output="$(kube exec "$target" -- bash -lc '
+                set -u
+                found=0
+                for dir in /tmp/boundwright-sessions/*-"$1" /tmp/boundwright-sessions/*-"$1"-*; do
+                    [ -d "$dir" ] || continue
+                    echo "removing $dir"
+                    rm -rf -- "$dir"
+                    found=1
+                done
+                [ "$found" = 1 ] || echo "no prepared state for #$1"
+            ' bash "$number" 2>&1 || true)"
+            case "$output" in
+                *"removing "*) cleaned=1 ;;
+            esac
+            # Name the Pod even when there is nothing to report: a search across several is only useful
+            # if it says which Pod answered, including the ones that had no state.
+            if [[ -n "$output" ]]; then
+                sed "s/^/[$target] /" <<<"$output" >&2
+            else
+                echo "[$target] no access or no state; check the Pod is reachable" >&2
+            fi
+        done
+        if (( cleaned == 0 )); then
+            echo "nothing was removed; if the state is on a Pod that is not running, delete it instead" >&2
+        fi
         ;;
     list)
         kube get pods -l "$label" -o custom-columns='NAME:.metadata.name,PHASE:.status.phase,AGE:.metadata.creationTimestamp' || true

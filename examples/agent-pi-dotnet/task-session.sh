@@ -90,12 +90,14 @@ fi
 # and a fix session can still push its branch from here. Failure is reported and not fatal — the session
 # is useful with a warning, but it must not silently pretend to have the right tree.
 review_sha=""
+review_sha_is_pr=0
 if [[ -d .git ]] && [[ "$TASK_ROLE" == "reviewer" || "$TASK_INTENT" == "fix" ]]; then
     # The pull-request ref is fetched directly into a remote ref. `--quiet` hides the only clue a failure
     # leaves, so the exit status is what decides — and a failed fetch must not be mistaken for "no PR":
     # the fallback branch below says so in the log.
     if git fetch --quiet --depth 50 origin "pull/$TASK_NUMBER/head:refs/remotes/origin/pr-$TASK_NUMBER" 2>/dev/null; then
         review_sha="$(git rev-parse --verify --quiet "refs/remotes/origin/pr-$TASK_NUMBER" || true)"
+        [[ -n "$review_sha" ]] && review_sha_is_pr=1
     fi
     if [[ -z "$review_sha" ]] && git rev-parse --git-dir >/dev/null 2>&1; then
         # No pull request on GitHub (an already-merged branch, a fork, an offline container): fall back to
@@ -109,13 +111,32 @@ if [[ -d .git ]] && [[ "$TASK_ROLE" == "reviewer" || "$TASK_INTENT" == "fix" ]];
     if [[ -n "$review_sha" ]]; then
         export TASK_REVIEW_SHA="$review_sha"
         review_tree="$state/tree"
+        # Registered worktrees live in .git/worktrees, which survives `rm -rf` of the directory: `clean`, or
+        # a reused Pod, leaves the registration behind and `worktree add` then refuses with "already
+        # registered". Remove it properly, then prune, so a second session on the same Pod still works.
+        git worktree remove --force "$review_tree" 2>/dev/null || true
         rm -rf "$review_tree"
+        git worktree prune 2>/dev/null || true
+
         if git worktree add --quiet --detach "$review_tree" "$review_sha" 2>/dev/null; then
             echo "checked out the reviewed revision in $review_tree" >&2
-            # The reviewer runs its gate here, so the tree it builds is the tree it read.
-            export TASK_REVIEW_TREE="$review_tree"
+            # Exported for the reviewer only. A fix session starts at the same head but edits and pushes
+            # from the workspace, so a gate run in this read-only tree would build the *unfixed* head —
+            # evidence about the wrong code, which is worse than no evidence.
+            if [[ "$TASK_INTENT" != "fix" ]]; then
+                export TASK_REVIEW_TREE="$review_tree"
+            fi
         else
-            echo "warning: could not create a worktree at $review_sha; the gate would run the default branch" >&2
+            if [[ "$TASK_ROLE" == "reviewer" && "$review_sha_is_pr" == 1 ]]; then
+                # We had the pull request's own head and lost it. A reviewer without that tree would report
+                # a gate over the default branch, which is the defect this checkout exists to prevent, so
+                # this is a refusal rather than a warning.
+                echo "ERROR: could not create a worktree at $review_sha; refusing to review the wrong tree" >&2
+                exit 4
+            fi
+            # Otherwise the SHA was never the pull request's head — the fallback above already said so —
+            # and the session is degraded rather than misreported.
+            echo "warning: could not create a worktree at $review_sha; the workspace checkout is the tree" >&2
         fi
     fi
 fi
@@ -136,7 +157,9 @@ echo " Reviewed tree: ${TASK_REVIEW_TREE:-none (the workspace checkout is the tr
 echo " Container limits: $([[ "$has_image_notes" == 1 ]] \
     && echo "from the image's AGENTS.md, loaded by Pi for every repository" \
     || echo "none in the image; the fallback paragraph is appended")"
-"$here/check.sh" list
+# `|| true`: the banner is information. A session with no repository must still start, with the role
+# prompt and an empty task, which is what the README documents.
+"$here/check.sh" list || true
 echo "──────────────────────────────────────────────────────────────────────────────"
 
 # The prompt addendum must exist even when task preparation fails, so the session never runs with an

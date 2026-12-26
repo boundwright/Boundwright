@@ -119,7 +119,7 @@ The four modes that do work, rather than give you a shell:
 ./start.sh re-review 136      # verify the fixes; incremental when the previous SHA is an ancestor
 ./start.sh re-review 136 --full   # force a full review
 ./start.sh clean 136          # remove the prepared task text and session files for #136
-INSTANCE=2 ./start.sh clean 136   # the same, on another instance's Pod
+INSTANCE=2 ./start.sh clean 136   # only that instance's Pod
 ```
 
 Each gets its own Pod and its own `/workspace`, so two developers cannot share a checkout.
@@ -388,9 +388,16 @@ renders the command into a temp file instead. A Pod cannot be patched after crea
 kubectl --context docker-desktop get pods,secret
 ```
 
-Prepared task text and session files live in `/tmp` inside the pod, so `delete` removes them with it.
-`clean <n>` removes them while the pod still exists, which matters when the next session reuses the
-same task number and would otherwise read the previous round's text.
+Prepared task text and session files live in `/tmp` inside a pod, so `delete` removes them with it.
+`clean <n>` removes them while a pod still exists, which matters when the next session reuses the same
+task number and would otherwise read the previous round's text. It searches every pod this example
+owns, because a task mode allocates `agent-pi-dotnet-N` and the number is not recorded anywhere;
+`INSTANCE=<id>` narrows it to one.
+
+A `reviewer` session **refuses to start** if it had the pull request's head and could not check it out
+(exit 4): reviewing the default branch while believing it is the PR is the failure the checkout
+exists to prevent. A session that never had the head — an offline container, a merged PR — is degraded
+instead, and says which SHA it is using.
 
 A `Completed` Pod that is not deleted is normal but permanent: `restartPolicy: Never` plus no
 controller means nothing reaps it. Use `list` to find them.

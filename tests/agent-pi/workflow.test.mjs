@@ -413,11 +413,19 @@ test('check.sh refuses to run outside a checkout rather than building in an empt
     fs.mkdirSync(copy, { recursive: true });
     fs.copyFileSync(script('check.sh'), path.join(copy, 'check.sh'));
 
-    const result = spawnSync('bash', [path.join(copy, 'check.sh'), 'list'], {
+    // `list` is allowed outside a checkout — the session banner needs it — so the refusal is asserted on
+    // a step that would actually build in the wrong tree.
+    const listed = spawnSync('bash', [path.join(copy, 'check.sh'), 'list'], {
         cwd: path.join(os.tmpdir()), env: box.env, encoding: 'utf8',
     });
-    assert.equal(result.status, 2);
-    assert.match(result.stderr, /refusing to build/);
+    assert.equal(listed.status, 0, listed.stderr);
+    assert.match(listed.stderr, /no git checkout found/);
+
+    const built = spawnSync('bash', [path.join(copy, 'check.sh'), 'build'], {
+        cwd: path.join(os.tmpdir()), env: box.env, encoding: 'utf8',
+    });
+    assert.equal(built.status, 2);
+    assert.match(built.stderr, /refusing to build/);
 });
 
 test('missing GitHub authentication fails preparation instead of preparing an empty task', (t) => {
@@ -532,6 +540,32 @@ test('an argument containing a space survives the hop into the pod as one argume
     const argv = fs.readFileSync(box.recorder, 'utf8');
     assert.match(argv, /<--model>/);
     assert.match(argv, /<some model\/id>/, 'the value was split on its space');
+});
+
+test('the pod layout starts a session with no repository: helpers in /tmp, empty workspace', (t) => {
+    // The real pod shape, which the earlier test missed by using the checkout's own copy: the helpers are
+    // copied outside any repository, and the workspace is an emptyDir. The banner must not abort there,
+    // because a role-only session is what the README documents.
+    const box = sandbox(t, { gh: 'exit 1', pi: 'printf "%s\\n" "$@" > "@ARGV@"' });
+    const helpers = path.join(box.root, 'helpers');
+    fs.mkdirSync(helpers);
+    for (const name of ['check.sh', 'pi-context.sh', 'pi-task.sh', 'task-session.sh']) {
+        fs.copyFileSync(script(name), path.join(helpers, name));
+        fs.chmodSync(path.join(helpers, name), 0o755);
+    }
+
+    const result = run(box, path.join(helpers, 'task-session.sh'), [], {
+        WORKSPACE_DIR: box.workspace,
+        SESSION_ROOT: path.join(box.root, 's'),
+        TASK_ROLE: 'developer',
+        TASK_INTENT: 'review',
+        TASK_NUMBER: '81',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    // With no repository and no task, the session still starts: preparation is reported as failed and the
+    // role prompt is what Pi receives.
+    assert.match(result.stderr, /task preparation failed/);
+    assert.match(fs.readFileSync(box.recorder, 'utf8'), /--append-system-prompt/);
 });
 
 test('a checkout that is not a repository warns and still starts the session', (t) => {
@@ -692,6 +726,26 @@ test('--full forces a full review and is never forwarded to pi as an unknown fla
     assert.equal(argv.includes('<--full>'), false, '--full was forwarded to pi');
 });
 
+test('clean finds the state on whichever instance holds it, and the glob matches the real key', (t) => {
+    // Two instances exist; only the second holds the state. The stub answers the search and the exec, so
+    // the loop that matches <role>-<n>[-<intent>] is what decides — with the old `*-<n>` pattern neither
+    // directory would be named and this test would fail.
+    const box = sandbox(t, {
+        kubectl: 'cat >/dev/null 2>&1 || true\n'
+            + 'case " $* " in\n'
+            + '  *" get pods "*) printf "agent-pi-dotnet-1\\nagent-pi-dotnet-2\\n" ;;\n'
+            + '  *" exec "*"agent-pi-dotnet-2"*) echo "removing /tmp/boundwright-sessions/reviewer-136-review" ;;\n'
+            + '  *" exec "*) echo "no prepared state for 136" ;;\n'
+            + 'esac\nexit 0',
+    });
+
+    const result = run(box, script('start.sh'), ['clean', '136']);
+    assert.equal(result.status, 0, result.stderr);
+    // The exec script is answered by the stub, so this asserts which Pod was targeted and that its output
+    // reached the caller — not a claim in prose.
+    assert.match(result.stderr, /\[agent-pi-dotnet-2\] removing .*reviewer-136-review/);
+});
+
 test('clean refuses a missing number and reports a Pod it cannot find', (t) => {
     // `kube get pod <name>` fails, so clean must report the Pod it looked for rather than inventing a
     // target. A shell `case` on `$*` is not a substring match, so the test spells the two words out.
@@ -701,12 +755,12 @@ test('clean refuses a missing number and reports a Pod it cannot find', (t) => {
     });
     const none = run(box, script('start.sh'), ['clean', '136']);
     assert.equal(none.status, 0);
-    // `clean` does not allocate an instance, so it names the base Pod; INSTANCE= selects another.
-    assert.match(none.stderr, /no pod named agent-pi-dotnet(-\d+)? is running/);
+    // With no Pods at all, clean says so; with INSTANCE it names the Pod it was told to use.
+    assert.match(none.stderr, /no pod from this example is running/);
 
     const withInstance = run(box, script('start.sh'), ['clean', '136'], { INSTANCE: '7' });
     assert.equal(withInstance.status, 0);
-    assert.match(withInstance.stderr, /no pod named agent-pi-dotnet-7 is running/);
+    assert.match(withInstance.stderr, /\[agent-pi-dotnet-7\]/);
 
     const missing = run(box, script('start.sh'), ['clean']);
     assert.equal(missing.status, 2);

@@ -87,8 +87,8 @@ paragraph only restates its shape.
    one targeted read that answers it. Then edit. Do not open a second reading phase afterwards.
 4. Implement the smallest complete change, with the tests the criteria name. A test that does not
    reach the branch it is named for is a defect, not evidence.
-5. Validate with `./examples/agent-pi-dotnet/check.sh all`, run in the tree the task names
-   (`TASK_REVIEW_TREE` when this session checked one out for a fix). Fix what you broke; leave unrelated
+5. Validate with `./examples/agent-pi-dotnet/check.sh all`, run in the workspace you are editing — not
+   in a reviewed tree, which is checked out at the pre-fix head. Fix what you broke; leave unrelated
    failures alone and report them.
 6. Branch `issue-<n>-<slug>` when the task is an issue, commit with a message that names the tests,
    and open the PR with `gh pr create` using `.github/pull_request_template.md`. Every acceptance

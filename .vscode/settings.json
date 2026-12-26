@@ -196,6 +196,7 @@
     "vuejs",
     "WAPI",
     "warnaserror",
+    "worktrees",
     "xunit"
   ],
   "files.eol": "\n",

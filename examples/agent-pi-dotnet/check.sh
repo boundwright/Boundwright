@@ -44,8 +44,16 @@ if [[ -z "$root" ]]; then
     if [[ -n "$candidate" && "$candidate" != "/" && ( -d "$candidate/.git" || -f "$candidate/.git" ) ]]; then
         root="$candidate"
     else
-        echo "check.sh: run this from a repository checkout; refusing to build in $PWD" >&2
-        exit 2
+        # `list` describes what would run, so it needs no checkout: the session banner calls it before the
+        # workspace is known to be a repository. Every other step refuses, because building in the wrong
+        # tree is a wrong answer rather than a description.
+        if [[ "${1:-all}" == "list" || "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+            echo "note: no git checkout found; steps are listed, but build/test/format would refuse here" >&2
+            root="$PWD"
+        else
+            echo "check.sh: run this from a repository checkout; refusing to build in $PWD" >&2
+            exit 2
+        fi
     fi
 fi
 cd "$root"
