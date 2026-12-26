@@ -1,7 +1,7 @@
 {{- if .Values.networkPolicy.enabled }}
 {{- /*
 Default deny for the platform namespace. This is the Kubernetes half of SPEC §17
-SEC-03; the node-level allowlist in infrastructure/local/forge-egress.nft is the
+SEC-03; the node-level allowlist in infrastructure/local/boundwright-egress.nft is the
 other half and neither substitutes for the other. Allow rules belong to the chart
 that owns the peer, so this file stays a deny and nothing more.
 */}}

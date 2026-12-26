@@ -25,7 +25,7 @@
 # Do not use `nc -z` in the pod to test this: busybox nc reports success on a
 # dropped SYN, so it cannot distinguish allowed from denied.
 #
-# Load with: sudo nft -f /etc/nftables.d/forge-egress.nft
+# Load with: sudo nft -f /etc/nftables.d/boundwright-egress.nft
 # Persisted by the nftables systemd service (see local-macos-k3s.md §9.1).
 
 table inet forge_egress {

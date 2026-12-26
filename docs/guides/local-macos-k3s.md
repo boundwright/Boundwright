@@ -307,7 +307,7 @@ make egress        # re-install the ruleset and restart the unit
 make egress-check  # prove it discriminates (see below)
 ```
 
-The readable source is [infrastructure/local/forge-egress.nft](../../infrastructure/local/forge-egress.nft).
+The readable source is [infrastructure/local/boundwright-egress.nft](../../infrastructure/local/boundwright-egress.nft).
 Lima's provisioner cannot read a host path (`file:` is URL-only), so the same ruleset is inlined into
 [lima.yaml](../../infrastructure/local/lima.yaml) for first boot. `make lima-egress-check` fails if
 the two ever differ, which is what keeps a firewall from silently diverging from its documented
@@ -326,7 +326,7 @@ Two details are easy to get wrong and were both hit while building this:
   `https://<ip>` fails fast on TLS before the SYN is sent. `make egress-check` uses plain-HTTP
   `wget` and asserts both the denied and the allowed cases.
 
-`forge-egress.service` reloads the table after K3s on every boot, so a rebuilt or restarted VM
+`boundwright-egress.service` reloads the table after K3s on every boot, so a rebuilt or restarted VM
 starts closed. It is a separate unit from `nftables.service` because that service loads
 `/etc/nftables.conf`, whose `flush ruleset` would delete kube-router's tables.
 
@@ -526,7 +526,7 @@ Pro M3 with 36 GiB RAM. What was confirmed on that run, and what was not:
 | Privileged and `hostPath` Pods rejected             | Confirmed; PodSecurity `restricted` refused both in a labelled namespace                      |
 | Default-deny egress works (K3s NetworkPolicy)       | Confirmed; a pod under a default-deny policy could not reach `1.1.1.1`                        |
 | Workload egress closed by the node allowlist        | Confirmed; `make egress-check` fails with the policy removed and passes with it               |
-| Allowlist survives VM restart                       | Confirmed; `forge-egress.service` reloads it and the check passes after stop/start            |
+| Allowlist survives VM restart                       | Confirmed; `boundwright-egress.service` reloads it and the check passes after stop/start            |
 | Host-side firewall blocks host/LAN/metadata         | **Not done.** Host firewall is still an open decision; the node ruleset covers workloads only |
 | Egress proxy, registry, BuildKit, browser isolation | **Not run.** None of these are deployed; §10 lists them as later stages.                      |
 
