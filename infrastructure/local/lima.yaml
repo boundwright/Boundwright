@@ -59,18 +59,18 @@ provision:
       # boot, before any workload can be scheduled. Applying it here means a fresh
       # VM is closed from the first boot, with no manual step to forget. The
       # `data` provisioners above have already written both files by now.
-      nft -f /etc/nftables.d/forge-egress.nft
+      nft -f /etc/nftables.d/boundwright-egress.nft
       systemctl daemon-reload
-      systemctl enable forge-egress.service
+      systemctl enable boundwright-egress.service
 
       systemctl enable --now k3s
   # The workload allowlist is written before K3s starts, so the node is closed
   # from boot rather than after a manual step. `file:` cannot read a host path
   # (LocatorWithDigest is URL-only), so the ruleset is inlined here; it must stay
-  # identical to infrastructure/local/forge-egress.nft, which `make lima-egress-check`
+  # identical to infrastructure/local/boundwright-egress.nft, which `make lima-egress-check`
   # enforces. docs/guides/local-macos-k3s.md §9.1 explains why the allowlist exists.
   - mode: data
-    path: /etc/nftables.d/forge-egress.nft
+    path: /etc/nftables.d/boundwright-egress.nft
     permissions: "0644"
     content: |
       #!/usr/sbin/nft -f
@@ -100,7 +100,7 @@ provision:
       # Do not use `nc -z` in the pod to test this: busybox nc reports success on a
       # dropped SYN, so it cannot distinguish allowed from denied.
       #
-      # Load with: sudo nft -f /etc/nftables.d/forge-egress.nft
+      # Load with: sudo nft -f /etc/nftables.d/boundwright-egress.nft
       # Persisted by the nftables systemd service (see local-macos-k3s.md §9.1).
 
       table inet forge_egress {
@@ -130,7 +130,7 @@ provision:
         }
       }
   - mode: data
-    path: /etc/systemd/system/forge-egress.service
+    path: /etc/systemd/system/boundwright-egress.service
     permissions: "0644"
     content: |
       [Unit]
@@ -141,8 +141,8 @@ provision:
       [Service]
       Type=oneshot
       RemainAfterExit=yes
-      ExecStart=/usr/sbin/nft -f /etc/nftables.d/forge-egress.nft
-      ExecReload=/usr/sbin/nft -f /etc/nftables.d/forge-egress.nft
+      ExecStart=/usr/sbin/nft -f /etc/nftables.d/boundwright-egress.nft
+      ExecReload=/usr/sbin/nft -f /etc/nftables.d/boundwright-egress.nft
 
       [Install]
       WantedBy=multi-user.target

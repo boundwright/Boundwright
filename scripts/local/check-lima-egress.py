@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail when the ruleset inlined in lima.yaml differs from forge-egress.nft.
+"""Fail when the ruleset inlined in lima.yaml differs from boundwright-egress.nft.
 
 Lima's provisioner can only take a URL or inline `content` for a file, never a host
 path, so the ruleset exists twice: once as the readable source, once inlined for the
@@ -10,9 +10,9 @@ import pathlib
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "infrastructure/local/forge-egress.nft"
+SOURCE = ROOT / "infrastructure/local/boundwright-egress.nft"
 LIMA = ROOT / "infrastructure/local/lima.yaml"
-MARK = "path: /etc/nftables.d/forge-egress.nft"
+MARK = "path: /etc/nftables.d/boundwright-egress.nft"
 
 
 def extract_inline() -> str:
@@ -40,10 +40,10 @@ def main() -> None:
     inline = extract_inline().rstrip("\n")
     if source != inline:
         sys.exit(
-            "the ruleset inlined in lima.yaml has drifted from forge-egress.nft.\n"
+            "the ruleset inlined in lima.yaml has drifted from boundwright-egress.nft.\n"
             "Re-inline it: python3 scripts/local/check-lima-egress.py --fix"
         )
-    print("inlined ruleset matches forge-egress.nft")
+    print("inlined ruleset matches boundwright-egress.nft")
 
 
 def fix() -> None:
@@ -60,7 +60,7 @@ def fix() -> None:
     new = [(indent + l) if l.strip() else "" for l in source.split("\n")]
     lines[body + 1:end] = new
     LIMA.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print("re-inlined forge-egress.nft into lima.yaml")
+    print("re-inlined boundwright-egress.nft into lima.yaml")
 
 
 if __name__ == "__main__":

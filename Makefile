@@ -36,7 +36,7 @@ kubeconfig:
 tunnel:
 	./scripts/local/tunnel.sh
 
-# Fail when the ruleset inlined in lima.yaml differs from forge-egress.nft. The
+# Fail when the ruleset inlined in lima.yaml differs from boundwright-egress.nft. The
 # provisioner cannot read a host path, so the file exists twice and this keeps the
 # copies honest. `make lima-egress-fix` re-inlines.
 lima-egress-check:
