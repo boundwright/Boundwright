@@ -31,9 +31,15 @@ public sealed class WorkspaceReconcilerTests
 
     private static WorkspaceReconciler CreateReconciler(
         FakeWorkspaceCluster cluster,
-        FakeWorkspaceControlPlaneClient controlPlane)
+        FakeWorkspaceControlPlaneClient controlPlane,
+        TimeSpan? stopTimeout = null)
     {
         var options = Options();
+        if (stopTimeout is { } timeout)
+        {
+            options.StopTimeout = timeout;
+        }
+
         var template = new WorkspaceTemplate(options, new WorkspaceAgentOptions());
         var provisioner = new WorkspaceProvisioner(
             cluster,
@@ -229,6 +235,27 @@ public sealed class WorkspaceReconcilerTests
 
         Assert.False(await reconciler.RetryStopsAsync(CancellationToken.None));
         Assert.Equal([1L, 2L], cluster.Stopped.Select(stop => stop.LeaseEpoch).Order());
+    }
+
+    [Fact]
+    public async Task RetryingStops_StopsAtThePassTimeBudget()
+    {
+        // Two queued stops each need 80 ms against a 100 ms pass budget: the first completes, the second is cancelled
+        // at the boundary and stays queued, so the pass cannot overshoot by a whole StopTimeout.
+        var cluster = new FakeWorkspaceCluster { StopDelay = TimeSpan.FromMilliseconds(80) };
+        cluster.StopFailures.Enqueue(new TimeoutException("first"));
+        cluster.StopFailures.Enqueue(new TimeoutException("second"));
+        var controlPlane = new FakeWorkspaceControlPlaneClient();
+        var reconciler = CreateReconciler(cluster, controlPlane, TimeSpan.FromMilliseconds(100));
+
+        await reconciler.StopAsync(Lease(epoch: 1), CancellationToken.None);
+        await reconciler.StopAsync(Lease(epoch: 2), CancellationToken.None);
+
+        Assert.False(await reconciler.RetryStopsAsync(CancellationToken.None));
+        Assert.Single(cluster.Stopped);
+
+        Assert.False(await reconciler.RetryStopsAsync(CancellationToken.None));
+        Assert.Equal(2, cluster.Stopped.Count);
     }
 
     [Fact]

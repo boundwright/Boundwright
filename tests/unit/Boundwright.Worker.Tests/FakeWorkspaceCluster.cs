@@ -30,6 +30,9 @@ public sealed class FakeWorkspaceCluster : IWorkspaceCluster
     /// <summary>One failure per queued stop, so a test can model several timed-out retries.</summary>
     public Queue<Exception> StopFailures { get; } = new();
 
+    /// <summary>Delay before a successful stop, so a test can exercise the retry pass's time budget.</summary>
+    public TimeSpan StopDelay { get; set; }
+
     /// <summary>Called after a stop, so a test can prove it ran before the lease release.</summary>
     public Action? AfterStop { get; set; }
 
@@ -64,7 +67,7 @@ public sealed class FakeWorkspaceCluster : IWorkspaceCluster
         }
     }
 
-    public Task StopAsync(string attemptId, long leaseEpoch, CancellationToken cancellationToken)
+    public async Task StopAsync(string attemptId, long leaseEpoch, CancellationToken cancellationToken)
     {
         if (StopFailures.TryDequeue(out var queued))
         {
@@ -77,9 +80,13 @@ public sealed class FakeWorkspaceCluster : IWorkspaceCluster
             throw failure;
         }
 
+        if (StopDelay > TimeSpan.Zero)
+        {
+            await Task.Delay(StopDelay, cancellationToken);
+        }
+
         Stopped.Add((attemptId, leaseEpoch));
         AfterStop?.Invoke();
-        return Task.CompletedTask;
     }
 
     public Task DeleteAsync(string workspaceId, CancellationToken cancellationToken)

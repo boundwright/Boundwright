@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using Boundwright.ControlPlaneClients;
 using Microsoft.Extensions.Options;
 
@@ -170,26 +169,36 @@ public sealed class WorkspaceReconciler(
     /// lease can have no cleanup record, so this is the only path that removes its old Job and Secret. It is safe to
     /// retry an older epoch after a new holder has started: the names carry the epoch. The loop calls this only when it
     /// holds no lease, so a stop can consume its timeout without delaying a heartbeat of a live run. At most
-    /// <see cref="WorkspaceOptions.MaxCleanupPerPass"/> retries run per call, and the method returns whether any retry
-    /// was refused for authority so the caller can fail closed.
+    /// <see cref="WorkspaceOptions.MaxCleanupPerPass"/> retries run per call, and the whole call shares one
+    /// <see cref="WorkspaceOptions.StopTimeout"/> budget, so it cannot overshoot by a whole stop. The method returns
+    /// whether any retry was refused for authority so the caller can fail closed.
     /// </summary>
     public async Task<bool> RetryStopsAsync(CancellationToken cancellationToken)
     {
         var authorityDenied = false;
-        var elapsed = Stopwatch.StartNew();
+
+        // The count bound is not the real constraint: one stop can consume the whole StopTimeout. Give the whole pass
+        // one StopTimeout budget and cancel the in-flight stop at the boundary, so a burst of timed-out retries cannot
+        // outlast the registration heartbeat.
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        budget.CancelAfter(options.Value.StopTimeout);
+
         foreach (var key in _pendingStops.Keys.Take(options.Value.MaxCleanupPerPass))
         {
-            // The count bound is not the real constraint: one stop can consume the whole StopTimeout. Stop once this
-            // pass has spent that budget so a burst of timed-out retries cannot outlast the registration heartbeat.
-            if (elapsed.Elapsed >= options.Value.StopTimeout)
+            if (budget.IsCancellationRequested)
             {
                 break;
             }
 
             try
             {
-                await cluster.StopAsync(key.AttemptId, key.LeaseEpoch, cancellationToken);
+                await cluster.StopAsync(key.AttemptId, key.LeaseEpoch, budget.Token);
                 _pendingStops.TryRemove(key, out _);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                // The pass budget expired with this stop still queued; a later pass retries it.
+                break;
             }
             catch (WorkspaceAuthorityDeniedException ex)
             {
