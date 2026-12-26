@@ -198,6 +198,7 @@ sequenceDiagram
     SUP-->>CP: Applied / Failed
     CP->>CP: deadline reconciler → Finished + outcome
     CP->>GH: revoke installation token
+    CP->>GH: observe bound branch, open PR, and checks (refreshed while due)
 ```
 
 | Step                               | Implemented?           | Proven by                                                                                                                                                            |
@@ -211,7 +212,7 @@ sequenceDiagram
 | Agent pushes to GitHub             | **No**                 | The installation token reaches no runtime ([#77](https://github.com/forge-fleet/forge-fleet/issues/77), [#79](https://github.com/forge-fleet/forge-fleet/issues/79)) |
 | Steering / kill / finalize         | **Yes, adapter level** | `PiRpcAgentRuntimeTests`, `FakeSteerExtension`                                                                                                                       |
 | Deadline reconciler finishes a run | **Yes**                | `RunReconcilerTests`                                                                                                                                                 |
-| Observe the finished run's branch and PR | **Yes**          | `GitHubRepositoryClientTests`, `PostgresRunObservationStoreTests`, `AgentRunObservationEndpointTests`, `RunObservationServiceTests`                                   |
+| Observe the finished run's branch and PR, refreshed while due | **Yes** | `GitHubRepositoryClientTests`, `PostgresRunObservationStoreTests`, `AgentRunObservationEndpointTests`, `RunObservationServiceTests`                              |
 
 ## 6. Running it locally
 
