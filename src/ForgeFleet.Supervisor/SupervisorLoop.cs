@@ -344,6 +344,17 @@ public sealed class SupervisorLoop(
         AgentRunCompletion completion,
         CancellationToken stoppingToken)
     {
+        if (completion.Outcome is AgentRunOutcome.Failed)
+        {
+            // A Failed result carries the adapter's redacted reason, including a dead stdout pump. The report has
+            // only the outcome, so this log is where an operator can tell a non-zero exit from an unobservable one.
+            // SPEC §11.2, §11.4.
+            logger.LogWarning(
+                "Run {RunId} failed: {Detail}.",
+                held.RunId,
+                completion.Detail ?? "The adapter did not report a reason");
+        }
+
         var outcome = await finishes.ReportFinishedAsync(held, completion.Outcome, stoppingToken);
 
         if (outcome is RunFinishOutcome.Accepted)
