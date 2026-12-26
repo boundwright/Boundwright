@@ -35,7 +35,7 @@ This rejects the "Supervisor claims and the Worker provisions on a signal" optio
 
 ### The Worker speaks for the Supervisor: one in-cluster control surface, no cloud credential in `ws-per-attempt`
 
-The Worker exposes a control surface inside its own namespace, and the Supervisor reaches the Control Plane only through it. The Supervisor presents `(runId, leaseId, leaseEpoch)` and the per-run capability from the attempt Secret; the Worker checks both against the lease it *holds* and then makes the Control Plane call itself, with the Worker's credential. The calls are the five the Supervisor makes today: report started, report finished, pull commands, acknowledge a command, and the registration heartbeat the Worker already owns.
+The Worker exposes a control surface inside its own namespace, and the Supervisor reaches the Control Plane only through it. The Supervisor presents `(runId, leaseId, leaseEpoch)` and the per-run capability from the Supervisor-only capability Secret; the Worker checks both against the lease it *holds* and then makes the Control Plane call itself, with the Worker's credential. The calls are the five the Supervisor makes today: report started, report finished, pull commands, acknowledge a command, and the registration heartbeat the Worker already owns.
 
 ```mermaid
 sequenceDiagram

@@ -17,7 +17,8 @@ namespace Boundwright.Worker;
 /// The route shape mirrors the Control Plane's worker routes so the Supervisor's existing clients can bind their base
 /// address to the Worker. The semantic <c>/v1/assigned-runs</c> aliases name the same operations without a worker id;
 /// the worker id in the mirrored path is deliberately not authoritative. Every call also presents the per-run
-/// <c>X-Boundwright-Control-Capability</c> from the attempt Secret, because the tuple is identity rather than proof.
+/// <c>X-Boundwright-Control-Capability</c> from the Supervisor-only capability Secret, because the tuple is identity
+/// rather than proof.
 /// Nothing here reads a caller's <c>Authorization</c> header, so a Supervisor that presents one is ignored rather than
 /// trusted.
 /// </remarks>

@@ -122,7 +122,7 @@ public sealed class WorkerLoopWorkspaceTests
     }
 
     [Fact]
-    public async Task TheRenderedAttemptSecret_CarriesTheCapabilityTheControlSurfaceExpects()
+    public async Task TheRenderedControlSurfaceSecret_CarriesTheCapabilityTheSurfaceExpects()
     {
         var leases = new FakeLeaseClient();
         leases.Enqueue(new LeaseAcquisition.Acquired(Lease() with { Deadline = DateTimeOffset.UtcNow.AddMinutes(90) }));
@@ -139,7 +139,8 @@ public sealed class WorkerLoopWorkspaceTests
         await RunUntilAsync(loop, () => cluster.Applied.Count > 0);
 
         // The capability the Supervisor will present is the one the Worker recorded for the assignment and wrote to the
-        // attempt Secret. It is derived, not a second ledger, and the agent container never receives it. SPEC §11.3.
+        // Supervisor-only capability Secret. It is derived, not a second ledger, and the agent container never receives
+        // it. SPEC §11.3, ADR-0045.
         var capability = Assert.Single(cluster.Applied).ControlSurfaceSecret!.Capability;
         Assert.Equal(64, capability.Length);
         Assert.Equal(

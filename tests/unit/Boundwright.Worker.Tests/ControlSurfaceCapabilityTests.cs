@@ -4,8 +4,8 @@ namespace Boundwright.Worker.Tests;
 
 /// <summary>
 /// The per-run capability is derived, not stored: the same held tuple and Worker credential must reproduce it after a
-/// restart, while a different lease, epoch, Worker, or credential must not. That is what lets the attempt Secret hold one
-/// value without making the Worker a second credential ledger. SPEC §11.3, ADR-0045.
+/// restart, while a different lease, epoch, Worker, or credential must not. That is what lets the Supervisor-only
+/// capability Secret hold one value without making the Worker a second credential ledger. SPEC §11.3, ADR-0045.
 /// </summary>
 public sealed class ControlSurfaceCapabilityTests
 {

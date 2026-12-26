@@ -506,8 +506,8 @@ public sealed class KubernetesWorkspaceCluster : IWorkspaceCluster
         new(NetworkingGroup, VerbGet, ResourceNetworkPolicies, Namespaced),
         new(NetworkingGroup, VerbCreate, ResourceNetworkPolicies, Namespaced),
         new(NetworkingGroup, VerbUpdate, ResourceNetworkPolicies, Namespaced),
-        // The attempt Secret is written before the Job and removed with it, so the Pod has the credentials and the
-        // namespace keeps none after the attempt (SPEC §17 SEC-06).
+        // The credential and capability Secrets are written before the Job and removed with it, so the Pod has what it
+        // needs and the namespace keeps neither after the attempt (SPEC §17 SEC-06, ADR-0045).
         new(CoreGroup, VerbGet, ResourceSecrets, Namespaced),
         new(CoreGroup, VerbCreate, ResourceSecrets, Namespaced),
         new(CoreGroup, VerbUpdate, ResourceSecrets, Namespaced),
