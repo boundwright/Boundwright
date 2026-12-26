@@ -88,6 +88,9 @@ public sealed class ControlPlaneFactory(
                 // Retention would delete a test's old event history the moment the host starts. Tests that
                 // exercise it drive the store or the service pass directly. ADR-0042.
                 ["ControlPlane:EventRetention:Enabled"] = "false",
+                // The dev-review loop would start reviewer and rework runs under a test that pins a task or a
+                // finished run. Its own tests drive the store or a host with it enabled. ADR-0049.
+                ["ControlPlane:Loop:Enabled"] = "false",
             };
 
             if (extraSettings is not null)

@@ -23,6 +23,7 @@ public sealed class ControlPlaneDbContext(DbContextOptions<ControlPlaneDbContext
     public DbSet<AuditEventRecord> AuditEvents => Set<AuditEventRecord>();
     public DbSet<TaskRecord> Tasks => Set<TaskRecord>();
     public DbSet<TaskRevisionRecord> TaskRevisions => Set<TaskRevisionRecord>();
+    public DbSet<TaskIterationRecord> TaskIterations => Set<TaskIterationRecord>();
 
     /// <summary>
     /// Schema For this service's tables and its own migration history. Every service owns a
@@ -131,7 +132,9 @@ public sealed class ControlPlaneDbContext(DbContextOptions<ControlPlaneDbContext
 
         builder.Entity<AgentRunRecord>(run =>
         {
-            run.ToTable("agent_runs");
+            run.ToTable("agent_runs", table => table.HasCheckConstraint(
+                "CK_agent_runs_IterationRoundAndRole",
+                "((\"Round\" IS NULL AND \"IterationRole\" IS NULL) OR (\"Round\" IS NOT NULL AND \"IterationRole\" IS NOT NULL))"));
             run.HasKey(r => r.RunId);
             // A database-generated identity: a run id is ours to mint and only ever compared, so it is a
             // key rather than a name. AttemptId and AgentId stay text because they are external identities
@@ -142,6 +145,7 @@ public sealed class ControlPlaneDbContext(DbContextOptions<ControlPlaneDbContext
             run.Property(r => r.Outcome).HasConversion<string>().HasMaxLength(32);
             run.Property(r => r.CleanupStatus).HasConversion<string>().HasMaxLength(32);
             run.Property(r => r.TerminationReason).HasConversion<string>().HasMaxLength(48);
+            run.Property(r => r.IterationRole).HasConversion<string>().HasMaxLength(32);
 
             // The concurrency token is a plain long the applier already treats as authoritative,
             // so we guard writes explicitly rather than adding a second, invisible token.
@@ -174,10 +178,15 @@ public sealed class ControlPlaneDbContext(DbContextOptions<ControlPlaneDbContext
             run.Property(r => r.Branch).IsRequired().HasMaxLength(MaxIdentifierLength);
             run.Property(r => r.Instruction).IsRequired();
 
-            // A revision is executed at most once, and the run's foreign key must target an existing
-            // revision. The composite unique index is both the concurrency guarantee and the index the
-            // foreign key needs; it also serves the "second run for this revision" check. SPEC §11.1.
-            run.HasIndex(r => new { r.TaskId, r.RequirementsRevision }).IsUnique();
+            // A run outside the loop executes its revision at most once. A loop run is identified by its
+            // round and role instead, so the filtered unique index keeps the manual-create guarantee while
+            // allowing one developer and one reviewer run per round. SPEC §5 step 9, §11.1.
+            run.HasIndex(r => new { r.TaskId, r.RequirementsRevision })
+                .IsUnique()
+                .HasFilter("\"Round\" IS NULL");
+            run.HasIndex(r => new { r.TaskId, r.RequirementsRevision, r.Round, r.IterationRole })
+                .IsUnique()
+                .HasFilter("\"Round\" IS NOT NULL");
             run.HasOne<TaskRevisionRecord>()
                 .WithMany()
                 .HasForeignKey(r => new { r.TaskId, r.RequirementsRevision })
@@ -237,6 +246,43 @@ public sealed class ControlPlaneDbContext(DbContextOptions<ControlPlaneDbContext
                 .WithMany()
                 .HasForeignKey(o => o.RunId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<TaskIterationRecord>(iteration =>
+        {
+            iteration.ToTable("task_iterations");
+
+            // The durable identity of a round. The composite key is the concurrency guarantee the loop reads:
+            // one row per task, requirements revision, and round, so two instances cannot invent two rounds.
+            // The composite foreign key binds the round to the immutable revision it executes. SPEC §11.1.
+            iteration.HasKey(i => new { i.TaskId, i.RequirementsRevision, i.Round });
+            iteration.HasOne<TaskRevisionRecord>()
+                .WithMany()
+                .HasForeignKey(i => new { i.TaskId, i.RequirementsRevision })
+                .OnDelete(DeleteBehavior.Cascade);
+
+            iteration.Property(i => i.Verdict).HasConversion<string>().HasMaxLength(32);
+            iteration.Property(i => i.Outcome).HasConversion<string>().HasMaxLength(48);
+            iteration.Property(i => i.ReviewTargetSha).HasMaxLength(64);
+
+            // A run belongs to at most one round in each role. The unique indexes make "one developer run and
+            // one reviewer run per round" a database guarantee rather than a store convention. SPEC §5 step 9.
+            iteration.HasIndex(i => i.DevRunId).IsUnique();
+            iteration.HasIndex(i => i.ReviewerRunId)
+                .IsUnique()
+                .HasFilter("\"ReviewerRunId\" IS NOT NULL");
+
+            iteration.HasOne<AgentRunRecord>()
+                .WithMany()
+                .HasForeignKey(i => i.DevRunId)
+                .OnDelete(DeleteBehavior.Restrict);
+            iteration.HasOne<AgentRunRecord>()
+                .WithMany()
+                .HasForeignKey(i => i.ReviewerRunId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            // The reconciler reads rounds that still need a reviewer or a verdict, oldest work first.
+            iteration.HasIndex(i => new { i.Outcome, i.UpdatedAt });
         });
 
         builder.Entity<CommandRecord>(command =>

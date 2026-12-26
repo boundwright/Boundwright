@@ -59,6 +59,7 @@ See [AGENTS.md](../../AGENTS.md) for how the repository is worked in and
 | [0046](0046-local-dev-stack.md)                             | The local trusted stack is a repository script over host processes                           | Accepted (PoC)                                                         |
 | [0047](0047-console-users-in-identity.md)                   | Console users are Identity rows in PostgreSQL, managed by a host command                     | Accepted (PoC)                                                         |
 | [0048](0048-console-session-cookie.md)                      | The console session is an HttpOnly cookie, not a token in the body                           | Accepted (PoC)                                                         |
+| [0049](0049-dev-review-loop.md)                             | The dev↔review loop is a durable iteration table with SHA-bound consensus                    | Accepted (PoC)                                                         |
 
 The backlog these come from is [SPEC §25](../../SPEC.md#25-open-decisions-and-adr-backlog); the
 ordering follows [SPEC §22](../../SPEC.md#22-repository-layout-and-engineering-approach) ("Write

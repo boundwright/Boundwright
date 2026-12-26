@@ -12,8 +12,8 @@
 
 [§27](../../SPEC.md#27-contract-status) recorded `Checkpoint` / `AgentEvent` as *"Designed — no type
 exists yet"*, while the platform already behaved as if an event stream existed:
-[`AgentEventNames`](../../src/Boundwright.Contracts/Events/AgentEventNames.cs) is a 15-name contract
-that clients and tests match on, every command and lease write appended to `control_plane.outbox`,
+[`AgentEventNames`](../../src/Boundwright.Contracts/Events/AgentEventNames.cs) is an 18-name contract
+that clients and tests match on (the loop adds `TaskStateChanged` and `TaskIterationCapped`), every command and lease write appended to `control_plane.outbox`,
 and [§12.3](../../SPEC.md#123-control-plane-api--agent-runs) lists `GET /v1/agent-runs/{id}/events`
 — an endpoint that did not exist. The outbox had **no reader**. There were therefore two histories
 of one run — the outbox and the command rows — and no way to ask "what happened to this run, in

@@ -16,4 +16,14 @@ public interface IGitHubRepositoryClient
         string? repositoryUrl,
         string? branch,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Reads the diff, reviews, and review comments of one pull request. The reviewer needs the diff before it can
+    /// start; the next developer round needs the reviews and comments GitHub recorded. A value that cannot be read is
+    /// reported as <see cref="GitHubPullRequestReviewOutcome.Unavailable"/> with a safe reason. SPEC §5 step 9.
+    /// </summary>
+    Task<GitHubPullRequestReviewOutcome> ReadReviewContextAsync(
+        string? repositoryUrl,
+        int pullRequestNumber,
+        CancellationToken cancellationToken);
 }

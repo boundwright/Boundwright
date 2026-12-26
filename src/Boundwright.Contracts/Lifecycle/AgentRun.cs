@@ -38,6 +38,20 @@ public sealed class AgentRun
 
     public required string AgentId { get; init; }
     public required string AttemptId { get; init; }
+
+    /// <summary>
+    /// The dev↔review round this run belongs to, or null for a run created outside the loop. It is part of the
+    /// run's durable identity together with <see cref="IterationRole"/>, so two rounds of one requirements
+    /// revision cannot collide. SPEC §5 step 9.
+    /// </summary>
+    public long? Round { get; init; }
+
+    /// <summary>
+    /// Which side of the loop this run executes, or null for a run created outside the loop. A round has at most
+    /// one developer run and one reviewer run. SPEC §5 steps 5–9.
+    /// </summary>
+    public IterationRole? IterationRole { get; init; }
+
     public string? WorkspaceId { get; init; }
 
     /// <summary>Runtime session handle, when the runtime can supply one. Never trusted as authority.</summary>
@@ -139,7 +153,9 @@ public sealed class AgentRun
         string agentId,
         string attemptId,
         DateTimeOffset deadline,
-        DateTimeOffset createdAt)
+        DateTimeOffset createdAt,
+        long? round = null,
+        IterationRole? iterationRole = null)
     {
         ArgumentNullException.ThrowIfNull(taskRevision);
         ArgumentOutOfRangeException.ThrowIfNegative(runId);
@@ -160,6 +176,21 @@ public sealed class AgentRun
                 "A run's deadline must be after its creation time; every attempt has a bounded lifetime. SPEC §3.");
         }
 
+        if (round is <= 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(round),
+                round,
+                "A loop round is numbered from 1. SPEC §5 step 9.");
+        }
+
+        if (round.HasValue != iterationRole.HasValue)
+        {
+            throw new ArgumentException(
+                "A loop run carries both a round and an iteration role, or neither. SPEC §5 step 9.",
+                nameof(iterationRole));
+        }
+
         return new AgentRun
         {
             RunId = runId,
@@ -171,6 +202,8 @@ public sealed class AgentRun
             Instruction = taskRevision.Instruction,
             AgentId = agentId,
             AttemptId = attemptId,
+            Round = round,
+            IterationRole = iterationRole,
             Deadline = deadline,
             CreatedAt = createdAt,
         };
@@ -196,6 +229,8 @@ public sealed class AgentRun
             Instruction = snapshot.Instruction,
             AgentId = snapshot.AgentId,
             AttemptId = snapshot.AttemptId,
+            Round = snapshot.Round,
+            IterationRole = snapshot.IterationRole,
             WorkspaceId = snapshot.WorkspaceId,
             RuntimeSessionId = snapshot.RuntimeSessionId,
             State = snapshot.State,

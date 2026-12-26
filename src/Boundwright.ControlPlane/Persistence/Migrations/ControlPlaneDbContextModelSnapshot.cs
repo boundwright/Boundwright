@@ -16,7 +16,7 @@ partial class ControlPlaneDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226161656_RunPullRequests";
+    public override string LastMigrationId => "20261226205032_TaskIterations";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -223,6 +223,10 @@ partial class ControlPlaneDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("text");
 
+                b.Property<string>("IterationRole")
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)");
+
                 b.Property<long>("LeaseEpoch")
                     .HasColumnType("bigint");
 
@@ -239,6 +243,9 @@ partial class ControlPlaneDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(200)");
 
                 b.Property<long>("RequirementsRevision")
+                    .HasColumnType("bigint");
+
+                b.Property<long?>("Round")
                     .HasColumnType("bigint");
 
                 b.Property<string>("RuntimeSessionId")
@@ -288,9 +295,17 @@ partial class ControlPlaneDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("State", "CleanupStatus");
 
                 b.HasIndex("TaskId", "RequirementsRevision")
-                    .IsUnique();
+                    .IsUnique()
+                    .HasFilter("\"Round\" IS NULL");
 
-                b.ToTable("agent_runs", "control_plane");
+                b.HasIndex("TaskId", "RequirementsRevision", "Round", "IterationRole")
+                    .IsUnique()
+                    .HasFilter("\"Round\" IS NOT NULL");
+
+                b.ToTable("agent_runs", "control_plane", t =>
+                    {
+                        t.HasCheckConstraint("CK_agent_runs_IterationRoundAndRole", "((\"Round\" IS NULL AND \"IterationRole\" IS NULL) OR (\"Round\" IS NOT NULL AND \"IterationRole\" IS NOT NULL))");
+                    });
             });
 
         modelBuilder.Entity("Boundwright.ControlPlane.Persistence.AuditEventRecord", b =>
@@ -593,6 +608,58 @@ partial class ControlPlaneDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("run_pull_requests", "control_plane");
             });
 
+        modelBuilder.Entity("Boundwright.ControlPlane.Persistence.TaskIterationRecord", b =>
+            {
+                b.Property<long>("TaskId")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("RequirementsRevision")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("Round")
+                    .HasColumnType("bigint");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<long>("DevRunId")
+                    .HasColumnType("bigint");
+
+                b.Property<string>("Outcome")
+                    .HasMaxLength(48)
+                    .HasColumnType("character varying(48)");
+
+                b.Property<int?>("PullRequestNumber")
+                    .HasColumnType("integer");
+
+                b.Property<string>("ReviewTargetSha")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.Property<long?>("ReviewerRunId")
+                    .HasColumnType("bigint");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Verdict")
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)");
+
+                b.HasKey("TaskId", "RequirementsRevision", "Round");
+
+                b.HasIndex("DevRunId")
+                    .IsUnique();
+
+                b.HasIndex("ReviewerRunId")
+                    .IsUnique()
+                    .HasFilter("\"ReviewerRunId\" IS NOT NULL");
+
+                b.HasIndex("Outcome", "UpdatedAt");
+
+                b.ToTable("task_iterations", "control_plane");
+            });
+
         modelBuilder.Entity("Boundwright.ControlPlane.Persistence.TaskRecord", b =>
             {
                 var taskId = b.Property<long>("TaskId")
@@ -887,6 +954,26 @@ partial class ControlPlaneDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Boundwright.ControlPlane.Persistence.AgentRunRecord", null)
                     .WithMany()
                     .HasForeignKey("RunId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Boundwright.ControlPlane.Persistence.TaskIterationRecord", b =>
+            {
+                b.HasOne("Boundwright.ControlPlane.Persistence.AgentRunRecord", null)
+                    .WithMany()
+                    .HasForeignKey("DevRunId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("Boundwright.ControlPlane.Persistence.AgentRunRecord", null)
+                    .WithMany()
+                    .HasForeignKey("ReviewerRunId")
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                b.HasOne("Boundwright.ControlPlane.Persistence.TaskRevisionRecord", null)
+                    .WithMany()
+                    .HasForeignKey("TaskId", "RequirementsRevision")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

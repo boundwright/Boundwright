@@ -21,6 +21,13 @@ public sealed record AgentRunSnapshot
     public required string Instruction { get; init; }
     public required string AgentId { get; init; }
     public required string AttemptId { get; init; }
+
+    /// <summary>The dev↔review round this run belongs to, or null for a run outside the loop. SPEC §5 step 9.</summary>
+    public long? Round { get; init; }
+
+    /// <summary>Which side of the loop this run executes, or null for a run outside the loop. SPEC §5 step 9.</summary>
+    public IterationRole? IterationRole { get; init; }
+
     public string? WorkspaceId { get; init; }
     public string? RuntimeSessionId { get; init; }
 

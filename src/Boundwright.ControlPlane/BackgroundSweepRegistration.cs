@@ -1,5 +1,6 @@
 using Boundwright.ControlPlane.Events;
 using Boundwright.ControlPlane.GitHub;
+using Boundwright.ControlPlane.Iterations;
 using Boundwright.ControlPlane.Persistence;
 using Boundwright.ControlPlane.Reconciliation;
 using Boundwright.ControlPlane.RunObservations;
@@ -8,10 +9,10 @@ using Microsoft.Extensions.Options;
 namespace Boundwright.ControlPlane;
 
 /// <summary>
-/// The Control Plane's background passes: the event-retention sweep, the run deadline reconciler, and the
-/// pull-request observer. They are one extension because an operator enables, disables, and tunes each in its own
-/// configuration section, and because the options validation belongs with the service it guards. SPEC §19, §12.3,
-/// ADR-0027, ADR-0042.
+/// The Control Plane's background passes: the event-retention sweep, the run deadline reconciler, the
+/// pull-request observer, and the dev↔review loop. They are one extension because an operator enables, disables,
+/// and tunes each in its own configuration section, and because the options validation belongs with the service
+/// it guards. SPEC §19, §12.3, ADR-0027, ADR-0042, ADR-0049.
 /// </summary>
 internal static class BackgroundSweepRegistration
 {
@@ -82,6 +83,32 @@ internal static class BackgroundSweepRegistration
         if (builder.Configuration.GetValue($"{RunObservationOptions.SectionName}:Enabled", true))
         {
             builder.Services.AddHostedService<RunObservationService>();
+        }
+
+        // The dev↔review loop: one reconciler reading task_iterations. It starts a reviewer at the observed head
+        // SHA, reads the verdict bound to that SHA, and starts the next developer round until consensus or the
+        // configured cap. It is separate from the deadline reconciler because its unit of work is a round, not a
+        // run, and because the cap is operator policy. SPEC §5 step 9, ADR-0049.
+        builder.Services
+            .AddOptions<TaskIterationOptions>()
+            .Bind(builder.Configuration.GetSection(TaskIterationOptions.SectionName))
+            .Validate(
+                static options => options.Interval > TimeSpan.Zero
+                    && options.MaxIterationsPerPass > 0
+                    && options.MaxRounds > 0
+                    && options.RunLifetime > TimeSpan.Zero,
+                "ControlPlane:Loop needs a positive Interval, MaxIterationsPerPass, MaxRounds, and RunLifetime, or the loop could spin, stop immediately, or create an already-expired run.")
+            .ValidateOnStart();
+        builder.Services.AddSingleton(static sp => sp.GetRequiredService<IOptions<TaskIterationOptions>>().Value);
+        builder.Services.AddScoped<ITaskIterationStore>(static sp => new PostgresTaskIterationStore(
+            sp.GetRequiredService<ControlPlaneDbContext>(),
+            sp.GetRequiredService<IRunObservationStore>(),
+            sp.GetRequiredService<Boundwright.Integrations.IGitHubRepositoryClient>(),
+            sp.GetRequiredService<TaskIterationOptions>(),
+            sp.GetRequiredService<ILogger<PostgresTaskIterationStore>>()));
+        if (builder.Configuration.GetValue($"{TaskIterationOptions.SectionName}:Enabled", true))
+        {
+            builder.Services.AddHostedService<TaskIterationService>();
         }
 
         return builder;
