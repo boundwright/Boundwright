@@ -26,6 +26,7 @@
     "Ciphertext",
     "CKPT",
     "cmdline",
+    "configmap",
     "CONTENTROOT",
     "coredump",
     "crds",

@@ -1,4 +1,4 @@
-# Local execution cluster (Lima + K3s) for the Forge Fleet Worker.
+# Local execution cluster (Lima + K3s) for the Boundwright Worker.
 # Declared here and in infrastructure/local/lima.yaml so the cluster is reproducible from Git.
 # Targets cover only the local VM; bootstrap-level targets are described in
 # docs/architecture/infrastructure-management.md §4 and are not implemented.
@@ -197,7 +197,7 @@ users-delete:
 frontmatter-check:
 	ruby scripts/ci/check-frontmatter.rb
 
-# Install the Forge Fleet CRDs. The path is explicit: deploy/crds/ also holds the
+# Install the Boundwright CRDs. The path is explicit: deploy/crds/ also holds the
 # editor-only *.schema.json, which is not a Kubernetes object.
 crds:
 	kubectl apply -f deploy/crds/egressprofile.yaml

@@ -482,7 +482,7 @@ $RECYCLE.BIN/
 *.swp
 
 # ---------------------------------------------------------------------------
-# Forge Fleet — local secrets and environment overrides.
+# Boundwright — local secrets and environment overrides.
 # Real credentials never enter the repository; see docs/dev-setup.md.
 # ---------------------------------------------------------------------------
 .env
