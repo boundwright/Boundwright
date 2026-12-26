@@ -499,8 +499,11 @@ public sealed class PostgresTaskIterationStore(
                 await ApproveAsync(key, projectId, headSha, now, cancellationToken),
             ReviewConsensusDecision.ChangesRequested =>
                 await ReworkAsync(key, projectId, pullRequestNumber, headSha, reviewed.Context, now, cancellationToken),
-            // A pending review, an unknown check, or a verdict on another SHA changes nothing. A stale verdict is
-            // ignored rather than inherited, which is what makes a force-push safe. SPEC §5 step 7.
+            // The reviewer finished, then the head moved. The old verdict is not evidence about the new head, and
+            // this round cannot start a second reviewer, so stop polling and record why. SPEC §5 step 7.
+            ReviewConsensusDecision.StaleVerdict =>
+                await StopIterationAsync(key, TaskIterationOutcome.StaleReview, now, cancellationToken),
+            // Pending reviews and checks wait for the next pass.
             _ => false,
         };
     }
@@ -862,6 +865,12 @@ public sealed class PostgresTaskIterationStore(
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
+        var revision = await LoadRevisionAsync(key, cancellationToken);
+        if (revision is null)
+        {
+            return false;
+        }
+
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
         var task = await RowLocks.LockTaskAsync(db, key.TaskId, cancellationToken);
@@ -873,6 +882,21 @@ public sealed class PostgresTaskIterationStore(
             cancellationToken);
 
         if (task is null || iteration is null || iteration.Outcome is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+            return false;
+        }
+
+        var events = new IterationEventStream(db);
+        await EnsureTaskReviewAsync(
+            task,
+            revision,
+            iteration.ReviewerRunId ?? iteration.DevRunId,
+            now,
+            events,
+            cancellationToken);
+
+        if (task.State != TaskState.Review)
         {
             await transaction.CommitAsync(cancellationToken);
             return false;

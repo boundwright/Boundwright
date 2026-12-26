@@ -280,6 +280,71 @@ public sealed class GitHubRepositoryClientTests
     }
 
     [Fact]
+    public async Task A_review_read_exactly_at_the_bound_is_complete()
+    {
+        var handler = new FakeGitHubObservationHandler();
+        for (var page = 1; page <= 10; page++)
+        {
+            handler.ReviewPages[page] = ReviewPage(count: 100, firstId: page * 100);
+        }
+
+        var client = Client(handler, new RecordingBroker());
+
+        var outcome = await client.ReadReviewContextAsync(
+            "https://github.com/acme/repo",
+            pullRequestNumber: 7,
+            CancellationToken.None);
+
+        var observed = Assert.IsType<GitHubPullRequestReviewOutcome.Observed>(outcome);
+        Assert.Equal(1_000, observed.Context.Reviews.Count);
+        Assert.Contains(handler.Requests, request => request.RequestUri!.Query.Contains("page=11", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_review_read_past_the_bound_is_unavailable_without_retry()
+    {
+        var handler = new FakeGitHubObservationHandler();
+        for (var page = 1; page <= 10; page++)
+        {
+            handler.ReviewPages[page] = ReviewPage(count: 100, firstId: page * 100);
+        }
+
+        handler.ReviewPages[11] = ReviewPage(count: 1, firstId: 1_001);
+        var client = Client(handler, new RecordingBroker());
+
+        var outcome = await client.ReadReviewContextAsync(
+            "https://github.com/acme/repo",
+            pullRequestNumber: 7,
+            CancellationToken.None);
+
+        var unavailable = Assert.IsType<GitHubPullRequestReviewOutcome.Unavailable>(outcome);
+        Assert.False(unavailable.Retryable);
+        Assert.Contains("more pull request reviews", unavailable.Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task A_review_comment_read_past_the_bound_is_unavailable_without_retry()
+    {
+        var handler = new FakeGitHubObservationHandler();
+        for (var page = 1; page <= 10; page++)
+        {
+            handler.ReviewCommentPages[page] = ReviewCommentPage(count: 100, firstId: page * 100);
+        }
+
+        handler.ReviewCommentPages[11] = ReviewCommentPage(count: 1, firstId: 1_001);
+        var client = Client(handler, new RecordingBroker());
+
+        var outcome = await client.ReadReviewContextAsync(
+            "https://github.com/acme/repo",
+            pullRequestNumber: 7,
+            CancellationToken.None);
+
+        var unavailable = Assert.IsType<GitHubPullRequestReviewOutcome.Unavailable>(outcome);
+        Assert.False(unavailable.Retryable);
+        Assert.Contains("review comments", unavailable.Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task A_pull_request_head_that_moves_while_reading_is_unavailable()
     {
         const string other = "cccccccccccccccccccccccccccccccccccccccc";
@@ -336,6 +401,18 @@ public sealed class GitHubRepositoryClientTests
         Assert.Empty(broker.Minted);
         Assert.Empty(handler.Requests);
     }
+
+    private static string ReviewPage(int count, long firstId) =>
+        "[" + string.Join(
+            ",",
+            Enumerable.Range(0, count).Select(index =>
+                $$"""{"id":{{firstId + index}},"user":{"login":"octocat"},"state":"APPROVED","commit_id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","body":null,"submitted_at":"2026-12-01T00:00:00Z"}""")) + "]";
+
+    private static string ReviewCommentPage(int count, long firstId) =>
+        "[" + string.Join(
+            ",",
+            Enumerable.Range(0, count).Select(index =>
+                $$"""{"id":{{firstId + index}},"user":{"login":"octocat"},"path":"src/Parser.cs","line":12,"body":"Nit","created_at":"2026-12-01T00:01:00Z"}""")) + "]";
 
     private static GitHubRepositoryClient Client(
         FakeGitHubObservationHandler handler,

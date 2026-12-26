@@ -366,9 +366,10 @@ new developer run and moves `Review → Ready`; consensus moves `Review → Done
 reviewed, so a force-push makes it stale rather than inherited. A review must be submitted after the reviewer
 run started, and the review read's current head must equal the observed head before anything advances, so a
 developer's own earlier approval cannot stand in for the reviewer's verdict. A newer requirements revision
-records `Superseded` on the old round; a non-retryable GitHub refusal records `ReviewUnavailable`; neither starts
-a run. The round cap is configuration; reaching it leaves the task in `Review`, records `RoundCapReached`, and
-starts nothing. A loop-created run carries its
+records `Superseded` on the old round; a non-retryable GitHub refusal records `ReviewUnavailable` and leaves the
+task in `Review`; neither starts a run. A reviewer verdict whose target SHA is no longer the head records
+`StaleReview` and stops the round. The round cap is configuration; reaching it leaves the task in `Review`,
+records `RoundCapReached`, and starts nothing. A loop-created run carries its
 `Round` and `IterationRole` (`Developer`/`Reviewer`), and the filtered unique index on
 `(TaskId, RequirementsRevision, Round, IterationRole)` is what stops two Control Plane instances minting two runs
 for one round. [ADR-0049](docs/adr/0049-dev-review-loop.md).
@@ -573,7 +574,9 @@ are distinct `AgentDefinition`-shaped ids (`boundwright-developer` and `boundwri
 `ControlPlane:Loop:MaxRounds` developer rounds may execute for one requirements revision: exceeding the cap
 records `RoundCapReached` on the iteration, leaves the task in `Review`, and starts no run. A newer requirements
 revision records `Superseded` on the old round, and a permanent GitHub refusal records `ReviewUnavailable`; both
-leave the task in `Review` and start nothing. The iteration row,
+leave the task in `Review` and start nothing. A reviewer verdict on a SHA that is no longer the head records
+`StaleReview` and stops polling. GitHub's second-precision review time is compared at that precision, so a review in
+the reviewer's start second is accepted. The iteration row,
 the run index, and the task transition are one transaction per round, and all task transitions append
 `TaskStateChanged` (or `TaskIterationCapped`) with the change. SPEC §5 steps 7–9, §11.1,
 [ADR-0049](docs/adr/0049-dev-review-loop.md).

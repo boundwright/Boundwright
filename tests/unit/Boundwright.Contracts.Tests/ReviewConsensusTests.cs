@@ -83,6 +83,18 @@ public sealed class ReviewConsensusTests
     }
 
     [Fact]
+    public void An_approval_in_the_same_second_as_the_reviewer_start_is_consensus()
+    {
+        var decision = ReviewConsensus.Decide(
+            [Review(PullRequestReviewState.Approved, Head)],
+            Head,
+            PullRequestCheckState.Success,
+            submittedAfter: DateTimeOffset.UnixEpoch.AddMilliseconds(900));
+
+        Assert.Equal(ReviewConsensusDecision.Approved, decision);
+    }
+
+    [Fact]
     public void A_review_without_a_submission_time_is_not_bound_to_the_reviewer()
     {
         var review = Review(PullRequestReviewState.Approved, Head) with { SubmittedAt = null };

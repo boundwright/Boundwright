@@ -207,7 +207,7 @@ public sealed class PostgresTaskIterationStoreTests(PostgresFixture fixture)
     }
 
     [Fact]
-    public async Task An_approval_on_a_different_sha_is_ignored_and_starts_no_run()
+    public async Task A_force_push_after_the_reviewer_finishes_stops_the_round_as_stale()
     {
         var seed = await SeedRoundAsync(
             TaskState.Review,
@@ -224,14 +224,14 @@ public sealed class PostgresTaskIterationStoreTests(PostgresFixture fixture)
         var changed = await Store(db, Observation(ReviewCheck.Success), github)
             .ReconcileAsync(Now, maxIterations: 10, CancellationToken.None);
 
-        Assert.Equal(0, changed);
+        Assert.Equal(1, changed);
 
         var task = await db.Tasks.SingleAsync(t => t.TaskId == seed.TaskId);
         Assert.Equal(TaskState.Review, task.State);
 
         var iteration = await db.TaskIterations.SingleAsync(i => i.TaskId == seed.TaskId);
+        Assert.Equal(TaskIterationOutcome.StaleReview, iteration.Outcome);
         Assert.Null(iteration.Verdict);
-        Assert.Null(iteration.Outcome);
         Assert.Equal(0, await db.AgentRuns.CountAsync(r => r.TaskId == seed.TaskId && r.Round == 2));
         Assert.Equal(1, await db.AgentRuns.CountAsync(r => r.TaskId == seed.TaskId && r.IterationRole == IterationRole.Reviewer));
     }
@@ -338,6 +338,31 @@ public sealed class PostgresTaskIterationStoreTests(PostgresFixture fixture)
         Assert.Equal(TaskIterationOutcome.ReviewUnavailable, iteration.Outcome);
         Assert.Null(iteration.Verdict);
         Assert.Equal(0, await db.AgentRuns.CountAsync(r => r.TaskId == seed.TaskId && r.Round == 2));
+    }
+
+    [Fact]
+    public async Task A_permanent_review_read_failure_on_the_first_round_moves_the_task_to_review()
+    {
+        var seed = await SeedRoundAsync(TaskState.Ready, round: 1, withReviewer: false);
+        await using var db = await fixture.CreateDbContextAsync();
+        var github = new ScriptedGitHubRepositoryClient();
+        github.EnqueueReview(new GitHubPullRequestReviewOutcome.Unavailable(
+            "GitHub will not grant pull-request read access.",
+            Retryable: false));
+
+        var changed = await Store(db, Observation(ReviewCheck.Success), github)
+            .ReconcileAsync(Now, maxIterations: 10, CancellationToken.None);
+
+        Assert.Equal(1, changed);
+
+        var task = await db.Tasks.SingleAsync(t => t.TaskId == seed.TaskId);
+        Assert.Equal(TaskState.Review, task.State);
+
+        var iteration = await db.TaskIterations.SingleAsync(i => i.TaskId == seed.TaskId);
+        Assert.Equal(TaskIterationOutcome.ReviewUnavailable, iteration.Outcome);
+        Assert.Null(iteration.Verdict);
+        Assert.Equal(0, await db.AgentRuns.CountAsync(r =>
+            r.TaskId == seed.TaskId && r.IterationRole == IterationRole.Reviewer));
     }
 
     [Fact]

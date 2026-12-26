@@ -269,9 +269,23 @@ public sealed class GitHubRepositoryClient(
             }
         }
 
-        return ReviewsRead.Unavailable(
-            "GitHub returned more pull request reviews than the bounded read covers.",
-            retryable: true);
+        using var probeResponse = await SendAsync(
+            token,
+            $"{pullRequestPath}/reviews?per_page={pageSize.ToString(CultureInfo.InvariantCulture)}&page={(maxPages + 1).ToString(CultureInfo.InvariantCulture)}",
+            cancellationToken);
+
+        if (!probeResponse.IsSuccessStatusCode)
+        {
+            var unavailable = StatusUnavailable("pull request reviews", probeResponse);
+            return ReviewsRead.Unavailable(unavailable.Reason, unavailable.Retryable);
+        }
+
+        var beyond = await probeResponse.Content.ReadFromJsonAsync<List<ReviewPayload>>(cancellationToken);
+        return beyond is { Count: > 0 }
+            ? ReviewsRead.Unavailable(
+                "GitHub returned more pull request reviews than the bounded read covers.",
+                retryable: false)
+            : ReviewsRead.Complete(reviews);
     }
 
     private async Task<CommentsRead> ReadReviewCommentsAsync(
@@ -310,9 +324,23 @@ public sealed class GitHubRepositoryClient(
             }
         }
 
-        return CommentsRead.Unavailable(
-            "GitHub returned more pull request review comments than the bounded read covers.",
-            retryable: true);
+        using var probeResponse = await SendAsync(
+            token,
+            $"{pullRequestPath}/comments?per_page={pageSize.ToString(CultureInfo.InvariantCulture)}&page={(maxPages + 1).ToString(CultureInfo.InvariantCulture)}",
+            cancellationToken);
+
+        if (!probeResponse.IsSuccessStatusCode)
+        {
+            var unavailable = StatusUnavailable("pull request review comments", probeResponse);
+            return CommentsRead.Unavailable(unavailable.Reason, unavailable.Retryable);
+        }
+
+        var beyond = await probeResponse.Content.ReadFromJsonAsync<List<ReviewCommentPayload>>(cancellationToken);
+        return beyond is { Count: > 0 }
+            ? CommentsRead.Unavailable(
+                "GitHub returned more pull request review comments than the bounded read covers.",
+                retryable: false)
+            : CommentsRead.Complete(comments);
     }
 
     private static PullRequestReview ToDomain(ReviewPayload payload) => new(

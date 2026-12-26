@@ -11,7 +11,9 @@ namespace Boundwright.Contracts.GitHub;
 /// <see cref="PullRequestReviewState.Approved"/> or <see cref="PullRequestReviewState.ChangesRequested"/>.
 /// When <paramref name="submittedAfter"/> is supplied, a review submitted before that instant is ignored as well:
 /// that is how the loop excludes an approval the developer posted on its own pull request before the reviewer run
-/// existed. A review without a submission time cannot be bound to the reviewer and is ignored.
+/// existed. GitHub reports <c>submitted_at</c> to the second while the run start is sub-second, so the bound is
+/// truncated to the second; a review in the same second as the start is accepted. A review without a submission
+/// time cannot be bound to the reviewer and is ignored.
 /// </remarks>
 public static class ReviewConsensus
 {
@@ -25,6 +27,10 @@ public static class ReviewConsensus
         DateTimeOffset? submittedAfter = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(observedHeadSha);
+
+        var reviewBound = submittedAfter is { } instant
+            ? TruncateToSecond(instant)
+            : (DateTimeOffset?)null;
 
         if (reviews is not { Count: > 0 })
         {
@@ -41,7 +47,7 @@ public static class ReviewConsensus
             }
 
             if (review.SubmittedAt is not { } submittedAt
-                || submittedAfter is { } bound && submittedAt < bound)
+                || reviewBound is { } bound && submittedAt < bound)
             {
                 // A verdict posted before this reviewer run cannot be its judgment. The developer holds write
                 // access on its own pull request, so an earlier approval must not satisfy consensus. SPEC §5 step 7.
@@ -73,4 +79,12 @@ public static class ReviewConsensus
 
         return ReviewConsensusDecision.AwaitingVerdict;
     }
+
+    /// <summary>
+    /// GitHub's <c>submitted_at</c> has second precision, so a sub-second run start is rounded down before the
+    /// comparison. Rounding down can only widen the accepted window within that one second, which is the
+    /// smallest interval the review timestamp can express. SPEC §5 step 7.
+    /// </summary>
+    private static DateTimeOffset TruncateToSecond(DateTimeOffset value) =>
+        new(value.UtcTicks - value.UtcTicks % TimeSpan.TicksPerSecond, TimeSpan.Zero);
 }

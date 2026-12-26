@@ -37,15 +37,19 @@ run, reviewer, pull request, and SHA.
 - Consensus is `ReviewConsensus.Decide`: the newest decisive review must be `APPROVED`, submitted after the
   reviewer run started, with `commit_id` equal to the currently observed head SHA, and the check state on that SHA
   must be `Success`. The reviewer-start bound prevents an approval posted by the developer's own write-capable
-  attempt from satisfying consensus. A review submitted before the bound is ignored; a decisive review on any other
-  SHA returns `StaleVerdict` and is ignored. A failed check with an approval requests rework; a pending or unknown
-  check waits.
+  attempt from satisfying consensus. GitHub reports `submitted_at` to the second, so the bound is truncated to the
+  second and a review in the same second as the start is accepted. A review submitted before the bound is ignored; a
+  decisive review on any other SHA returns `StaleVerdict` and is not inherited. A failed check with an approval
+  requests rework; a pending or unknown check waits.
 - The review read returns GitHub's current pull-request head as well as its diff. The loop advances only when that
   head equals the observed head, so a force-push cannot pair a new diff with an old SHA or finish the task from a
   cached observation. If the heads differ, the pass waits for the observation refresh.
 - A newer requirements revision supersedes an unfinished round: the old iteration records `Superseded` and starts
-  nothing. A non-retryable GitHub refusal records `ReviewUnavailable`; only a retryable refusal waits for the next
-  pass.
+  nothing. A non-retryable GitHub refusal records `ReviewUnavailable` and leaves the task in `Review`, including
+  when the refusal happens before the first reviewer starts; only a retryable refusal waits for the next pass. A
+  review read that overflows its page bound is non-retryable; exactly filling the bound is a complete read.
+- A force-push after the reviewer finished leaves no verdict for the new head. The round records `StaleReview` and
+  stops polling rather than waiting forever or starting a second reviewer for the same round.
 - The reviewer instruction carries the pull request number, the head SHA, and the developer run's diff. The next
   developer instruction carries the original task instruction plus the reviews and review comments GitHub
   returned. Both are platform-authored, and every embedded diff or comment is untrusted text.
@@ -60,8 +64,8 @@ run, reviewer, pull request, and SHA.
 
 - A restart resumes the same round, and a concurrent instance that loses the iteration or run insert treats the
   winner's row as the answer.
-- A force-push is safe: the old approval is visible but ignored until the reviewer judges the new head, and the
-  review read must agree with the observed head before anything advances.
+- A force-push is safe: before the reviewer finishes, the old approval is ignored while the review read must agree
+  with the observed head; after it finishes, the stale verdict records `StaleReview` instead of advancing.
 - A developer's pre-existing approval cannot stand in for the reviewer's verdict because it predates the reviewer
   run.
 - The cap is an operator policy, not a stored per-task number. Exceeding it is an outcome on the iteration row,

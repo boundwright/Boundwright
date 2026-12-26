@@ -36,6 +36,12 @@ public sealed class FakeGitHubObservationHandler : HttpMessageHandler
     /// <summary>Per-page check-run bodies, keyed by the <c>page</c> query value. Empty uses <see cref="CheckRunsJson"/>.</summary>
     public Dictionary<int, string> CheckRunsPages { get; } = [];
 
+    /// <summary>Per-page review bodies, keyed by the <c>page</c> query value. Empty uses <see cref="ReviewsJson"/>.</summary>
+    public Dictionary<int, string> ReviewPages { get; } = [];
+
+    /// <summary>Per-page review-comment bodies. Empty uses <see cref="ReviewCommentsJson"/>.</summary>
+    public Dictionary<int, string> ReviewCommentPages { get; } = [];
+
     public HttpStatusCode BranchStatusCode { get; set; } = HttpStatusCode.OK;
 
     public HttpStatusCode PullRequestsStatusCode { get; set; } = HttpStatusCode.OK;
@@ -77,12 +83,16 @@ public sealed class FakeGitHubObservationHandler : HttpMessageHandler
         else if (path.EndsWith("/reviews", StringComparison.Ordinal))
         {
             status = ReviewsStatusCode;
-            body = ReviewsJson;
+            body = ReviewPages.Count == 0
+                ? ReviewsJson
+                : ReviewPages.GetValueOrDefault(PageOf(request.RequestUri.Query), "[]");
         }
         else if (path.EndsWith("/comments", StringComparison.Ordinal))
         {
             status = ReviewCommentsStatusCode;
-            body = ReviewCommentsJson;
+            body = ReviewCommentPages.Count == 0
+                ? ReviewCommentsJson
+                : ReviewCommentPages.GetValueOrDefault(PageOf(request.RequestUri.Query), "[]");
         }
         else if (path.Contains("/pulls/", StringComparison.Ordinal))
         {

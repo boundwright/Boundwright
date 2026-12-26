@@ -14,4 +14,7 @@ public enum TaskIterationOutcome
 
     /// <summary>GitHub refused the review read in a way that retrying cannot change.</summary>
     ReviewUnavailable,
+
+    /// <summary>The reviewer finished, then the pull-request head moved, so its verdict is stale and no run follows.</summary>
+    StaleReview,
 }
