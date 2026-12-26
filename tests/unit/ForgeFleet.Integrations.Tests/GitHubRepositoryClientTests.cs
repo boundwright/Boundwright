@@ -192,6 +192,21 @@ public sealed class GitHubRepositoryClientTests
     }
 
     [Theory]
+    [InlineData("x-ratelimit-remaining", "0")]
+    [InlineData("retry-after", "60")]
+    public async Task A_forbidden_rate_limit_is_retryable(string header, string value)
+    {
+        var handler = new FakeGitHubObservationHandler { PullRequestsStatusCode = HttpStatusCode.Forbidden };
+        handler.ResponseHeaders[header] = value;
+        var client = Client(handler, new RecordingBroker());
+
+        var outcome = await client.ObserveAsync("https://github.com/acme/repo", "main", CancellationToken.None);
+
+        var unavailable = Assert.IsType<GitHubRepositoryObservationOutcome.Unavailable>(outcome);
+        Assert.True(unavailable.Retryable);
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("abc")]
     [InlineData("gggggggggggggggggggggggggggggggggggggggg")]

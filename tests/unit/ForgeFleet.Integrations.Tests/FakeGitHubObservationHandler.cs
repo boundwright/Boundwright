@@ -28,6 +28,8 @@ public sealed class FakeGitHubObservationHandler : HttpMessageHandler
 
     public HttpStatusCode ChecksStatusCode { get; set; } = HttpStatusCode.OK;
 
+    public Dictionary<string, string> ResponseHeaders { get; } = [];
+
     public Exception? ThrowOnSend { get; set; }
 
     protected override Task<HttpResponseMessage> SendAsync(
@@ -63,10 +65,17 @@ public sealed class FakeGitHubObservationHandler : HttpMessageHandler
                 : CheckRunsPages.GetValueOrDefault(PageOf(request.RequestUri.Query), """{ "total_count": 0, "check_runs": [] }""");
         }
 
-        return Task.FromResult(new HttpResponseMessage(status)
+        var response = new HttpResponseMessage(status)
         {
             Content = new StringContent(body, Encoding.UTF8, "application/json"),
-        });
+        };
+
+        foreach (var (name, value) in ResponseHeaders)
+        {
+            response.Headers.TryAddWithoutValidation(name, value);
+        }
+
+        return Task.FromResult(response);
     }
 
     private static int PageOf(string query)

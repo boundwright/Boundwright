@@ -185,7 +185,29 @@ public sealed class GitHubRepositoryClient(
         HttpResponseMessage response) =>
         new(
             $"GitHub returned status {((int)response.StatusCode).ToString(CultureInfo.InvariantCulture)} while reading the {subject}.",
-            Retryable: (int)response.StatusCode >= 500 || (int)response.StatusCode == 429);
+            Retryable: (int)response.StatusCode >= 500 || IsRateLimited(response));
+
+    /// <summary>
+    /// GitHub reports primary rate limits as <c>403</c> with <c>x-ratelimit-remaining: 0</c> and secondary rate
+    /// limits as <c>403</c> or <c>429</c> with <c>retry-after</c>. Those are transient; a bare permission
+    /// <c>403</c> is not, and retrying it would only repeat the same refusal.
+    /// </summary>
+    private static bool IsRateLimited(HttpResponseMessage response)
+    {
+        if (response.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
+        {
+            return true;
+        }
+
+        if (response.StatusCode != System.Net.HttpStatusCode.Forbidden)
+        {
+            return false;
+        }
+
+        return response.Headers.TryGetValues("x-ratelimit-remaining", out var remaining)
+                && remaining.Any(static value => string.Equals(value.Trim(), "0", StringComparison.Ordinal))
+            || response.Headers.Contains("retry-after");
+    }
 
     /// <summary>
     /// A branch name is a sequence of path segments; each is escaped so a slash stays a separator rather than

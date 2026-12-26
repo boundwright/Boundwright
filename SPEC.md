@@ -536,8 +536,9 @@ current one and the earlier SHA is never treated as current. A successful observ
 still recorded rather than frozen. The record is the platform's own observation, not an agent claim: a
 self-reported SHA in the event log is evidence only that the agent said it. If GitHub cannot be read, the
 run's lifecycle state is unchanged, the observation fields are absent with a reason, and a transient failure
-is retried after `ControlPlane:Observation:RetryInterval` (a permanent one, such as a missing branch, is
-recorded without a retry bound); an empty or zero SHA is never used to mean "no pull request". A check-runs
+(including a rate-limit `403`/`429`) is retried after `ControlPlane:Observation:RetryInterval` (a permanent
+one, such as a missing branch or a permission `403`, is recorded without a retry bound); an empty or zero SHA
+is never used to mean "no pull request". A check-runs
 `404` while reading a pull request head that moved is transient and retried. Check runs are followed across
 pages; when the bounded read cannot cover GitHub's total, the state is `Unknown` rather than a false
 `Success`. `GET /v1/agent-runs/{id}` exposes the observation as `observedPullRequest` (with
