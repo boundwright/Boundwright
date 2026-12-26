@@ -32,7 +32,10 @@ public sealed class RunPullRequestRecord
     /// <summary>The last instant an observation was attempted, successful or not.</summary>
     public DateTimeOffset? AttemptedAt { get; set; }
 
-    /// <summary>When an unavailable observation may be retried, or null after a success.</summary>
+    /// <summary>
+    /// When this run may next be observed: the retry bound after a transient failure, or the refresh bound after a
+    /// success. A permanent failure leaves it null because the answer cannot change by asking again.
+    /// </summary>
     public DateTimeOffset? NextAttemptAt { get; set; }
 
     /// <summary>Why the observation is absent. Null exactly when <see cref="BranchHeadSha"/> is set.</summary>

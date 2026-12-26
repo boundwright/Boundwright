@@ -211,7 +211,7 @@ sequenceDiagram
 | Agent pushes to GitHub             | **No**                 | The installation token reaches no runtime ([#77](https://github.com/forge-fleet/forge-fleet/issues/77), [#79](https://github.com/forge-fleet/forge-fleet/issues/79)) |
 | Steering / kill / finalize         | **Yes, adapter level** | `PiRpcAgentRuntimeTests`, `FakeSteerExtension`                                                                                                                       |
 | Deadline reconciler finishes a run | **Yes**                | `RunReconcilerTests`                                                                                                                                                 |
-| Observe the finished run's branch and PR | **Yes**          | `GitHubRepositoryClientTests`, `PostgresRunObservationStoreTests`, `AgentRunObservationEndpointTests`                                                                |
+| Observe the finished run's branch and PR | **Yes**          | `GitHubRepositoryClientTests`, `PostgresRunObservationStoreTests`, `AgentRunObservationEndpointTests`, `RunObservationServiceTests`                                   |
 
 ## 6. Running it locally
 

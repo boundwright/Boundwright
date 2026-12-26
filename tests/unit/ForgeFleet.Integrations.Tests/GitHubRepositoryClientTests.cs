@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using ForgeFleet.Contracts.GitHub;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -116,6 +117,118 @@ public sealed class GitHubRepositoryClientTests
 
         var observed = Assert.IsType<GitHubRepositoryObservationOutcome.Observed>(outcome);
         Assert.Equal(expected, observed.PullRequest?.CheckState);
+    }
+
+    [Fact]
+    public async Task A_failure_on_a_later_check_runs_page_is_not_reduced_away()
+    {
+        var handler = new FakeGitHubObservationHandler();
+        handler.CheckRunsPages[1] = JsonSerializer.Serialize(new
+        {
+            total_count = 101,
+            check_runs = Enumerable.Repeat(new { status = "completed", conclusion = "success" }, 100),
+        });
+        handler.CheckRunsPages[2] =
+            """{ "total_count": 101, "check_runs": [{ "status": "completed", "conclusion": "failure" }] }""";
+        var client = Client(handler, new RecordingBroker());
+
+        var outcome = await client.ObserveAsync("https://github.com/acme/repo", "main", CancellationToken.None);
+
+        var observed = Assert.IsType<GitHubRepositoryObservationOutcome.Observed>(outcome);
+        Assert.Equal(PullRequestCheckState.Failure, observed.PullRequest?.CheckState);
+        Assert.Contains(
+            handler.Requests,
+            request => request.RequestUri!.Query.Contains("page=2", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_check_total_the_bounded_read_cannot_cover_is_unknown_not_success()
+    {
+        var handler = new FakeGitHubObservationHandler();
+        handler.CheckRunsPages[1] = JsonSerializer.Serialize(new
+        {
+            total_count = 200,
+            check_runs = Enumerable.Repeat(new { status = "completed", conclusion = "success" }, 100),
+        });
+        handler.CheckRunsPages[2] = """{ "total_count": 200, "check_runs": [] }""";
+        var client = Client(handler, new RecordingBroker());
+
+        var outcome = await client.ObserveAsync("https://github.com/acme/repo", "main", CancellationToken.None);
+
+        var observed = Assert.IsType<GitHubRepositoryObservationOutcome.Observed>(outcome);
+        Assert.Equal(PullRequestCheckState.Unknown, observed.PullRequest?.CheckState);
+    }
+
+    [Fact]
+    public async Task A_check_runs_404_during_a_force_push_is_retryable()
+    {
+        var handler = new FakeGitHubObservationHandler { ChecksStatusCode = HttpStatusCode.NotFound };
+        var client = Client(handler, new RecordingBroker());
+
+        var outcome = await client.ObserveAsync("https://github.com/acme/repo", "main", CancellationToken.None);
+
+        var unavailable = Assert.IsType<GitHubRepositoryObservationOutcome.Unavailable>(outcome);
+        Assert.True(unavailable.Retryable);
+        Assert.Contains("checks", unavailable.Reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError, true)]
+    [InlineData(HttpStatusCode.BadGateway, true)]
+    [InlineData(HttpStatusCode.TooManyRequests, true)]
+    [InlineData(HttpStatusCode.Forbidden, false)]
+    public async Task A_failed_pull_request_read_carries_its_retryable_verdict(
+        HttpStatusCode status,
+        bool retryable)
+    {
+        var handler = new FakeGitHubObservationHandler { PullRequestsStatusCode = status };
+        var client = Client(handler, new RecordingBroker());
+
+        var outcome = await client.ObserveAsync("https://github.com/acme/repo", "main", CancellationToken.None);
+
+        var unavailable = Assert.IsType<GitHubRepositoryObservationOutcome.Unavailable>(outcome);
+        Assert.Equal(retryable, unavailable.Retryable);
+        Assert.DoesNotContain("ghs_", unavailable.Reason, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("abc")]
+    [InlineData("gggggggggggggggggggggggggggggggggggggggg")]
+    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
+    public async Task A_branch_head_that_is_not_a_sha_is_unavailable_rather_than_recorded(string sha)
+    {
+        var handler = new FakeGitHubObservationHandler { BranchSha = sha };
+        var client = Client(handler, new RecordingBroker());
+
+        var outcome = await client.ObserveAsync("https://github.com/acme/repo", "main", CancellationToken.None);
+
+        var unavailable = Assert.IsType<GitHubRepositoryObservationOutcome.Unavailable>(outcome);
+        Assert.Contains("valid branch head", unavailable.Reason, StringComparison.OrdinalIgnoreCase);
+        Assert.False(unavailable.Retryable);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("http://github.com/acme/repo")]
+    [InlineData("https://github.com/acme")]
+    [InlineData("https://github.com/acme/repo/tree/main")]
+    [InlineData("https://github.com/acme/repo?tab=readme")]
+    public async Task A_repository_that_is_not_a_canonical_github_reference_is_unavailable_without_minting(
+        string? repositoryUrl)
+    {
+        var handler = new FakeGitHubObservationHandler();
+        var broker = new RecordingBroker();
+        var client = Client(handler, broker);
+
+        var outcome = await client.ObserveAsync(repositoryUrl, "main", CancellationToken.None);
+
+        var unavailable = Assert.IsType<GitHubRepositoryObservationOutcome.Unavailable>(outcome);
+        Assert.Contains("repository URL", unavailable.Reason, StringComparison.OrdinalIgnoreCase);
+        Assert.False(unavailable.Retryable);
+        Assert.Empty(broker.Minted);
+        Assert.Empty(handler.Requests);
     }
 
     private static GitHubRepositoryClient Client(

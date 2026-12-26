@@ -1,5 +1,6 @@
 using ForgeFleet.Contracts.Lifecycle;
 using ForgeFleet.Contracts.Runtime;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ForgeFleet.Supervisor.Tests;
@@ -55,6 +56,98 @@ public sealed class SupervisorLoopTests
         Assert.Equal(CommandDeliveryStatus.Applied, acknowledgement.Report.Status);
         var queued = Assert.Single(runtime.QueuedInstructions());
         Assert.Equal(DeliveryMode.Enqueue, queued.Mode);
+    }
+
+    [Fact]
+    public async Task AnEndedAdapter_ReportsTheRunFinished_AndReleasesTheLease()
+    {
+        var leases = new FakeLeaseClient();
+        leases.Enqueue(new LeaseAcquisition.Acquired(Lease()));
+        var finishes = new FakeRunFinishClient();
+        var runtime = new FakeAgentRuntime();
+        var host = new AgentSupervisor(runtime, NullLogger<AgentSupervisor>.Instance);
+
+        var loop = CreateLoop(leases, new FakeRunStartClient(), new FakeCommandClient(), host, finishes: finishes);
+
+        await RunUntilAsync(loop, () =>
+        {
+            // End the fake adapter once it has started, as a real process would when its session ends.
+            if (runtime.StartedTasks.Count > 0 && finishes.Reported.Count == 0)
+            {
+                runtime.EndSession("fake-session-1", exitCode: 0);
+            }
+
+            return finishes.Reported.Count >= 1 && leases.Released.Count >= 1;
+        });
+
+        // The adapter's session ending is the observation that ends the run; the loop reports it before releasing
+        // so the lease still fences the call. SPEC §11.2, §11.3.
+        var reported = Assert.Single(finishes.Reported);
+        Assert.Equal(1, reported.Lease.RunId);
+        Assert.Equal(AgentRunOutcome.Completed, reported.Outcome);
+        Assert.Single(leases.Released);
+    }
+
+    [Fact]
+    public async Task AnAdapterThatExitsNonZero_IsReportedFailed_NeverCompleted()
+    {
+        var leases = new FakeLeaseClient();
+        leases.Enqueue(new LeaseAcquisition.Acquired(Lease()));
+        var finishes = new FakeRunFinishClient();
+        var runtime = new FakeAgentRuntime();
+        var host = new AgentSupervisor(runtime, NullLogger<AgentSupervisor>.Instance);
+
+        var loop = CreateLoop(leases, new FakeRunStartClient(), new FakeCommandClient(), host, finishes: finishes);
+
+        await RunUntilAsync(loop, () =>
+        {
+            if (runtime.StartedTasks.Count > 0 && finishes.Reported.Count == 0)
+            {
+                runtime.EndSession("fake-session-1", exitCode: 2);
+            }
+
+            return finishes.Reported.Count >= 1;
+        });
+
+        Assert.Equal(AgentRunOutcome.Failed, Assert.Single(finishes.Reported).Outcome);
+    }
+
+    [Fact]
+    public async Task AFailedAdapter_LogsTheExitDetailAtWarning()
+    {
+        var leases = new FakeLeaseClient();
+        leases.Enqueue(new LeaseAcquisition.Acquired(Lease()));
+        var finishes = new FakeRunFinishClient();
+        var runtime = new FakeAgentRuntime();
+        var host = new AgentSupervisor(runtime, NullLogger<AgentSupervisor>.Instance);
+        var logs = new CapturingLoggerProvider();
+        using var loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(logs));
+
+        var loop = CreateLoop(
+            leases,
+            new FakeRunStartClient(),
+            new FakeCommandClient(),
+            host,
+            finishes: finishes,
+            logger: loggerFactory.CreateLogger<SupervisorLoop>());
+
+        const string detail = "The Pi RPC output stream failed: broken pipe.";
+        await RunUntilAsync(loop, () =>
+        {
+            if (runtime.StartedTasks.Count > 0 && finishes.Reported.Count == 0)
+            {
+                runtime.EndSession("fake-session-1", exitCode: 2, detail: detail);
+            }
+
+            return finishes.Reported.Count >= 1;
+        });
+
+        // A Failed report carries only the outcome, so the redacted reason must reach the log instead of being
+        // captured and dropped. SPEC §11.2, §11.4.
+        Assert.Equal(AgentRunOutcome.Failed, Assert.Single(finishes.Reported).Outcome);
+        Assert.Contains(logs.Messages, message =>
+            message.Contains("[Warning]", StringComparison.Ordinal)
+            && message.Contains(detail, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -162,16 +255,19 @@ public sealed class SupervisorLoopTests
         FakeCommandClient commands,
         AgentSupervisor host,
         FakeWorkerClient? workers = null,
-        TimeSpan? heartbeatInterval = null) =>
+        TimeSpan? heartbeatInterval = null,
+        FakeRunFinishClient? finishes = null,
+        ILogger<SupervisorLoop>? logger = null) =>
         new(
             leases,
             starts,
+            finishes ?? new FakeRunFinishClient(),
             commands,
             workers ?? new FakeWorkerClient(),
             host,
             Options(heartbeatInterval),
             new AutoAdvancingTimeProvider(Now),
-            NullLogger<SupervisorLoop>.Instance);
+            logger ?? NullLogger<SupervisorLoop>.Instance);
 
     private static async Task RunUntilAsync(SupervisorLoop loop, Func<bool> until)
     {

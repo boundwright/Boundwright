@@ -18,9 +18,9 @@ public interface IRunObservationStore
     Task<bool> ObserveAsync(long runId, DateTimeOffset now, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Observes up to <paramref name="maxRuns"/> finished runs that have no current observation or whose retry is
-    /// due, and returns how many rows changed. Each run is read and written independently, so one failure does not
-    /// stop the pass.
+    /// Observes up to <paramref name="maxRuns"/> finished runs that have no observation, whose retry is due, or
+    /// whose successful observation is due for refresh, and returns how many rows changed. Each run is read and
+    /// written independently, so one failure does not stop the pass.
     /// </summary>
     Task<int> ObservePendingAsync(DateTimeOffset now, int maxRuns, CancellationToken cancellationToken);
 

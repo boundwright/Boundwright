@@ -21,6 +21,7 @@ namespace ForgeFleet.Supervisor;
 public sealed class SupervisorLoop(
     ILeaseClient leases,
     IRunStartClient starts,
+    IRunFinishClient finishes,
     ICommandClient commands,
     IWorkerClient workers,
     IAgentRunHost host,
@@ -37,6 +38,7 @@ public sealed class SupervisorLoop(
         // must stay ready to be offered one. ADR-0025.
         var nextRegistrationBeat = timeProvider.GetUtcNow();
         WorkerLease? held = null;
+        Task<AgentRunCompletion>? completion = null;
         var cursor = 0L;
 
         try
@@ -64,24 +66,41 @@ public sealed class SupervisorLoop(
                 {
                     held = await TryClaimAsync(stoppingToken);
                     cursor = 0;
+                    completion = null;
 
                     if (held is not null)
                     {
                         held = await StartAndReportAsync(held, stoppingToken);
+                        completion = held is null ? null : host.CompletionFor(held.RunId);
                     }
 
+                    continue;
+                }
+
+                if (completion is { IsCompleted: true })
+                {
+                    // The adapter ended on its own. Report the result while the lease still fences the run, so the
+                    // next round can begin instead of waiting for the deadline to end work that is already done.
+                    held = await FinishAndReleaseAsync(held, await completion, stoppingToken);
+                    completion = null;
                     continue;
                 }
 
                 held = await RenewOrLoseAsync(held, stoppingToken);
                 if (held is null)
                 {
+                    completion = null;
                     continue;
                 }
 
                 var (nextHeld, nextCursor) = await PollCommandsAsync(held, cursor, stoppingToken);
                 held = nextHeld;
                 cursor = nextCursor;
+
+                if (held is null)
+                {
+                    completion = null;
+                }
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -313,6 +332,52 @@ public sealed class SupervisorLoop(
         }
 
         return (held, advanced);
+    }
+
+    /// <summary>
+    /// Reports the adapter's terminal result and gives the run up. The report is sent before the lease is released so
+    /// the fence still applies; a refused or unconfirmed report is logged rather than turned into a success, and the
+    /// session is stopped either way. SPEC §11.2, §11.3, §11.4.
+    /// </summary>
+    private async Task<WorkerLease?> FinishAndReleaseAsync(
+        WorkerLease held,
+        AgentRunCompletion completion,
+        CancellationToken stoppingToken)
+    {
+        if (completion.Outcome is AgentRunOutcome.Failed)
+        {
+            // A Failed result carries the adapter's redacted reason, including a dead stdout pump. The report has
+            // only the outcome, so this log is where an operator can tell a non-zero exit from an unobservable one.
+            // SPEC §11.2, §11.4.
+            logger.LogWarning(
+                "Run {RunId} failed: {Detail}.",
+                held.RunId,
+                completion.Detail ?? "The adapter did not report a reason");
+        }
+
+        var outcome = await finishes.ReportFinishedAsync(held, completion.Outcome, stoppingToken);
+
+        if (outcome is RunFinishOutcome.Accepted)
+        {
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                logger.LogInformation(
+                    "Run {RunId} finished as {Outcome}; releasing the lease.",
+                    held.RunId,
+                    completion.Outcome);
+            }
+        }
+        else
+        {
+            logger.LogWarning(
+                "Run finish report for {RunId} was {Outcome}; stopping the session and releasing. SPEC §11.3.",
+                held.RunId,
+                outcome);
+        }
+
+        await host.StopAsync(held.RunId, CancellationToken.None);
+        await ReleaseAsync(held);
+        return null;
     }
 
     private async Task<WorkerLease?> RenewOrLoseAsync(WorkerLease held, CancellationToken stoppingToken)

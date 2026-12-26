@@ -23,4 +23,10 @@ public sealed class RunObservationOptions
     /// immediately; this bound only keeps a transient GitHub outage from being retried on every pass.
     /// </summary>
     public TimeSpan RetryInterval { get; set; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// How long a successful observation stays fresh before the pass reads it again. A finished run can still be
+    /// force-pushed or have its checks complete after the first read, so the row is not a one-shot snapshot.
+    /// </summary>
+    public TimeSpan RefreshInterval { get; set; } = TimeSpan.FromMinutes(5);
 }

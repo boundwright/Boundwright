@@ -19,6 +19,9 @@ public sealed class FakeGitHubObservationHandler : HttpMessageHandler
     public string CheckRunsJson { get; set; } =
         """{ "total_count": 1, "check_runs": [{ "status": "completed", "conclusion": "success" }] }""";
 
+    /// <summary>Per-page check-run bodies, keyed by the <c>page</c> query value. Empty uses <see cref="CheckRunsJson"/>.</summary>
+    public Dictionary<int, string> CheckRunsPages { get; } = [];
+
     public HttpStatusCode BranchStatusCode { get; set; } = HttpStatusCode.OK;
 
     public HttpStatusCode PullRequestsStatusCode { get; set; } = HttpStatusCode.OK;
@@ -55,12 +58,30 @@ public sealed class FakeGitHubObservationHandler : HttpMessageHandler
         else if (path.Contains("/check-runs", StringComparison.Ordinal))
         {
             status = ChecksStatusCode;
-            body = CheckRunsJson;
+            body = CheckRunsPages.Count == 0
+                ? CheckRunsJson
+                : CheckRunsPages.GetValueOrDefault(PageOf(request.RequestUri.Query), """{ "total_count": 0, "check_runs": [] }""");
         }
 
         return Task.FromResult(new HttpResponseMessage(status)
         {
             Content = new StringContent(body, Encoding.UTF8, "application/json"),
         });
+    }
+
+    private static int PageOf(string query)
+    {
+        foreach (var pair in query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var separator = pair.IndexOf('=', StringComparison.Ordinal);
+            if (separator > 0
+                && pair[..separator] == "page"
+                && int.TryParse(pair[(separator + 1)..], out var page))
+            {
+                return page;
+            }
+        }
+
+        return 1;
     }
 }

@@ -27,7 +27,7 @@ public sealed class PostgresRunObservationStoreTests(PostgresFixture fixture)
         await using var db = await fixture.CreateDbContextAsync();
         _projectId = await TestProjects.SeedAsync(db);
         // Every seeded run executes its own revision, because a run is unique per task revision.
-        await TestTasks.SeedAsync(db, _projectId, revisions: 6);
+        await TestTasks.SeedAsync(db, _projectId, revisions: 7);
     }
 
     public Task DisposeAsync() => Task.CompletedTask;
@@ -132,7 +132,7 @@ public sealed class PostgresRunObservationStoreTests(PostgresFixture fixture)
     }
 
     [Fact]
-    public async Task The_pending_pass_observes_a_finished_run_once_and_then_leaves_a_successful_row_alone()
+    public async Task A_successful_row_is_re_observed_when_refresh_is_due_so_a_force_push_can_win()
     {
         await using var db = await fixture.CreateDbContextAsync();
         await SeedFinishedRunAsync(db, runId: 4);
@@ -140,12 +140,54 @@ public sealed class PostgresRunObservationStoreTests(PostgresFixture fixture)
         var github = new ScriptedGitHubRepositoryClient();
         github.Enqueue(new GitHubRepositoryObservationOutcome.Observed(
             new string('c', 40),
-            null));
+            new GitHubPullRequest(7, "https://github.com/acme/repo/pull/7", new string('c', 40), PullRequestCheckState.Pending)));
+        github.Enqueue(new GitHubRepositoryObservationOutcome.Observed(
+            new string('d', 40),
+            new GitHubPullRequest(7, "https://github.com/acme/repo/pull/7", new string('d', 40), PullRequestCheckState.Failure)));
         var store = Store(db, github);
 
         Assert.Equal(1, await store.ObservePendingAsync(Now, maxRuns: 10, CancellationToken.None));
-        Assert.Equal(0, await store.ObservePendingAsync(Now.AddMinutes(1), maxRuns: 10, CancellationToken.None));
-        Assert.Single(github.Calls);
+        Assert.Equal(0, await store.ObservePendingAsync(Now.AddMinutes(4), maxRuns: 10, CancellationToken.None));
+        Assert.Equal(1, await store.ObservePendingAsync(Now.AddMinutes(6), maxRuns: 10, CancellationToken.None));
+
+        var row = await db.RunPullRequests.SingleAsync(o => o.RunId == 4);
+        Assert.Equal(new string('d', 40), row.BranchHeadSha);
+        Assert.Equal(PullRequestCheckState.Failure, row.CheckState);
+        Assert.Equal(Now.AddMinutes(6), row.ObservedAt);
+        Assert.Equal(2, github.Calls.Count);
+    }
+
+    [Fact]
+    public async Task An_unfinished_run_is_not_observed()
+    {
+        await using var db = await fixture.CreateDbContextAsync();
+        var run = new AgentRun
+        {
+            RunId = 7,
+            ProjectId = _projectId,
+            TaskId = 1,
+            RequirementsRevision = 7,
+            RepositoryUrl = "https://github.com/acme/repo.git",
+            Branch = "main",
+            Instruction = "do the work",
+            AgentId = "developer",
+            AttemptId = "attempt-7",
+            Deadline = Now.AddHours(1),
+            CreatedAt = Now,
+        };
+        run.AdvanceLeaseEpoch();
+        run.TryTransition(AgentRunState.Starting, Now);
+        run.TryTransition(AgentRunState.Running, Now);
+        db.AgentRuns.Add(AgentRunRecord.FromDomain(run));
+        await db.SaveChangesAsync();
+
+        var github = new ScriptedGitHubRepositoryClient();
+        var store = Store(db, github);
+
+        Assert.False(await store.ObserveAsync(7, Now, CancellationToken.None));
+        Assert.Equal(0, await store.ObservePendingAsync(Now, maxRuns: 10, CancellationToken.None));
+        Assert.Empty(github.Calls);
+        Assert.Empty(db.RunPullRequests);
     }
 
     [Fact]
@@ -189,11 +231,18 @@ public sealed class PostgresRunObservationStoreTests(PostgresFixture fixture)
         Assert.Null(row.NextAttemptAt);
     }
 
-    private static PostgresRunObservationStore Store(ControlPlaneDbContext db, IGitHubRepositoryClient github) =>
+    private static PostgresRunObservationStore Store(
+        ControlPlaneDbContext db,
+        IGitHubRepositoryClient github,
+        TimeSpan? refreshInterval = null) =>
         new(
             db,
             github,
-            new RunObservationOptions { RetryInterval = TimeSpan.FromMinutes(1) },
+            new RunObservationOptions
+            {
+                RetryInterval = TimeSpan.FromMinutes(1),
+                RefreshInterval = refreshInterval ?? TimeSpan.FromMinutes(5),
+            },
             NullLogger<PostgresRunObservationStore>.Instance);
 
     private static async Task SeedFinishedRunAsync(ControlPlaneDbContext db, long runId)

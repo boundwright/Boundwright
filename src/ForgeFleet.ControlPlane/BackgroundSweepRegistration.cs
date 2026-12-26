@@ -69,8 +69,9 @@ internal static class BackgroundSweepRegistration
             .Validate(
                 static options => options.Interval > TimeSpan.Zero
                     && options.MaxRunsPerPass > 0
-                    && options.RetryInterval > TimeSpan.Zero,
-                "ControlPlane:Observation needs a positive Interval, MaxRunsPerPass, and RetryInterval, or a branch would never be observed.")
+                    && options.RetryInterval > TimeSpan.Zero
+                    && options.RefreshInterval > TimeSpan.Zero,
+                "ControlPlane:Observation needs a positive Interval, MaxRunsPerPass, RetryInterval, and RefreshInterval, or a branch would never be observed or refreshed.")
             .ValidateOnStart();
         builder.Services.AddSingleton(static sp => sp.GetRequiredService<IOptions<RunObservationOptions>>().Value);
         builder.Services.AddScoped<IRunObservationStore>(static sp => new PostgresRunObservationStore(

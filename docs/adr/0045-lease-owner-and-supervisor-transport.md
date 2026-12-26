@@ -35,7 +35,7 @@ This rejects the "Supervisor claims and the Worker provisions on a signal" optio
 
 ### The Worker speaks for the Supervisor: one in-cluster control surface, no cloud credential in `ws-per-attempt`
 
-The Worker exposes a control surface inside its own namespace, and the Supervisor reaches the Control Plane only through it. The Supervisor presents `(runId, leaseId, leaseEpoch)`; the Worker checks that tuple against the lease it *holds* and then makes the Control Plane call itself, with the Worker's credential. The calls are the four the Supervisor makes today: report started, pull commands, acknowledge a command, and the registration heartbeat the Worker already owns.
+The Worker exposes a control surface inside its own namespace, and the Supervisor reaches the Control Plane only through it. The Supervisor presents `(runId, leaseId, leaseEpoch)`; the Worker checks that tuple against the lease it *holds* and then makes the Control Plane call itself, with the Worker's credential. The calls are the five the Supervisor makes today: report started, report finished, pull commands, acknowledge a command, and the registration heartbeat the Worker already owns.
 
 ```mermaid
 sequenceDiagram
@@ -53,6 +53,9 @@ sequenceDiagram
     SUP->>AGT: bridge: spawn pi, relay JSONL
     SUP->>WC: pull commands, acknowledge
     WC->>CP: GET …/commands, POST …/acknowledgement (worker JWT)
+    SUP->>WC: report finished (runId, leaseId, epoch, outcome)
+    WC->>CP: POST …/finished (worker JWT, leaseId, epoch, outcome)
+    WC-->>SUP: 200 Finished
 ```
 
 What this buys, and why it is the decision rather than an implementation choice:
@@ -101,7 +104,7 @@ This ADR is a decision; each slice names the test that proves its half. Until th
 Filed separately, in dependency order, because each is one pull request:
 
 1. **Worker creates the attempt Job** — [#74](https://github.com/forge-fleet/forge-fleet/issues/74); the prerequisite.
-2. **Worker control surface for an assigned run** — the four calls, the tuple check, and the fake-Control-Plane test.
+2. **Worker control surface for an assigned run** — the five calls, the tuple check, and the fake-Control-Plane test.
 3. **Supervisor assigned mode** — delete the claim branch, read the assignment, point its clients at the Worker surface.
 4. **Pi bridge over Pod loopback** — **implemented** ([#124](https://github.com/forge-fleet/forge-fleet/issues/124)): the
    agent-side app at [`images/agent-pi/agent`](../../images/agent-pi/agent), `PiBridgeTransport` and

@@ -59,12 +59,19 @@ public sealed class PostgresRunObservationStore(
             .AsNoTracking()
             .Where(r => r.State == AgentRunState.Finished)
             .Where(r => !db.RunPullRequests.Any(o => o.RunId == r.RunId
-                && (o.BranchHeadSha != null
+                && (
                     // A permanent failure with no retry bound is settled: retrying it would repeat an answer that
-                    // cannot change. A transient failure carries NextAttemptAt and is selected once it is due.
-                    || (o.UnavailableReason != null && o.NextAttemptAt == null)
+                    // cannot change. A transient failure and a successful observation both carry NextAttemptAt,
+                    // and become candidates once that bound is due.
+                    (o.UnavailableReason != null && o.NextAttemptAt == null)
                     || (o.NextAttemptAt != null && o.NextAttemptAt > now))))
-            .OrderBy(r => r.FinishedAt)
+            // Due refreshes come before first observations and the oldest wait, so a large finished history cannot
+            // keep a never-observed run or an overdue refresh out of every bounded pass.
+            .OrderBy(r => db.RunPullRequests
+                .Where(o => o.RunId == r.RunId)
+                .Select(o => o.NextAttemptAt)
+                .FirstOrDefault() ?? r.FinishedAt)
+            .ThenBy(r => r.FinishedAt)
             .ThenBy(r => r.RunId)
             .Take(maxRuns)
             .Select(r => r.RunId)
@@ -155,7 +162,9 @@ public sealed class PostgresRunObservationStore(
                 row.PullRequestHeadSha = observed.PullRequest?.HeadSha;
                 row.CheckState = observed.PullRequest?.CheckState ?? PullRequestCheckState.Unknown;
                 row.ObservedAt = now;
-                row.NextAttemptAt = null;
+                // A finished run can be force-pushed or have its checks finish after this answer. Keep the row
+                // fresh rather than freezing the first successful read; the next due observation replaces it.
+                row.NextAttemptAt = now + options.RefreshInterval;
                 row.UnavailableReason = null;
                 break;
 

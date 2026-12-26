@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using ForgeFleet.Contracts.GitHub;
 using ForgeFleet.Contracts.Lifecycle;
+using ForgeFleet.ControlPlane.Persistence;
 using ForgeFleet.ControlPlane.RunObservations;
 using ForgeFleet.Integrations;
 using Microsoft.Extensions.DependencyInjection;
@@ -85,6 +86,35 @@ public sealed class AgentRunObservationEndpointTests(PostgresFixture fixture)
         Assert.Equal(
             "GitHub was unreachable while the branch was being observed.",
             body["pullRequestObservationUnavailableReason"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Another_project_cannot_read_the_observation()
+    {
+        _factory.SeedRun(RunId, AgentRunState.Finished);
+        _github.Enqueue(new GitHubRepositoryObservationOutcome.Observed(new string('a', 40), null));
+        await ObserveAsync();
+
+        await using var db = await fixture.CreateDbContextAsync();
+        var otherProject = new ProjectRecord
+        {
+            OwnerActorId = "observation-other",
+            DisplayName = "Other project",
+            CreatedAt = DateTimeOffset.UtcNow,
+        };
+        db.Projects.Add(otherProject);
+        await db.SaveChangesAsync();
+
+        using var otherFactory = new ControlPlaneFactory(
+            fixture.ConnectionString,
+            subject: "observation-other",
+            scoping: ProjectScopingOptions.For(otherProject.ProjectId, "observation-other"),
+            gitHubRepository: new ScriptedGitHubRepositoryClient());
+        using var otherClient = otherFactory.CreateClient();
+
+        var response = await otherClient.GetAsync($"/v1/agent-runs/{RunId}");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     private async Task ObserveAsync()

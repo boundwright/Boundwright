@@ -150,18 +150,11 @@ public sealed class GitHubRepositoryClient(
                 Retryable: false);
         }
 
-        using var checksResponse = await SendAsync(
-            token,
-            $"repos/{repositoryPath}/commits/{pullRequestHeadSha}/check-runs?per_page=100",
-            cancellationToken);
-
-        if (!checksResponse.IsSuccessStatusCode)
+        var checks = await ReadCheckRunsAsync(repositoryPath, pullRequestHeadSha, token, cancellationToken);
+        if (checks.Failure is { } failure)
         {
-            return StatusUnavailable("pull request checks", checksResponse);
+            return failure;
         }
-
-        var checks = await checksResponse.Content.ReadFromJsonAsync<CheckRunsPayload>(cancellationToken);
-        var checkState = CheckStateOf(checks);
 
         return new GitHubRepositoryObservationOutcome.Observed(
             branchHeadSha,
@@ -169,7 +162,7 @@ public sealed class GitHubRepositoryClient(
                 pullRequest.Number,
                 pullRequest.HtmlUrl,
                 pullRequestHeadSha,
-                checkState));
+                checks.State));
     }
 
     private async Task<HttpResponseMessage> SendAsync(
@@ -209,42 +202,102 @@ public sealed class GitHubRepositoryClient(
         value is { Length: 40 or 64 } && value.All(Uri.IsHexDigit);
 
     /// <summary>
-    /// Reduces GitHub's per-check statuses and conclusions to the one state the platform records. A failure
-    /// dominates a pending check, because a run whose checks already failed is not merely still running.
+    /// Reads every page of check runs, up to a bound, and reduces GitHub's per-check statuses and conclusions to
+    /// the one state the platform records. A failure dominates a pending check, because a run whose checks already
+    /// failed is not merely still running. A total that the bounded read cannot cover is <see
+    /// cref="PullRequestCheckState.Unknown"/>: an unread page could contain the failure that decides the state.
     /// </summary>
-    private static PullRequestCheckState CheckStateOf(CheckRunsPayload? payload)
+    private async Task<CheckRunsRead> ReadCheckRunsAsync(
+        string repositoryPath,
+        string headSha,
+        string token,
+        CancellationToken cancellationToken)
     {
-        if (payload?.TotalCount is not > 0 || payload.CheckRuns is not { Count: > 0 })
-        {
-            return PullRequestCheckState.Unknown;
-        }
-
+        const int pageSize = 100;
+        const int maxPages = 10;
+        var seen = 0;
+        var totalCount = 0;
         var pending = false;
         var succeeded = false;
 
-        foreach (var check in payload.CheckRuns)
+        for (var page = 1; page <= maxPages; page++)
         {
-            if (!string.Equals(check.Status, "completed", StringComparison.Ordinal))
+            using var response = await SendAsync(
+                token,
+                $"repos/{repositoryPath}/commits/{headSha}/check-runs?per_page={pageSize.ToString(CultureInfo.InvariantCulture)}&page={page.ToString(CultureInfo.InvariantCulture)}",
+                cancellationToken);
+
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
             {
-                pending = true;
-                continue;
+                // A force-push between reading the PR and its checks makes the old head disappear. That is
+                // transient: the next observation reads the current head rather than freezing a 404 forever.
+                return CheckRunsRead.Unavailable(
+                    "GitHub returned status 404 while reading the pull request checks; the head may have moved.",
+                    retryable: true);
             }
 
-            if (check.Conclusion is "success" or "neutral" or "skipped")
+            if (!response.IsSuccessStatusCode)
             {
-                succeeded = true;
-                continue;
+                var unavailable = StatusUnavailable("pull request checks", response);
+                return CheckRunsRead.Unavailable(unavailable.Reason, unavailable.Retryable);
             }
 
-            return PullRequestCheckState.Failure;
+            var payload = await response.Content.ReadFromJsonAsync<CheckRunsPayload>(cancellationToken);
+            var checks = payload?.CheckRuns;
+            if (checks is not { Count: > 0 })
+            {
+                return CompleteChecks(payload?.TotalCount ?? totalCount, seen, pending, succeeded);
+            }
+
+            totalCount = Math.Max(totalCount, payload!.TotalCount);
+            seen += checks.Count;
+
+            foreach (var check in checks)
+            {
+                if (!string.Equals(check.Status, "completed", StringComparison.Ordinal))
+                {
+                    pending = true;
+                    continue;
+                }
+
+                if (check.Conclusion is "success" or "neutral" or "skipped")
+                {
+                    succeeded = true;
+                    continue;
+                }
+
+                return CheckRunsRead.Observed(PullRequestCheckState.Failure);
+            }
+
+            if (seen >= totalCount || checks.Count < pageSize)
+            {
+                return CompleteChecks(totalCount, seen, pending, succeeded);
+            }
+        }
+
+        // There are checks the bounded read did not see, so a Success verdict would be a guess.
+        return CheckRunsRead.Observed(PullRequestCheckState.Unknown);
+    }
+
+    private static CheckRunsRead CompleteChecks(
+        int totalCount,
+        int seen,
+        bool pending,
+        bool succeeded)
+    {
+        if (totalCount > 0 && seen < totalCount)
+        {
+            return CheckRunsRead.Observed(PullRequestCheckState.Unknown);
         }
 
         if (pending)
         {
-            return PullRequestCheckState.Pending;
+            return CheckRunsRead.Observed(PullRequestCheckState.Pending);
         }
 
-        return succeeded ? PullRequestCheckState.Success : PullRequestCheckState.Unknown;
+        return succeeded
+            ? CheckRunsRead.Observed(PullRequestCheckState.Success)
+            : CheckRunsRead.Observed(PullRequestCheckState.Unknown);
     }
 
     private sealed record BranchRefPayload
@@ -275,6 +328,17 @@ public sealed class GitHubRepositoryClient(
     {
         [JsonPropertyName("sha")]
         public string? Sha { get; init; }
+    }
+
+    /// <summary>One bounded read of a commit's check runs: a final state, or why GitHub could not be read.</summary>
+    private readonly record struct CheckRunsRead(
+        PullRequestCheckState State,
+        GitHubRepositoryObservationOutcome.Unavailable? Failure)
+    {
+        public static CheckRunsRead Observed(PullRequestCheckState state) => new(state, null);
+
+        public static CheckRunsRead Unavailable(string reason, bool retryable) =>
+            new(PullRequestCheckState.Unknown, new GitHubRepositoryObservationOutcome.Unavailable(reason, retryable));
     }
 
     private sealed record CheckRunsPayload
