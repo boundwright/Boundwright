@@ -24,7 +24,10 @@ public static class WorkerControlSurfaceEndpoints
     {
         ArgumentNullException.ThrowIfNull(endpoints);
 
-        // Mirrored Control Plane shapes: the four calls the Supervisor's clients already make.
+        // Mirrored Control Plane shapes: the four calls the Supervisor's clients already make. The worker id is part
+        // of the path so an existing client can bind its base address unchanged, but it is deliberately not bound to a
+        // handler argument: the Worker's own id is the only authority, and a caller must not be able to select one.
+#pragma warning disable ASP0018
         endpoints.MapPost("/v1/workers/{workerId}/runs/{runId:long}/started", ReportStartedAsync);
         endpoints.MapPost("/v1/workers/{workerId}/runs/{runId:long}/finished", ReportFinishedAsync);
         endpoints.MapGet("/v1/workers/{workerId}/runs/{runId:long}/commands", PullCommandsAsync);
@@ -32,6 +35,7 @@ public static class WorkerControlSurfaceEndpoints
             "/v1/workers/{workerId}/runs/{runId:long}/commands/{commandId:long}/acknowledgement",
             AcknowledgeCommandAsync);
         endpoints.MapPost("/v1/workers/{workerId}/heartbeat", HeartbeatAsync);
+#pragma warning restore ASP0018
 
         // The same surface named for what it is: one assigned run, no worker id in the path.
         endpoints.MapPost("/v1/assigned-runs/{runId:long}/started", ReportStartedAsync);
