@@ -1,5 +1,6 @@
 using ForgeFleet.Contracts.Lifecycle;
 using ForgeFleet.Contracts.Runtime;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace ForgeFleet.Supervisor.Tests;
@@ -112,6 +113,44 @@ public sealed class SupervisorLoopTests
     }
 
     [Fact]
+    public async Task AFailedAdapter_LogsTheExitDetailAtWarning()
+    {
+        var leases = new FakeLeaseClient();
+        leases.Enqueue(new LeaseAcquisition.Acquired(Lease()));
+        var finishes = new FakeRunFinishClient();
+        var runtime = new FakeAgentRuntime();
+        var host = new AgentSupervisor(runtime, NullLogger<AgentSupervisor>.Instance);
+        var logs = new CapturingLoggerProvider();
+        using var loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(logs));
+
+        var loop = CreateLoop(
+            leases,
+            new FakeRunStartClient(),
+            new FakeCommandClient(),
+            host,
+            finishes: finishes,
+            logger: loggerFactory.CreateLogger<SupervisorLoop>());
+
+        const string detail = "The Pi RPC output stream failed: broken pipe.";
+        await RunUntilAsync(loop, () =>
+        {
+            if (runtime.StartedTasks.Count > 0 && finishes.Reported.Count == 0)
+            {
+                runtime.EndSession("fake-session-1", exitCode: 2, detail: detail);
+            }
+
+            return finishes.Reported.Count >= 1;
+        });
+
+        // A Failed report carries only the outcome, so the redacted reason must reach the log instead of being
+        // captured and dropped. SPEC §11.2, §11.4.
+        Assert.Equal(AgentRunOutcome.Failed, Assert.Single(finishes.Reported).Outcome);
+        Assert.Contains(logs.Messages, message =>
+            message.Contains("[Warning]", StringComparison.Ordinal)
+            && message.Contains(detail, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task AnUnsupportedMode_EndsTheDeliveryFailed_AndTheAdapterQueueStaysEmpty()
     {
         var leases = new FakeLeaseClient();
@@ -217,7 +256,8 @@ public sealed class SupervisorLoopTests
         AgentSupervisor host,
         FakeWorkerClient? workers = null,
         TimeSpan? heartbeatInterval = null,
-        FakeRunFinishClient? finishes = null) =>
+        FakeRunFinishClient? finishes = null,
+        ILogger<SupervisorLoop>? logger = null) =>
         new(
             leases,
             starts,
@@ -227,7 +267,7 @@ public sealed class SupervisorLoopTests
             host,
             Options(heartbeatInterval),
             new AutoAdvancingTimeProvider(Now),
-            NullLogger<SupervisorLoop>.Instance);
+            logger ?? NullLogger<SupervisorLoop>.Instance);
 
     private static async Task RunUntilAsync(SupervisorLoop loop, Func<bool> until)
     {
