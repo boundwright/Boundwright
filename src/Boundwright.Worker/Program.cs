@@ -49,8 +49,8 @@ builder.Services.AddHttpClient<IWorkspaceControlPlaneClient, ControlPlaneWorkspa
 builder.Services
     .AddOptions<WorkspaceOptions>()
     .Bind(builder.Configuration.GetSection(WorkspaceOptions.SectionName))
-    .Validate(
-        WorkspaceOptions.SatisfiesEnabledRequirements,
+    .Validate<IOptions<WorkspaceAgentOptions>>(
+        (workspace, agent) => WorkspaceOptions.SatisfiesEnabledRequirements(workspace, agent.Value),
         WorkspaceOptions.EnabledRequirementsMessage)
     .ValidateOnStart();
 builder.Services.AddSingleton(static sp => sp.GetRequiredService<IOptions<WorkspaceOptions>>().Value);

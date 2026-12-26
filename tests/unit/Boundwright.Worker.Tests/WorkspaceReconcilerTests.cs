@@ -193,6 +193,45 @@ public sealed class WorkspaceReconcilerTests
     }
 
     [Fact]
+    public async Task AFailedStop_IsRetriedByTheNextCleanupPass_AndIsNotReportedAsStopped()
+    {
+        // A timeout or API failure must not be swallowed into success: the caller releases a lease only on Stopped,
+        // and the next cleanup pass retries the same epoch independently of a terminal run record.
+        var cluster = new FakeWorkspaceCluster { StopThrows = new TimeoutException("the API server did not answer") };
+        var controlPlane = new FakeWorkspaceControlPlaneClient();
+        var reconciler = CreateReconciler(cluster, controlPlane);
+        var lease = Lease();
+
+        Assert.Equal(WorkspaceStopResult.Failed, await reconciler.StopAsync(lease, CancellationToken.None));
+        Assert.Empty(cluster.Stopped);
+
+        await reconciler.CleanupAsync(CancellationToken.None);
+
+        Assert.Equal(("attempt-1", 1L), Assert.Single(cluster.Stopped));
+    }
+
+    [Fact]
+    public async Task ADeniedStop_IsReportedAsAuthorityDenied_AndIsRetried()
+    {
+        // An RBAC refusal is not a transient failure: the caller must stop taking new work, not release the lease
+        // and not treat the Pod as gone. The retry keeps the same epoch queued. ADR-0028, SPEC §19.
+        var cluster = new FakeWorkspaceCluster
+        {
+            StopThrows = new WorkspaceAuthorityDeniedException("forbidden: cannot delete jobs"),
+        };
+        var controlPlane = new FakeWorkspaceControlPlaneClient();
+        var reconciler = CreateReconciler(cluster, controlPlane);
+        var lease = Lease();
+
+        Assert.Equal(WorkspaceStopResult.AuthorityDenied, await reconciler.StopAsync(lease, CancellationToken.None));
+        Assert.Empty(cluster.Stopped);
+
+        await reconciler.CleanupAsync(CancellationToken.None);
+
+        Assert.Equal(("attempt-1", 1L), Assert.Single(cluster.Stopped));
+    }
+
+    [Fact]
     public async Task Cleanup_StopsTheJobBeforeDeletingItsNamespace()
     {
         var cluster = new FakeWorkspaceCluster();

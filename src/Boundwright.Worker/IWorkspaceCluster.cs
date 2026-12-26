@@ -40,9 +40,9 @@ public interface IWorkspaceCluster
     Task DeleteAsync(string workspaceId, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Stops this epoch's attempt: deletes its Job, waits until the Job and its Pod are gone, then deletes the
-    /// purpose-built Secret. It is idempotent and safe when the namespace is already gone, and it is called before the
-    /// Worker releases a lease so a new holder cannot find the old Pod alive (SPEC §16.8, §17 SEC-06, §19).
+    /// Stops this epoch's attempt: deletes the purpose-built Secret first, then the Job, and waits until the Job and its
+    /// Pod are gone. It is idempotent and safe when the namespace is already gone, and it is called before the Worker
+    /// releases a lease so a new holder cannot find the old Pod alive (SPEC §16.8, §17 SEC-06, §19).
     /// </summary>
     /// <exception cref="WorkspaceAuthorityDeniedException">The cluster refuses the delete.</exception>
     Task StopAsync(string attemptId, long leaseEpoch, CancellationToken cancellationToken);

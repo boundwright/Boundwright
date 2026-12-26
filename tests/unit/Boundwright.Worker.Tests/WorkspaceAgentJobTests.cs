@@ -92,6 +92,7 @@ public sealed class WorkspaceAgentJobTests
         Assert.True(pod.SecurityContext.RunAsNonRoot);
         Assert.Equal(10001, pod.SecurityContext.RunAsUser);
         Assert.Equal("RuntimeDefault", pod.SecurityContext.SeccompProfile.Type);
+        Assert.Equal(20, pod.TerminationGracePeriodSeconds);
 
         Assert.True(container.SecurityContext.RunAsNonRoot);
         Assert.False(container.SecurityContext.AllowPrivilegeEscalation);
@@ -174,6 +175,7 @@ public sealed class WorkspaceAgentJobTests
         var secret = WorkspaceObjectRenderer.AgentSecret(desired);
 
         Assert.Equal(desired.Agent!.SecretName, secret.Metadata.Name);
+        Assert.Equal("1", secret.Metadata.Labels["boundwright.io/lease-epoch"]);
         Assert.Equal("Opaque", secret.Type);
         Assert.Equal(AttemptToken, secret.StringData[WorkspaceAgentEnvironment.AttemptTokenSecretKey]);
         Assert.Equal(InstallationToken, secret.StringData[WorkspaceAgentEnvironment.InstallationTokenSecretKey]);

@@ -38,7 +38,22 @@ public sealed class WorkspaceProvisioner(
                 return new WorkspaceProvisionOutcome.Fenced();
             }
 
-            var desired = template.Render(held, timeProvider.GetUtcNow());
+            WorkspaceDesiredState desired;
+            try
+            {
+                desired = template.Render(held, timeProvider.GetUtcNow());
+            }
+            catch (InvalidOperationException ex)
+            {
+                // A refused render is one lease's outcome, not a host fault. The old code let this escape the
+                // BackgroundService, so one stale or malformed lease stopped every Worker responsibility.
+                logger.LogError(
+                    ex,
+                    "The fixed workspace template refused run {RunId}; dropping the lease rather than faulting the Worker. SPEC §16.8, §19.",
+                    runId);
+                return new WorkspaceProvisionOutcome.Refused(ex.Message);
+            }
+
             await cluster.ApplyAsync(desired, fence, cancellationToken);
 
             if (!await fence(cancellationToken))

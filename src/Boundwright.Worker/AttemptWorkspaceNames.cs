@@ -31,7 +31,9 @@ public static partial class AttemptWorkspaceNames
     private const string DefaultDenySuffix = "-default-deny";
     private const string AllowSuffix = "-allow";
     private const string AgentJobSuffix = "-agent";
-    private const string AgentSecretSuffix = "-agent-secret";
+    // The Secret suffix must not be longer than the Job's `-agent`: Sanitize reserves the longest suffix, so a longer
+    // one would shrink the shared slug budget and rename every existing namespace for long attempt ids.
+    private const string AgentSecretSuffix = "-creds";
 
     /// <summary>The digest suffix length, in hex characters. Eight hex chars is thirty-two bits of the id.</summary>
     private const int DigestLength = 8;
@@ -109,9 +111,9 @@ public static partial class AttemptWorkspaceNames
         // `attempt-1`), and a name without it would then be ambiguous (ADR-0028).
         var digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(attemptId)))[..DigestLength];
 
-        // Bounded by the longest name derived from it. The agent Secret adds `-agent-secret-e<epoch>`, whose epoch is
-        // capped at 9 digits, so the suffix budget must cover that plus the Job and PVC forms. Sizing only for the PVC
-        // left an epoch of 7+ digits over the limit (SPEC §16.7).
+        // Bounded by the longest name derived from it. The Secret suffix is deliberately no longer than the Job's, so
+        // this budget stays the same as before the Secret existed and an upgrade does not rename an in-flight workspace.
+        // The epoch is capped at 9 digits, so a 7+ digit epoch cannot overflow the DNS-1123 limit (SPEC §16.7).
         var longestSuffix = new[]
         {
             WorkspacePvcSuffix.Length,

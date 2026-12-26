@@ -172,6 +172,9 @@ install_worker() {
     --set "image.pullPolicy=IfNotPresent" \
     --set "controlPlane.baseUrl=$control_plane_url_in_cluster" \
     --set "controlPlanePolicy.offCluster.hostGatewayCIDR=$host_gateway_cidr" \
+    --set "workspace.gateway.cidrs[0]=$host_gateway_cidr" \
+    --set "workspace.gateway.baseUrl=$gateway_url_in_cluster" \
+    --set-string "workspace.egressProxy.noProxy=localhost\\,127.0.0.1\\,host.docker.internal" \
     --set "kubernetesApi.cidr=${api_endpoint%:*}/32" \
     --set "kubernetesApi.port=${api_endpoint##*:}" \
     ${agent_image:+--set-string workspace.agent.enabled=true --set-string workspace.agent.image=$agent_image} \
@@ -215,6 +218,10 @@ install() {
   # host gateway. A single value would be wrong in exactly one of the two places.
   control_plane_url_local="${CONTROL_PLANE_URL:-http://127.0.0.1:5031}"
   control_plane_url_in_cluster="${CONTROL_PLANE_URL_IN_CLUSTER:-http://host.docker.internal:5031}"
+  # The dev stack's Gateway listens on the Mac, so an attempt reaches it through the same host gateway the Control
+  # Plane uses. The chart's default is an in-cluster Service; this install overrides all three Gateway settings
+  # together (peer CIDR, base URL, NO_PROXY) so the Job is admitted by the attempt allow-policy (ADR-0040).
+  gateway_url_in_cluster="${GATEWAY_URL_IN_CLUSTER:-http://host.docker.internal:${GATEWAY_PORT:-5249}/v1}"
   # The address the Worker's NetworkPolicy names for the off-cluster Control Plane (SPEC §6.2). It must be the address a
   # pod resolves the host to, which is not the address the Mac uses: Docker Desktop's Kubernetes maps it to the gateway
   # of the VM's network. Resolved, not assumed, so a different Docker Desktop network is not silently blocked.

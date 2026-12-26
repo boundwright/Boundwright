@@ -126,9 +126,10 @@ deleted and awaited before the lease is released.
 Pod Security labels, no automounted token, both policy types, only the proxy, Gateway, and DNS peers (the
 Gateway peer is [ADR-0040](0040-the-llm-gateway-is-a-direct-attempt-peer.md)'s amendment), a quota and
 a limit range, and a DNS-valid namespace — and proves a downgraded Pod Security label fails `Validate`. The
-Gateway peer is itself configuration (`Worker:Workspace:Gateway` `Namespace` and `Port`), never a baked-in
+Gateway peer is itself configuration (`Worker:Workspace:Gateway` `Namespace`/`Cidrs` and `Port`), never a baked-in
 hostname, and an enabled workspace without it refuses startup rather than rendering a workspace that fails its
-first model call (issue #88, SPEC §6.2, §17 SEC-03). Each assertion is written so removing the property fails
+first model call (issue #88, SPEC §6.2, §17 SEC-03). An off-cluster Gateway is an explicit CIDR opt-in, not a
+widened selector; [ADR-0040](0040-the-llm-gateway-is-a-direct-attempt-peer.md) owns that choice. Each assertion is written so removing the property fails
 the test. `WorkspaceObjectRendererTests` asserts the same properties on
 the Kubernetes objects the Worker actually sends. `WorkspaceAgentJobTests` proves the Job's exact environment is the two
 Secret-backed credentials, the task/revision ids, and the configured proxy/base-URL settings; that the tokens are absent

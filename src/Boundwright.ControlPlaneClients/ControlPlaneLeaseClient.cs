@@ -194,7 +194,7 @@ public sealed class ControlPlaneLeaseClient(
         string? InstallationToken,
         DateTimeOffset? InstallationTokenExpiresAt,
         string? SteerKey,
-        DateTimeOffset Deadline);
+        DateTimeOffset? Deadline);
 
     private sealed record ProblemBody(string? Reason, string? Readiness);
 }

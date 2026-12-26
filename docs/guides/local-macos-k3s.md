@@ -488,11 +488,21 @@ Job. The Job also gets `BOUNDWRIGHT_TASK_ID`, `BOUNDWRIGHT_REQUIREMENTS_REVISION
 `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` from `workspace.egressProxy`; no upstream provider key or App private key is
 injected. The Worker is not a second place a provider key is stored.
 
+Three Gateway settings must name one destination. The chart's default is the in-cluster Service
+`boundwright-gateway.platform.svc.cluster.local:8080`, selected by the attempt allow-policy's namespace peer. This local
+install runs the Gateway on the Mac instead, so `scripts/local/install.sh` overrides all three together from the resolved
+host gateway: `workspace.gateway.cidrs[0]=<host_gateway_cidr>`, `workspace.gateway.baseUrl=http://host.docker.internal:5249/v1`,
+and `workspace.egressProxy.noProxy=localhost,127.0.0.1,host.docker.internal`. An off-cluster Gateway needs that explicit
+CIDR; a namespace selector cannot express a host, and widening `NO_PROXY` to `.svc`/`.cluster.local` does not widen the
+policy. If you point `PI_BASE_URL` at a host the policy does not admit, the first model call hangs rather than falling
+back to the internet.
+
 **Known limitation.** The pinned Squid build is OOM-killed by this node's cgroup accounting (its address space grows to
 ~595 GB under the kubelet limit, measured on 7.2 and 6.6, Debian and Alpine). `make install` therefore skips the egress
-proxy unless `INSTALL_EGRESS=true`; on a cluster where it starts, the flag installs it. Until then an attempt namespace
-has no permitted route out, which is closed rather than open — the safe direction — but it means no attempt can reach a
-provider.
+proxy unless `INSTALL_EGRESS=true`; on a cluster where it starts, the flag installs it. Until then the Job still gets
+`HTTP_PROXY`/`HTTPS_PROXY` pointing at the configured proxy Service, but nothing listens there and an attempt namespace
+has no permitted route out. That is closed rather than open — the safe direction — but it means no attempt can reach a
+provider until the proxy runs (or the Service name is pointed at a proxy that does).
 
 ## 11. Operations and recovery
 

@@ -85,6 +85,11 @@ public sealed record WorkspaceDesiredState
             throw new InvalidOperationException("The attempt Job needs a positive activeDeadlineSeconds derived from the run deadline.");
         }
 
+        if (agent.TerminationGracePeriodSeconds <= 0)
+        {
+            throw new InvalidOperationException("The attempt Job needs a positive termination grace, kept below the Worker's stop timeout.");
+        }
+
         if (agent.TaskId <= 0 || agent.RequirementsRevision <= 0)
         {
             throw new InvalidOperationException("The attempt Job's task and requirements revision ids must be positive.");
@@ -169,17 +174,23 @@ public sealed record WorkspaceDesiredState
                 "A workspace allow policy must name at least the proxy, Gateway, and DNS peers; an empty allow list would starve the workload. SPEC §17 SEC-03.");
         }
 
-        // A peer namespace becomes a matchLabels value the API server validates, so a value that is not a
-        // DNS-1123 label would either widen the selector or be rejected at apply time. A peer with no usable
-        // port would render a rule that admits no traffic. Both are negative controls the template must fail
-        // before the cluster sees them (SPEC §17 SEC-03).
+        // A peer namespace becomes a matchLabels value the API server validates, and a CIDR becomes an ipBlock, so a
+        // value that is not a DNS-1123 label or a valid CIDR would either widen the selector or be rejected at apply
+        // time. A peer with no usable port would render a rule that admits no traffic. Both are negative controls the
+        // template must fail before the cluster sees them (SPEC §17 SEC-03).
+        static bool HasUsableDestination(WorkspacePeerSpec peer) =>
+            (peer.Namespace is { } ns
+                ? WorkspacePeerNamespace.IsValid(ns)
+                : peer.Cidrs.Count > 0)
+            && peer.Cidrs.All(WorkspaceCidr.IsValid);
+
         if (Network.AllowedPeers.Any(peer =>
-                !WorkspacePeerNamespace.IsValid(peer.Namespace)
+                !HasUsableDestination(peer)
                 || peer.Ports.Count == 0
                 || peer.Ports.Any(port => string.IsNullOrWhiteSpace(port.Protocol) || port.Port is <= 0 or > 65535)))
         {
             throw new InvalidOperationException(
-                "Every workspace peer needs a DNS-1123 namespace and at least one valid protocol/port; an invalid selector or port would widen the policy, be rejected by the API server, or admit nothing. SPEC §17 SEC-03.");
+                "Every workspace peer needs a DNS-1123 namespace or an explicit CIDR, and at least one valid protocol/port; an invalid selector or port would widen the policy, be rejected by the API server, or admit nothing. SPEC §17 SEC-03.");
         }
     }
 }

@@ -33,10 +33,11 @@ public sealed class WorkerLoopWorkspaceTests
 
     private static WorkspaceReconciler CreateReconciler(
         FakeWorkspaceCluster cluster,
-        FakeWorkspaceControlPlaneClient controlPlane)
+        FakeWorkspaceControlPlaneClient controlPlane,
+        WorkspaceAgentOptions? agent = null)
     {
         var options = WorkspaceOptions();
-        var template = new WorkspaceTemplate(options, new WorkspaceAgentOptions());
+        var template = new WorkspaceTemplate(options, agent ?? new WorkspaceAgentOptions());
         var provisioner = new WorkspaceProvisioner(cluster, controlPlane, TimeProvider.System, NullLogger<WorkspaceProvisioner>.Instance);
         var cleanup = new WorkspaceCleanupService(cluster, controlPlane, NullLogger<WorkspaceCleanupService>.Instance);
 
@@ -119,6 +120,29 @@ public sealed class WorkerLoopWorkspaceTests
     }
 
     [Fact]
+    public async Task ALeaseWithoutAFutureDeadline_IsDropped_WithoutFaultingTheLoop()
+    {
+        // A refused render is one lease's outcome, not a host fault. The old path let the InvalidOperationException
+        // escape the BackgroundService, so one stale lease stopped every Worker responsibility. SPEC §16.8, §19.
+        var leases = new FakeLeaseClient();
+        leases.Enqueue(new LeaseAcquisition.Acquired(Lease() with { Deadline = Now.AddMinutes(-1) }));
+        var cluster = new FakeWorkspaceCluster();
+        var controlPlane = new FakeWorkspaceControlPlaneClient();
+        var agent = new WorkspaceAgentOptions
+        {
+            Enabled = true,
+            Image = "ghcr.io/boundwright/boundwright/agent-pi-dotnet@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        };
+        var loop = CreateLoop(leases, CreateReconciler(cluster, controlPlane, agent), out _);
+
+        await RunUntilAsync(loop, () => leases.ClaimCount >= 2);
+
+        Assert.Empty(cluster.Applied);
+        Assert.Empty(controlPlane.Recorded);
+        Assert.Empty(leases.Released);
+    }
+
+    [Fact]
     public async Task AWorkspaceApplyThatIsFenced_DropsTheLease()
     {
         var leases = new FakeLeaseClient();
@@ -192,6 +216,43 @@ public sealed class WorkerLoopWorkspaceTests
         Assert.True(stop >= 0, "the Job was never stopped");
         Assert.True(release > stop, $"release happened at {release}, stop at {stop}: {string.Join(", ", order)}");
         Assert.Equal(("attempt-1", 1L), Assert.Single(cluster.Stopped));
+    }
+
+    [Fact]
+    public async Task OnShutdown_AStopThatCannotBeConfirmed_LeavesTheLeaseToExpire()
+    {
+        // The old behaviour logged and released anyway, handing a possibly live Pod to the next holder. A denied or
+        // failed stop must keep the lease until it expires. SPEC §16.8, §19.
+        var leases = new FakeLeaseClient();
+        leases.Enqueue(new LeaseAcquisition.Acquired(Lease()));
+        var cluster = new FakeWorkspaceCluster
+        {
+            StopThrows = new WorkspaceAuthorityDeniedException("forbidden: cannot delete jobs"),
+        };
+        var controlPlane = new FakeWorkspaceControlPlaneClient();
+        var loop = CreateLoop(leases, CreateReconciler(cluster, controlPlane), out _);
+
+        await RunUntilAsync(loop, () => controlPlane.Recorded.Count > 0);
+
+        Assert.Empty(leases.Released);
+    }
+
+    [Fact]
+    public async Task ALostLeaseWithAFailedStop_RetriesTheStop_AndDoesNotRelease()
+    {
+        // The lost-lease branch has no release, but it must not forget a Pod it failed to delete. The reconciler
+        // keeps the epoch queued and the next cleanup pass retries it; a failure is never success. SPEC §16.8, §19.
+        var leases = new FakeLeaseClient();
+        leases.Enqueue(new LeaseAcquisition.Acquired(Lease()));
+        leases.HeartbeatOutcome = LeaseCallOutcome.Fenced;
+        var cluster = new FakeWorkspaceCluster { StopThrows = new TimeoutException("the Job did not disappear") };
+        var controlPlane = new FakeWorkspaceControlPlaneClient();
+        var loop = CreateLoop(leases, CreateReconciler(cluster, controlPlane), out _);
+
+        await RunUntilAsync(loop, () => cluster.Stopped.Count > 0);
+
+        Assert.Equal(("attempt-1", 1L), Assert.Single(cluster.Stopped));
+        Assert.Empty(leases.Released);
     }
 
     [Fact]

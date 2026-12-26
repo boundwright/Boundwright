@@ -162,22 +162,33 @@ public static class WorkspaceObjectRenderer
     public static V1NetworkPolicy AllowPolicy(WorkspaceDesiredState desired)
     {
         var rules = desired.Network.AllowedPeers
-            .Select(peer => new V1NetworkPolicyEgressRule
+            .Select(peer =>
             {
-                To =
-                [
-                    new V1NetworkPolicyPeer
+                var destinations = new List<V1NetworkPolicyPeer>();
+                if (peer.Namespace is { } ns)
+                {
+                    destinations.Add(new V1NetworkPolicyPeer
                     {
                         NamespaceSelector = new V1LabelSelector
                         {
                             MatchLabels = new Dictionary<string, string>
                             {
-                                ["kubernetes.io/metadata.name"] = peer.Namespace,
+                                ["kubernetes.io/metadata.name"] = ns,
                             },
                         },
-                    },
-                ],
-                Ports = [.. peer.Ports.Select(port => new V1NetworkPolicyPort { Protocol = port.Protocol, Port = port.Port })],
+                    });
+                }
+
+                destinations.AddRange(peer.Cidrs.Select(cidr => new V1NetworkPolicyPeer
+                {
+                    IpBlock = new V1IPBlock { Cidr = cidr },
+                }));
+
+                return new V1NetworkPolicyEgressRule
+                {
+                    To = destinations,
+                    Ports = [.. peer.Ports.Select(port => new V1NetworkPolicyPort { Protocol = port.Protocol, Port = port.Port })],
+                };
             })
             .ToList();
 
@@ -211,6 +222,8 @@ public static class WorkspaceObjectRenderer
 
         var secret = desired.AgentSecret
             ?? throw new InvalidOperationException("The desired state carries no attempt Secret to render.");
+        var agent = desired.Agent
+            ?? throw new InvalidOperationException("The attempt Secret must be rendered with the Job that references it.");
 
         return new V1Secret
         {
@@ -221,7 +234,7 @@ public static class WorkspaceObjectRenderer
             {
                 Name = secret.Name,
                 NamespaceProperty = desired.Namespace,
-                Labels = LabelsWithComponent(desired, "agent"),
+                Labels = LabelsWith(desired, "agent", agent.LeaseEpoch),
             },
             StringData = new Dictionary<string, string>(StringComparer.Ordinal)
             {
@@ -346,6 +359,9 @@ public static class WorkspaceObjectRenderer
                     Spec = new V1PodSpec
                     {
                         RestartPolicy = "Never",
+                        // Explicit and below StopTimeout, so a normal graceful stop does not land exactly on the stop
+                        // budget and turn every shutdown into a TimeoutException (SPEC §16.8).
+                        TerminationGracePeriodSeconds = agent.TerminationGracePeriodSeconds,
                         // No API access for the workload, which is the whole point of a token-less ServiceAccount.
                         AutomountServiceAccountToken = false,
                         SecurityContext = new V1PodSecurityContext

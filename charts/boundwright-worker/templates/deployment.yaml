@@ -85,15 +85,27 @@ spec:
             - name: Worker__Workspace__EgressProxy__Port
               value: {{ .Values.workspace.egressProxy.port | quote }}
             - name: Worker__Workspace__EgressProxy__Url
-              value: {{ required "workspace.egressProxy.url is required when the workspace is enabled" .Values.workspace.egressProxy.url | quote }}
+              {{- if .Values.workspace.agent.enabled }}
+              value: {{ required "workspace.egressProxy.url is required when the agent is enabled" .Values.workspace.egressProxy.url | quote }}
+              {{- else }}
+              value: {{ .Values.workspace.egressProxy.url | quote }}
+              {{- end }}
             - name: Worker__Workspace__EgressProxy__NoProxy
               value: {{ .Values.workspace.egressProxy.noProxy | quote }}
             - name: Worker__Workspace__Gateway__Namespace
               value: {{ .Values.workspace.gateway.namespace | quote }}
+            {{- range $index, $cidr := .Values.workspace.gateway.cidrs }}
+            - name: Worker__Workspace__Gateway__Cidrs__{{ $index }}
+              value: {{ $cidr | quote }}
+            {{- end }}
             - name: Worker__Workspace__Gateway__Port
               value: {{ .Values.workspace.gateway.port | quote }}
             - name: Worker__Workspace__Gateway__BaseUrl
-              value: {{ required "workspace.gateway.baseUrl is required when the workspace is enabled" .Values.workspace.gateway.baseUrl | quote }}
+              {{- if .Values.workspace.agent.enabled }}
+              value: {{ required "workspace.gateway.baseUrl is required when the agent is enabled" .Values.workspace.gateway.baseUrl | quote }}
+              {{- else }}
+              value: {{ .Values.workspace.gateway.baseUrl | quote }}
+              {{- end }}
             - name: Worker__Workspace__Dns__Namespace
               value: {{ .Values.workspace.dns.namespace | quote }}
             - name: Worker__Workspace__Dns__Port
@@ -119,6 +131,8 @@ spec:
               value: {{ $agent.runAsUser | quote }}
             - name: Worker__Workspace__Agent__FinalizationReserveSeconds
               value: {{ $agent.finalizationReserveSeconds | quote }}
+            - name: Worker__Workspace__Agent__TerminationGracePeriodSeconds
+              value: {{ $agent.terminationGracePeriodSeconds | quote }}
             {{- end }}
             {{- end }}
           resources:

@@ -418,7 +418,7 @@ so a Worker pointed only at a Control Plane does not need a cluster. To enable i
       "Enabled": true,
       "StorageClass": "local-path",
       "PvcSize": "10Gi",
-      "Gateway": { "Namespace": "platform", "Port": 8080 },
+      "Gateway": { "Namespace": "platform", "Port": 8080, "BaseUrl": "http://boundwright-gateway.platform.svc.cluster.local:8080/v1" },
       "ReconcileInterval": "00:00:30",
       "MaxCleanupPerPass": 10
     }
@@ -426,12 +426,13 @@ so a Worker pointed only at a Control Plane does not need a cluster. To enable i
 }
 ```
 
-`Gateway:Namespace` is required when the workspace is enabled: the attempt reaches the LLM Gateway
-directly, and an enabled Worker with no Gateway peer refuses to start rather than rendering a
-workspace that cannot make its first model call. The same rule covers `EgressProxy` and `Dns`, and the
-template's other required values such as `ReclaimPolicy`: a namespace that is not a DNS-1123 label, a port
-outside 1..65535, or a blank reclaim policy is refused at startup, because the template rejects it later
-and that exception is not a provision outcome the loop retries. The Gateway's own policy is
+`Gateway:Namespace` (or an explicit `Gateway:Cidrs` list for an off-cluster Gateway) and a `BaseUrl` are
+required when an agent is enabled: the attempt reaches the LLM Gateway directly, and a Worker with no Gateway
+peer or URL refuses to start rather than rendering a workspace that cannot make its first model call. The same
+rule covers `EgressProxy` and `Dns`, and the template's other required values such as `ReclaimPolicy`: a
+namespace that is not a DNS-1123 label, an invalid CIDR, a port outside 1..65535, or a blank reclaim policy is
+refused at startup, because the template rejects it later and that exception is not a provision outcome the loop
+retries. The Gateway's own policy is
 [charts/boundwright-gateway](../charts/boundwright-gateway/README.md), which admits attempt namespaces
 on the same port and renders the Gateway's own egress (cluster DNS plus the provider the operator
 names).

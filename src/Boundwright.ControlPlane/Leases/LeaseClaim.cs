@@ -36,7 +36,7 @@ public abstract record LeaseClaim
         string? InstallationToken = null,
         DateTimeOffset? InstallationTokenExpiresAt = null,
         string? SteerKey = null,
-        DateTimeOffset Deadline = default) : LeaseClaim
+        DateTimeOffset? Deadline = null) : LeaseClaim
     {
         /// <summary>
         /// Never prints either credential. A record's generated <c>ToString()</c> includes every positional

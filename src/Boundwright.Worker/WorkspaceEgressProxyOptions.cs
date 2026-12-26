@@ -13,6 +13,10 @@ public sealed class WorkspaceEgressProxyOptions
     /// <summary>The proxy's absolute URL, for example <c>http://boundwright-egress.platform.svc.cluster.local:3128</c>.</summary>
     public string Url { get; set; } = string.Empty;
 
-    /// <summary>Hosts that must bypass the proxy because they are direct peers, notably the Gateway and loopback.</summary>
-    public string NoProxy { get; set; } = "localhost,127.0.0.1,.svc,.cluster.local";
+    /// <summary>
+    /// Hosts that must bypass the proxy because they are direct peers, notably the Gateway and loopback. It must not
+    /// name a whole suffix such as <c>.svc</c>: that would bypass the proxy for every cluster Service, which the
+    /// attempt allow-policy does not admit (SPEC §17 SEC-03).
+    /// </summary>
+    public string NoProxy { get; set; } = "localhost,127.0.0.1";
 }

@@ -55,9 +55,10 @@ public sealed class WorkspaceOptions
     public WorkspaceDnsOptions Dns { get; set; } = new();
 
     /// <summary>
-    /// The startup rule for an enabled workspace: the storage class, PVC size, reclaim policy, every
-    /// rendered peer, the configured proxy and Gateway URLs, the reconcile interval, and the cleanup bound must
-    /// all be present. Kept here so the host and a test use one predicate rather than two that can drift.
+    /// The startup rule for an enabled workspace: the storage class, PVC size, reclaim policy, every rendered peer,
+    /// the reconcile interval, and the cleanup bound must all be present. The agent-only URLs and the
+    /// stop-budget/termination-grace relation are the two-argument overload, so a namespace-only Worker is not refused
+    /// for values it never renders. Kept here so the host and a test use one predicate rather than two that can drift.
     /// </summary>
     /// <remarks>
     /// Every required value the template renders is checked, not just the Gateway: the peer namespaces and
@@ -73,14 +74,26 @@ public sealed class WorkspaceOptions
             && !string.IsNullOrWhiteSpace(workspace.PvcSize)
             && !string.IsNullOrWhiteSpace(workspace.ReclaimPolicy)
             && IsUsablePeer(workspace.EgressProxy.Namespace, workspace.EgressProxy.Port)
-            && IsHttpUrl(workspace.EgressProxy.Url)
-            && IsUsablePeer(workspace.Gateway.Namespace, workspace.Gateway.Port)
-            && IsHttpUrl(workspace.Gateway.BaseUrl)
+            && HasUsableGateway(workspace.Gateway)
             && IsUsablePeer(workspace.Dns.Namespace, workspace.Dns.Port)
             && workspace.ReconcileInterval > TimeSpan.Zero
             && workspace.MaxCleanupPerPass > 0
             && workspace.StopTimeout > TimeSpan.Zero
             && LimitRangeFitsQuota(workspace));
+
+    /// <summary>
+    /// The combined startup rule: the namespace template's requirements, plus the two URLs and the Pod grace only when
+    /// an agent Job will consume them. A namespace-only Worker must not be refused after an upgrade because it has no
+    /// agent URL, while an enabled agent must not start with a blank proxy/Gateway address or a grace that can consume
+    /// the whole stop budget (SPEC §16.8, §17 SEC-03).
+    /// </summary>
+    public static bool SatisfiesEnabledRequirements(WorkspaceOptions workspace, WorkspaceAgentOptions agent) =>
+        SatisfiesEnabledRequirements(workspace)
+        && (!workspace.Enabled
+            || !agent.Enabled
+            || (IsHttpUrl(workspace.EgressProxy.Url)
+                && IsHttpUrl(workspace.Gateway.BaseUrl)
+                && workspace.StopTimeout > TimeSpan.FromSeconds(agent.TerminationGracePeriodSeconds)));
 
     /// <summary>
     /// A peer is usable when it names a namespace the renderer can select and a port a NetworkPolicy can
@@ -91,12 +104,27 @@ public sealed class WorkspaceOptions
         WorkspacePeerNamespace.IsValid(peerNamespace) && port is > 0 and <= 65535;
 
     /// <summary>
-    /// Whether a value is an absolute HTTP(S) URL. The Job exports the proxy and Gateway base URLs verbatim, so a
-    /// relative or non-HTTP value would start an agent that cannot make its first model call (SPEC §6.2).
+    /// Whether a value is an absolute HTTP(S) URL with no userinfo, query, or fragment. The Job exports the proxy and
+    /// Gateway base URLs verbatim, so a relative or non-HTTP value would start an agent that cannot make its first model
+    /// call; credentials in the URL would become a Job literal, which this change forbids (SPEC §6.2, §17 SEC-06).
     /// </summary>
     private static bool IsHttpUrl(string? value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri)
-        && uri.Scheme is "http" or "https";
+        && uri.Scheme is "http" or "https"
+        && string.IsNullOrEmpty(uri.UserInfo)
+        && string.IsNullOrEmpty(uri.Query)
+        && string.IsNullOrEmpty(uri.Fragment);
+
+    /// <summary>
+    /// A Gateway is either a namespace-selected in-cluster Service or an explicit off-cluster CIDR list. The port is
+    /// required either way; an empty CIDR list falls back to the namespace, and a non-empty one must contain only valid
+    /// addresses, never a wildcard (ADR-0040, SPEC §17 SEC-03).
+    /// </summary>
+    private static bool HasUsableGateway(WorkspaceGatewayOptions gateway) =>
+        gateway.Port is > 0 and <= 65535
+        && (gateway.Cidrs.Count > 0
+            ? gateway.Cidrs.TrueForAll(WorkspaceCidr.IsValid)
+            : WorkspacePeerNamespace.IsValid(gateway.Namespace));
 
     /// <summary>
     /// Whether one container's LimitRange defaults fit inside the namespace quota. The agent Job takes both its requests
@@ -157,7 +185,7 @@ public sealed class WorkspaceOptions
 
     /// <summary>The operator-facing refusal used by startup validation.</summary>
     public const string EnabledRequirementsMessage =
-        "Worker:Workspace with Enabled=true requires StorageClass, PvcSize, ReclaimPolicy, an absolute HTTP(S) EgressProxy.Url and Gateway.BaseUrl, a DNS-1123 namespace and a 1..65535 port for EgressProxy, Gateway, and Dns, a positive ReconcileInterval and StopTimeout, MaxCleanupPerPass, and a LimitRange whose per-container requests and limits fit inside the quota.";
+        "Worker:Workspace with Enabled=true requires StorageClass, PvcSize, ReclaimPolicy, a DNS-1123 namespace and a 1..65535 port for EgressProxy and Dns, a DNS-1123 Gateway namespace or an explicit CIDR list and a 1..65535 Gateway port, a positive ReconcileInterval and StopTimeout, MaxCleanupPerPass, and a LimitRange whose per-container requests and limits fit inside the quota. With Worker:Workspace:Agent:Enabled=true it also requires credential-free absolute HTTP(S) EgressProxy.Url and Gateway.BaseUrl, and a StopTimeout greater than the agent's TerminationGracePeriodSeconds.";
 
     /// <summary>How often the reconciler converges a held workspace and drains cleanup work.</summary>
     public TimeSpan ReconcileInterval { get; set; } = TimeSpan.FromSeconds(30);

@@ -25,20 +25,22 @@
       "ReclaimPolicy": "Delete",
       "PvcSize": "10Gi",
       // Required when enabled: the proxy's URL is what the agent's HTTP_PROXY/HTTPS_PROXY name. NO_PROXY
-      // keeps the direct Gateway peer and loopback off the proxy. SPEC §6.2, §17 SEC-03.
+      // keeps only the direct Gateway and loopback off the proxy; `.svc`/`.cluster.local` would bypass it for
+      // every cluster Service, which the attempt policy does not admit. SPEC §6.2, §17 SEC-03.
       "EgressProxy": {
         "Namespace": "platform",
         "Port": 3128,
         "Url": "http://boundwright-egress.platform.svc.cluster.local:3128",
-        "NoProxy": "localhost,127.0.0.1,host.docker.internal,.svc,.cluster.local"
+        "NoProxy": "localhost,127.0.0.1,host.docker.internal"
       },
-      // Required when enabled: the LLM Gateway's namespace, port, and OpenAI-compatible base URL from a Pod.
-      // The attempt reaches it directly, and the Gateway's own ingress policy admits attempt namespaces. A
-      // blank namespace or URL refuses startup, like a missing StorageClass, rather than rendering a
-      // workspace that fails its first model call.
+      // Required when enabled: the LLM Gateway's port and OpenAI-compatible base URL from a Pod. Use either an
+      // in-cluster `Namespace` (the default, selected by the attempt allow-policy) or explicit `Cidrs` for a
+      // Gateway on the host. `192.168.65.254/32` is Docker Desktop's usual host gateway; resolve it as the guide
+      // says rather than assuming it. A blank namespace/URL or an invalid CIDR refuses startup.
       "Gateway": {
         "Namespace": "platform",
         "Port": 8080,
+        "Cidrs": ["192.168.65.254/32"],
         "BaseUrl": "http://host.docker.internal:5249/v1"
       },
       "Dns": { "Namespace": "kube-system", "Port": 53 },

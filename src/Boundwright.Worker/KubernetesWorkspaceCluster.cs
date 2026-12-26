@@ -30,7 +30,7 @@ public sealed class KubernetesWorkspaceCluster : IWorkspaceCluster
 {
     private const string FieldManager = "boundwright-worker";
 
-    private static readonly TimeSpan StopPollInterval = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan StopPollInterval = TimeSpan.FromSeconds(1);
 
     private readonly IKubernetes client;
     private readonly string? storageClass;
@@ -265,9 +265,11 @@ public sealed class KubernetesWorkspaceCluster : IWorkspaceCluster
 
         try
         {
+            // Delete the credential first. A running container already has its environment, so this is safe, and it
+            // means the tokens cannot outlive a Job wait that consumes the whole timeout budget (SPEC §17 SEC-06).
+            await DeleteSecretAsync(secretName, ns, timeout.Token);
             await DeleteJobAsync(jobName, ns, timeout.Token);
             await WaitForJobGoneAsync(jobName, ns, timeout.Token);
-            await DeleteSecretAsync(secretName, ns, timeout.Token);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {

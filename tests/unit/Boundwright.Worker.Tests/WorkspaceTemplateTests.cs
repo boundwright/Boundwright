@@ -24,6 +24,8 @@ public sealed class WorkspaceTemplateTests
 
     private static WorkspaceTemplate Template() => new(Options(), new WorkspaceAgentOptions());
 
+    private static WorkspaceTemplate TemplateWith(WorkspaceOptions options) => new(options, new WorkspaceAgentOptions());
+
     [Fact]
     public void TheNamespace_IsDeterministic_AndDerivedFromTheAttempt()
     {
@@ -125,6 +127,79 @@ public sealed class WorkspaceTemplateTests
     }
 
     [Fact]
+    public void AnOffClusterGateway_IsAnExplicitCidrPeer_NotAWidenedNamespace()
+    {
+        // The local dev Gateway runs on the host, where a namespace selector admits nothing. The operator opts in
+        // with an explicit CIDR; the renderer emits an ipBlock and no namespace selector, and startup accepts the
+        // same three coordinates the Job uses. SPEC §17 SEC-03, ADR-0040.
+        var options = Options();
+        options.Gateway = new WorkspaceGatewayOptions
+        {
+            Port = 8080,
+            Cidrs = ["192.168.65.254/32"],
+            BaseUrl = "http://host.docker.internal:5249/v1",
+        };
+
+        Assert.True(WorkspaceOptions.SatisfiesEnabledRequirements(options));
+
+        var gateway = Assert.Single(
+            TemplateWith(options).Render(1, "attempt-1").Network.AllowedPeers,
+            peer => peer.Cidrs.Count > 0);
+        Assert.Null(gateway.Namespace);
+        Assert.Equal(["192.168.65.254/32"], gateway.Cidrs);
+        Assert.Equal([new WorkspacePeerPort("TCP", 8080)], gateway.Ports);
+    }
+
+    [Fact]
+    public void AnOffClusterGatewayWithAnInvalidCidr_IsRefusedAtStartupAndAtRender()
+    {
+        // A hostname, a bare address, an out-of-range prefix, or the default route is not a destination the API
+        // server can enforce safely. The startup gate and the template must agree on refusing it.
+        foreach (var cidr in new[] { "host.docker.internal/32", "192.168.65.254", "192.168.65.254/33", "0.0.0.0/0", "192.168.65.254/32/1" })
+        {
+            var options = Options();
+            options.Gateway = new WorkspaceGatewayOptions
+            {
+                Port = 8080,
+                Cidrs = [cidr],
+                BaseUrl = "http://host.docker.internal:5249/v1",
+            };
+
+            Assert.False(WorkspaceOptions.SatisfiesEnabledRequirements(options), cidr);
+            Assert.Throws<InvalidOperationException>(() => TemplateWith(options).Render(1, "attempt-1"));
+        }
+    }
+
+    [Fact]
+    public void AnEnabledAgentNeedsUrlSettingsAndAStopBudgetLongerThanThePodGrace()
+    {
+        // The combined predicate is stricter only when an agent will consume these values. A namespace-only Worker
+        // must keep starting after an upgrade with no agent URL, while an agent with a grace equal to the stop
+        // timeout would turn every shutdown into a timeout. SPEC §16.8.
+        var image = "ghcr.io/boundwright/boundwright/agent-pi-dotnet@sha256:0000000000000000000000000000000000000000000000000000000000000000";
+        var options = Options();
+        options.StopTimeout = TimeSpan.FromSeconds(30);
+        var agent = new WorkspaceAgentOptions { Enabled = true, Image = image, TerminationGracePeriodSeconds = 30 };
+
+        Assert.False(WorkspaceOptions.SatisfiesEnabledRequirements(options, agent));
+
+        agent.TerminationGracePeriodSeconds = 20;
+        Assert.True(WorkspaceOptions.SatisfiesEnabledRequirements(options, agent));
+
+        options.Gateway.BaseUrl = "not a url";
+        Assert.False(WorkspaceOptions.SatisfiesEnabledRequirements(options, agent));
+
+        options.Gateway.BaseUrl = "http://user:password@gateway/v1";
+        Assert.False(WorkspaceOptions.SatisfiesEnabledRequirements(options, agent));
+
+        options.Gateway.BaseUrl = "http://gateway/v1";
+        Assert.True(WorkspaceOptions.SatisfiesEnabledRequirements(options, agent));
+
+        options.Gateway.Cidrs = ["0.0.0.0/0"];
+        Assert.False(WorkspaceOptions.SatisfiesEnabledRequirements(options, agent));
+    }
+
+    [Fact]
     public void AnEnabledWorkspaceWithAnUnusablePeer_IsRefusedAtStartup()
     {
         // The startup predicate must cover every peer the template renders, not just the Gateway. Otherwise
@@ -184,6 +259,20 @@ public sealed class WorkspaceTemplateTests
         var options = new WorkspaceOptions { Enabled = false, Gateway = new WorkspaceGatewayOptions() };
 
         Assert.True(WorkspaceOptions.SatisfiesEnabledRequirements(options));
+    }
+
+    [Fact]
+    public void AStandardUuidKeepsTheExistingWorkspaceNames()
+    {
+        // Pin the names a 36-character attempt id produced before the attempt Secret existed. The Secret suffix is
+        // deliberately no longer than `-agent`; a longer one would shrink Sanitize's slug budget and make a rolling
+        // Worker provision a second namespace for an in-flight run (ADR-0028, issue #74).
+        const string attemptId = "550e8400-e29b-41d4-a716-446655440000";
+
+        Assert.Equal("ws-550e8400-e29b-41d4-a716-446655440000-a3a9e1ed", AttemptWorkspaceNames.Namespace(attemptId));
+        Assert.Equal("550e8400-e29b-41d4-a716-446655440000-a3a9e1ed-workspace-pvc", AttemptWorkspaceNames.WorkspacePvc(attemptId));
+        Assert.Equal("550e8400-e29b-41d4-a716-446655440000-a3a9e1ed-agent-e1", AttemptWorkspaceNames.AgentJob(attemptId, 1));
+        Assert.Equal("550e8400-e29b-41d4-a716-446655440000-a3a9e1ed-creds-e1", AttemptWorkspaceNames.AgentSecret(attemptId, 1));
     }
 
     [Fact]

@@ -46,6 +46,9 @@ public sealed record WorkspaceAgentSpec
 
     public required string NoProxy { get; init; }
 
+    /// <summary>The Pod's explicit termination grace, kept strictly below the Worker's stop timeout.</summary>
+    public required long TerminationGracePeriodSeconds { get; init; }
+
     /// <summary>The entrypoint the image documents. Empty means the image's own <c>ENTRYPOINT</c>.</summary>
     public string Command { get; init; } = "/usr/local/bin/boundwright-entrypoint";
 
