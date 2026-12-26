@@ -16,10 +16,10 @@ public sealed class ObservabilityActivityTests
     [Fact]
     public void Annotate_CarriesTraceRunAndAttempt()
     {
-        using var source = new ActivitySource("forgefleet-tests");
+        using var source = new ActivitySource("boundwright-tests");
         using var listener = new ActivityListener
         {
-            ShouldListenTo = s => s.Name == "forgefleet-tests",
+            ShouldListenTo = s => s.Name == "boundwright-tests",
             Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
         };
         ActivitySource.AddActivityListener(listener);
@@ -39,10 +39,10 @@ public sealed class ObservabilityActivityTests
     [Fact]
     public void Annotate_AttachesOnlyAllowlistedAttributes()
     {
-        using var source = new ActivitySource("forgefleet-tests-allowlist");
+        using var source = new ActivitySource("boundwright-tests-allowlist");
         using var listener = new ActivityListener
         {
-            ShouldListenTo = s => s.Name == "forgefleet-tests-allowlist",
+            ShouldListenTo = s => s.Name == "boundwright-tests-allowlist",
             Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
         };
         ActivitySource.AddActivityListener(listener);

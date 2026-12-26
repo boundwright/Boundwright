@@ -1,12 +1,12 @@
 apiVersion: v2
-name: forgefleet
+name: boundwright
 description: Platform foundation for a Boundwright execution cluster — namespaces, Pod Security, quotas, and default-deny networking.
 type: application
 icon: https://raw.githubusercontent.com/boundwright/Boundwright/main/docs/branding/logo.png
 version: 0.1.0
 appVersion: "0.1.0"
 keywords:
-  - forgefleet
+  - boundwright
   - kubernetes
   - agents
 home: https://github.com/boundwright/Boundwright

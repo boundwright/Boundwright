@@ -22,7 +22,7 @@ set -euo pipefail
 
 dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$dir/../.." && pwd)"
-image=forgefleet/agent-pi:local
+image=boundwright/agent-pi:local
 agent=boundwright-bridge-example
 port="${BRIDGE_PORT:-43124}"
 mode="${1:-up}"
@@ -42,8 +42,8 @@ start_bridge() {
     # The bridge entrypoint bypasses the image's default entrypoint: that one prepares Pi for a model call, and this
     # recipe proves the transport, not the model. The bridge starts Pi itself, so it must be the container's process.
     docker run -d --name "$agent" \
-        -e "FORGEFLEET_BRIDGE_PORT=$port" \
-        -e FORGEFLEET_BRIDGE_SHUTDOWN_GRACE_MS=1000 \
+        -e "boundwright_BRIDGE_PORT=$port" \
+        -e boundwright_BRIDGE_SHUTDOWN_GRACE_MS=1000 \
         -v "$state:/var/run/boundwright/agent" \
         --entrypoint /usr/local/bin/boundwright-agent \
         "$image" bridge >/dev/null
@@ -118,7 +118,7 @@ case "$mode" in
         # run without a scheduler and without images the cluster can pull, so it stays useful on any machine. A cluster
         # whose kubelet shares this Docker's image store can apply pod.yaml as-is.
         kubectl apply --dry-run=client -f "$dir/pod.yaml" >/dev/null
-        echo "pod.yaml is valid; applying it needs a cluster that can pull $image and forgefleet/supervisor:local"
+        echo "pod.yaml is valid; applying it needs a cluster that can pull $image and boundwright/supervisor:local"
         ;;
     logs)
         docker logs "$agent"

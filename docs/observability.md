@@ -25,13 +25,13 @@ below.
 
 | Metric                                         | Type      | Labels             | Derived from                                                                                                     |
 | ---------------------------------------------- | --------- | ------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| `forgefleet_control_plane_runs`                | gauge     | `state`            | `agent_runs` grouped by `State`; every state gets a series even at zero                                          |
-| `forgefleet_control_plane_queue_age_seconds`   | gauge     | —                  | age of the oldest `Pending` run (`now − min(CreatedAt)`); 0 when empty                                           |
-| `forgefleet_control_plane_command_deliveries`  | gauge     | `delivery_status`  | each command's effective status (latest-epoch delivery row, else the command row)                                |
-| `forgefleet_control_plane_lease_ends_total`    | counter   | `lease_end_reason` | `leases` where `EndedAt` is set, split `Expired`/`Released` by `EndedAt = ExpiresAt`                             |
-| `forgefleet_control_plane_cleanup_status`      | gauge     | `cleanup_status`   | finished `agent_runs` grouped by `CleanupStatus`                                                                 |
-| `forgefleet_control_plane_cleanup_lag_seconds` | histogram | `le`               | `CleanupCompletedAt − FinishedAt`, bucketed (60/300/900/3600 s + `+Inf`), only where the completion instant was recorded |
-| `forgefleet_control_plane_events_recorded`     | gauge     | —                  | `count(agent_events)`; a durable total, not a windowed rate (a full scan — see scrape cost)                      |
+| `boundwright_control_plane_runs`                | gauge     | `state`            | `agent_runs` grouped by `State`; every state gets a series even at zero                                          |
+| `boundwright_control_plane_queue_age_seconds`   | gauge     | —                  | age of the oldest `Pending` run (`now − min(CreatedAt)`); 0 when empty                                           |
+| `boundwright_control_plane_command_deliveries`  | gauge     | `delivery_status`  | each command's effective status (latest-epoch delivery row, else the command row)                                |
+| `boundwright_control_plane_lease_ends_total`    | counter   | `lease_end_reason` | `leases` where `EndedAt` is set, split `Expired`/`Released` by `EndedAt = ExpiresAt`                             |
+| `boundwright_control_plane_cleanup_status`      | gauge     | `cleanup_status`   | finished `agent_runs` grouped by `CleanupStatus`                                                                 |
+| `boundwright_control_plane_cleanup_lag_seconds` | histogram | `le`               | `CleanupCompletedAt − FinishedAt`, bucketed (60/300/900/3600 s + `+Inf`), only where the completion instant was recorded |
+| `boundwright_control_plane_events_recorded`     | gauge     | —                  | `count(agent_events)`; a durable total, not a windowed rate (a full scan — see scrape cost)                      |
 
 The names and types live in [`MetricNames`](../src/Boundwright.ControlPlane/Observability/MetricNames.cs);
 this table and that file change together.
@@ -140,6 +140,6 @@ as zero, because a plausible zero is worse than a documented gap.
 | Checkpoint success ratio     | Not derivable yet — `CheckpointStarted`/`Saved`/`Failed` have no producer (SPEC §27).                                       |
 | RPO                          | Not derivable — an operational value, not a row.                                                                            |
 | Orphan resources             | Not derivable yet — the Worker's janitor does not report a count.                                                           |
-| Queue age                    | **Derivable, reported.** `forgefleet_control_plane_queue_age_seconds` is `now − min(CreatedAt)` over `Pending` runs.        |
+| Queue age                    | **Derivable, reported.** `boundwright_control_plane_queue_age_seconds` is `now − min(CreatedAt)` over `Pending` runs.        |
 | Denied egress                | Not derivable in the Control Plane — the egress proxy owns it.                                                              |
 | Build duration               | Not derivable in the Control Plane — the build subsystem owns it.                                                           |

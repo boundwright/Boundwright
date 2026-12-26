@@ -59,7 +59,7 @@ compiledAcls:
   # install intends this proxy to serve.
   defaultProfile: offline
   # ConfigMap holding that profile's compiled ACL. Mounted optionally: absent is safe.
-  configMapName: forgefleet-egress-acls
+  configMapName: boundwright-egress-acls
   mountPath: /etc/squid/acl.d
 
 # The proxy's own egress is the deliberate exception in this chart: it is the one

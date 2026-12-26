@@ -112,7 +112,7 @@ The same reasoning applies here, under
 [SEC-07](../../SPEC.md#17-security-and-managed-egress) ("separate per-build sandbox with no shared
 daemon or global secrets; security-profile exceptions only after review").
 
-- A `forgefleet-tests` VM (or a second node) running a rootless container daemon, labelled as the
+- A `boundwright-tests` VM (or a second node) running a rootless container daemon, labelled as the
   sandbox, holding **no** kubeconfig and no Control Plane credential.
 - The agent reaches it over one NetworkPolicy and one `DOCKER_HOST` / `TESTCONTAINERS_HOST_OVERRIDE`
   value the Worker sets from configuration.

@@ -26,7 +26,7 @@ internal sealed class FakeSteerExtension : IDisposable
         int steerStatus = 200,
         TimeSpan? steerDelay = null,
         bool healthOk = true,
-        string keyHeader = "X-ForgeFleet-Steer-Key")
+        string keyHeader = "X-boundwright-Steer-Key")
     {
         _key = key;
         _keyHeader = keyHeader;

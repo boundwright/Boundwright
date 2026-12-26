@@ -6,7 +6,7 @@
       // Required. Both values are refused at startup as missing rather than idling as if healthy.
       "BaseUrl": "http://localhost:5031",
       // Generate with a subject equal to this worker id:
-      //   dotnet user-jwts create --name worker-local --audience forgefleet-control-plane
+      //   dotnet user-jwts create --name worker-local --audience boundwright-control-plane
       "Token": "<development token whose subject is WorkerId>",
       "WorkerId": "worker-local",
       // Optional. What this Worker advertises it can offer; recorded, not yet used to route work.

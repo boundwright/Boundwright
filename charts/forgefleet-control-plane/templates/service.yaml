@@ -4,7 +4,7 @@ metadata:
   name: {{ .Release.Name }}-control-plane
   namespace: {{ .Values.namespace }}
   labels:
-    {{- include "forgefleet-control-plane.labels" . | nindent 4 }}
+    {{- include "boundwright-control-plane.labels" . | nindent 4 }}
 spec:
   type: {{ .Values.service.type }}
   selector:

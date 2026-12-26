@@ -1,4 +1,4 @@
-# forgefleet-gateway
+# boundwright-gateway
 
 The LLM Gateway's NetworkPolicies for a Boundwright execution cluster. The chart owns both halves of
 the Gateway's policy:
@@ -30,7 +30,7 @@ One `NetworkPolicy` per policy half — `…-ingress` and `…-egress-dns` — p
 - `policyTypes: [Ingress]` only.
 - One ingress rule from a `namespaceSelector` matching `attemptNamespaces.matchLabels`, which are
   the labels the Worker puts on every attempt namespace (`app.kubernetes.io/name:
-  forgefleet-workspace` and `app.kubernetes.io/managed-by: forgefleet`).
+  boundwright-workspace` and `app.kubernetes.io/managed-by: boundwright`).
 - One TCP port, `gateway.port`.
 
 **`…-egress-dns`**
@@ -64,7 +64,7 @@ IP-address parser to run the containment test.
 | Value | Default | Meaning |
 | --- | --- | --- |
 | `namespace` | `platform` | Namespace the Gateway runs in. Required; must be a DNS-1123 label (and a string, not a number). |
-| `gateway.podLabels` | `app.kubernetes.io/name: forgefleet-gateway` | Labels selecting the Gateway pods. Every value must be a string. |
+| `gateway.podLabels` | `app.kubernetes.io/name: boundwright-gateway` | Labels selecting the Gateway pods. Every value must be a string. |
 | `gateway.port` | `8080` | Integer port the Gateway exposes to attempts. |
 | `attemptNamespaces.matchLabels` | workspace name + managed-by labels | Labels every attempt namespace carries. Every value must be a string. |
 | `egress.dns.namespace` | `kube-system` | Namespace holding the cluster resolver. Must be a DNS-1123 label (and a string, not a number). |
@@ -75,7 +75,7 @@ IP-address parser to run the containment test.
 ## Install and verify
 
 ```sh
-helm upgrade --install forgefleet-gateway charts/forgefleet-gateway \
+helm upgrade --install boundwright-gateway charts/boundwright-gateway \
   --namespace platform --set namespace=platform \
   --set-json 'egress.providerDestinations=[{"cidr":"203.0.113.0/24","port":443}]'
 

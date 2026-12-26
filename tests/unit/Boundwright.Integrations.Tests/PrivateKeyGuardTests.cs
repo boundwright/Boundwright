@@ -68,7 +68,7 @@ public sealed class PrivateKeyGuardTests
         // The link lives outside the checkout, but it names a file inside it. Comparing the
         // paths as typed says "outside"; the file's real location says otherwise.
         using var key = new TemporaryPrivateKey(TestAppKey.CreatePem());
-        var linkDirectory = Directory.CreateTempSubdirectory("forgefleet-link-");
+        var linkDirectory = Directory.CreateTempSubdirectory("boundwright-link-");
         var link = Path.Combine(linkDirectory.FullName, "innocent.pem");
         File.CreateSymbolicLink(link, key.Path);
 

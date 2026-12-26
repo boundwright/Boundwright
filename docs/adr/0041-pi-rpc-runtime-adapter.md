@@ -207,7 +207,7 @@ Pi writes only when stdin close was enough, with a grace long enough not to depe
 - `PiRpcJsonLineReaderTests` covers U+2028/U+2029, a record split across reads, CRLF stripping, an oversized record that
   is skipped before the next record is read, and an unterminated oversized record discarded to end of stream;
   `SupervisorRuntimeOptionsTests` covers the section, the defaults, and the unknown-adapter refusal.
-- The opt-in `RealPi_CompletesAPromptThroughTheGateway_WhenTheOptInIsSet` is skipped unless `FORGEFLEET_REAL_PI=1` and
+- The opt-in `RealPi_CompletesAPromptThroughTheGateway_WhenTheOptInIsSet` is skipped unless `boundwright_REAL_PI=1` and
   the Gateway endpoint, model, and attempt token are supplied. A local run on 2026-12-10 with Pi 1.8.0 and
   `scripts/ci/stub-openai-gateway.py` passed in 299 ms; the strict stub observed `POST /v1/chat/completions` with the
   configured model and a valid attempt token, and served one completion. The same command runs in

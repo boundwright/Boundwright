@@ -14,12 +14,12 @@ picture in [SPEC §6](../../SPEC.md#6-system-context) and
 [§7](../../SPEC.md#7-deployment-topology-and-sizing); it does not redefine anything there.
 
 **Read the status caveat first.** [AGENTS.md](../../AGENTS.md) records the P1 foundation as
-built: the Helm charts in `charts/forgefleet`, `charts/forgefleet-egress`,
-`charts/forgefleet-gateway`, and `charts/forgefleet-control-plane`, the EgressProfile CRD and profile
+built: the Helm charts in `charts/boundwright`, `charts/boundwright-egress`,
+`charts/boundwright-gateway`, and `charts/boundwright-control-plane`, the EgressProfile CRD and profile
 manifests in `deploy/`, and the Lima
 VM + nftables egress in `infrastructure/local/` all exist as concrete files. The rest of this
 document — the registry, GitOps controller wiring, and the bootstrap Make targets below — is
-still design. The Worker chart exists (`charts/forgefleet-worker`) and `scripts/local/install.sh` installs the
+still design. The Worker chart exists (`charts/boundwright-worker`) and `scripts/local/install.sh` installs the
 cluster side; see [the local guide §10.1](../guides/local-macos-k3s.md#101-installing-the-platform-on-docker-desktop-kubernetes). Command names, CRD names, namespaces, and Make targets for not built components are
 proposals, not an installer, and no version or checksum below has been tested.
 
@@ -116,7 +116,7 @@ boundwright/
       local-linux/
       existing-kubernetes/
   charts/
-    forgefleet/
+    boundwright/
     egress-proxy/
     registry/
   deploy/
@@ -224,7 +224,7 @@ cluster API is `make kubeconfig` / `make tunnel`, described in
 | networking          | DNS policy, Squid, Service, default-deny policies                                 |           -10 |
 | registry            | OCI registry, Service, PVC, TLS/auth integration                                  |             0 |
 | observability       | Metrics/logging baseline, optional dashboards                                     |             5 |
-| forgefleet-worker   | Worker, Workspace API, policy reconciler                                          |            10 |
+| boundwright-worker   | Worker, Workspace API, policy reconciler                                          |            10 |
 | validation          | Security probes / validation gate                                                 |            20 |
 | activation          | Worker enablement after verified readiness                                        |            30 |
 
@@ -239,16 +239,16 @@ Example child Application (conceptual — revision and path must match a real re
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: forgefleet-worker
+  name: boundwright-worker
   namespace: argocd
   annotations:
     argocd.argoproj.io/sync-wave: "10"
 spec:
-  project: forgefleet-platform
+  project: boundwright-platform
   source:
     repoURL: https://github.com/boundwright/Boundwright.git
     targetRevision: REPLACE_WITH_APPROVED_COMMIT_SHA
-    path: charts/forgefleet
+    path: charts/boundwright
   destination:
     server: https://kubernetes.default.svc
     # SPEC §6.1 puts the trusted platform components in the `platform` namespace.
@@ -425,7 +425,7 @@ to be written.
 
 ## 9.1 Platform foundation chart (P1)
 
-`charts/forgefleet` is the first chart: it installs the platform foundation and nothing else.
+`charts/boundwright` is the first chart: it installs the platform foundation and nothing else.
 
 | File                           | What it creates                                                                       |
 | ------------------------------ | ------------------------------------------------------------------------------------- |
@@ -435,7 +435,7 @@ to be written.
 | `templates/networkpolicy.yaml` | `default-deny` for the platform namespace                                             |
 | `templates/_helpers.tpl`       | Shared labels and the Pod Security label block                                        |
 
-Run it with `helm install forgefleet charts/forgefleet`, or let Argo CD render it (P2). It is
+Run it with `helm install boundwright charts/boundwright`, or let Argo CD render it (P2). It is
 deliberately **not** an Argo `Application` and carries no sync-wave annotation: the workload
 manifests stay plain Helm so the same chart installs into a cluster with no GitOps controller
 ([ADR-0013](../adr/0013-argocd-gitops.md)).
@@ -458,14 +458,14 @@ NetworkPolicy is per-namespace and asynchronous, the node ruleset is neither.
 
 ### 9.1.1 Egress proxy chart (P1)
 
-The peer rule above is what [charts/forgefleet-egress](../../charts/forgefleet-egress/README.md)
+The peer rule above is what [charts/boundwright-egress](../../charts/boundwright-egress/README.md)
 satisfies for the proxy. It is a separate chart, not a subchart of the foundation one: the
 foundation chart owns namespaces, quotas, and the default-deny, and the proxy chart owns the proxy
 pod and the allow rules for that pod. Folding it in would give one chart two owners' objects and
 blur the "one chart per peer" rule above.
 
 ```bash
-helm install forgefleet-egress charts/forgefleet-egress   # namespace: platform
+helm install boundwright-egress charts/boundwright-egress   # namespace: platform
 make egress-chart-check                                   # the gate CI runs
 ```
 
@@ -484,7 +484,7 @@ It is out of scope for this chart and is not simulated.
 ### 9.1.2 LLM Gateway chart (P1)
 
 The Gateway side of the attempt ↔ Gateway pair is
-[charts/forgefleet-gateway](../../charts/forgefleet-gateway/README.md). It renders two
+[charts/boundwright-gateway](../../charts/boundwright-gateway/README.md). It renders two
 `NetworkPolicy` documents in the Gateway namespace — three when provider destinations are configured:
 
 - `…-ingress`: the Gateway's pods, the attempt namespaces the Worker creates, and the configured
@@ -499,7 +499,7 @@ template refuses a namespace that is not a DNS-1123 label, a port that is not an
 and a malformed CIDR, including an IPv4-embedded IPv6 address with a leading-zero octet.
 
 ```bash
-helm install forgefleet-gateway charts/forgefleet-gateway --set namespace=platform \
+helm install boundwright-gateway charts/boundwright-gateway --set namespace=platform \
   --set-json 'egress.providerDestinations=[{"cidr":"203.0.113.0/24","port":443}]'
 make gateway-chart-check                                  # the gate CI runs
 ```
@@ -515,7 +515,7 @@ provider.
 
 ### 9.1.3 Control Plane and console chart (vertical slice)
 
-[charts/forgefleet-control-plane](../../charts/forgefleet-control-plane/README.md) is the
+[charts/boundwright-control-plane](../../charts/boundwright-control-plane/README.md) is the
 in-cluster form of the cloud Control Plane. It runs **one image** — the API and the console SPA's
 Vite build in `wwwroot` — behind one Service, so the browser and the API share an origin and no CORS
 policy or second static host is needed. The cloud deployment remains free to use Compose or systemd
@@ -698,7 +698,7 @@ defer security for GitOps convenience.
   [§14.1](../../SPEC.md#141-internal-registry).
 - Decide where the LLM Gateway process runs. [§6.3](../../SPEC.md#63-components) puts it on the cloud
   host, while the Worker's `Worker:Workspace:Gateway` peer and
-  [charts/forgefleet-gateway](../../charts/forgefleet-gateway/README.md) assume an in-cluster install
+  [charts/boundwright-gateway](../../charts/boundwright-gateway/README.md) assume an in-cluster install
   in `platform`. On the cloud host there is no `NetworkPolicy` and the chart's egress rules are
   unused; in the cluster they are what keeps a default-deny namespace from leaving the Gateway
   without DNS or a provider. Pick one before the [§6.2](../../SPEC.md#62-what-talks-to-what) diagram

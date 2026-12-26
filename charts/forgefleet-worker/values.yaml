@@ -5,14 +5,14 @@
 # the permissions the Worker itself asks a SelfSubjectAccessReview for, so the two cannot drift without a failing gate.
 # ADR-0028.
 
-namespace: forgefleet
+namespace: boundwright
 
 image:
   # A digest is the reproducible pin (SEC-08). Leave the tag empty when the digest is set.
   #
   # The default is the local build `make install` produces, because a published tag does not exist until the image
   # workflow has run on `main`. A release install sets `image.digest` to the published digest and leaves the tag empty.
-  repository: forgefleet/worker
+  repository: boundwright/worker
   digest: ""
   tag: "local"
   pullPolicy: IfNotPresent
@@ -29,7 +29,7 @@ controlPlane:
   heartbeatInterval: "00:00:15"
   # The Secret with a `token` key holding the bearer token. Only that key is projected into the container, as a file the
   # Worker reads once at startup.
-  existingSecret: forgefleet-worker
+  existingSecret: boundwright-worker
 
 # Per-attempt workspace provisioning. Enabled by default because a Worker with no cluster authority is a Worker that
 # takes no work (SPEC §19 LC-09); the namespace, peers, quota, and storage class are the fixed template's inputs, not
@@ -90,7 +90,7 @@ controlPlanePolicy:
     hostGatewayCIDR: 192.168.65.254/32
   inCluster:
     # Used only when offCluster.enabled is false.
-    namespace: forgefleet
+    namespace: boundwright
 
 # The Kubernetes API server, which the Worker reaches with its ServiceAccount token.
 #

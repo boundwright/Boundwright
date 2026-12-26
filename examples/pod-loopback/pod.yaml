@@ -27,7 +27,7 @@ spec:
     seccompProfile: { type: RuntimeDefault }
   containers:
     - name: agent
-      image: forgefleet/agent-pi:local
+      image: boundwright/agent-pi:local
       imagePullPolicy: Never
       # The bridge is the entrypoint, because it must be Pi's parent. `start.sh` runs the probe in a second container that
       # shares this one's network namespace, so the probe and the bridge sit where the Supervisor container would.
@@ -35,7 +35,7 @@ spec:
       args: ["bridge"]
       env:
         # Loopback only: this port reaches the Supervisor container and nothing outside the Pod.
-        - { name: FORGEFLEET_BRIDGE_PORT, value: "43124" }
+        - { name: boundwright_BRIDGE_PORT, value: "43124" }
       securityContext:
         allowPrivilegeEscalation: false
         capabilities: { drop: ["ALL"] }
@@ -50,7 +50,7 @@ spec:
         - { name: workspace, mountPath: /workspace }
         - { name: attempt-state, mountPath: "/var/run/boundwright/agent" }
     - name: supervisor
-      image: forgefleet/supervisor:local
+      image: boundwright/supervisor:local
       imagePullPolicy: Never
       # A Control Plane is required for the host to start at all (SPEC §19 LC-09). This recipe starts none, so the
       # container is expected to refuse and exit; it is here to show the two images side by side on one network

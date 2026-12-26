@@ -1,4 +1,4 @@
-# charts/forgefleet-egress
+# charts/boundwright-egress
 
 The enforcing egress proxy for a Boundwright execution cluster: a deny-by-default Squid that
 loads compiled `EgressProfile` ACLs and is reachable only through the NetworkPolicies this
@@ -12,11 +12,11 @@ chart owns.
 | **Code**    | [SquidAclCompiler](../../src/Boundwright.Contracts/Egress/SquidAclCompiler.cs) · [EgressProfileSet](../../src/Boundwright.Contracts/Egress/EgressProfileSet.cs) · [verify script](../../scripts/egress/verify-egress-chart.sh)               |
 
 ```bash
-helm install forgefleet-egress charts/forgefleet-egress   # into the platform namespace
+helm install boundwright-egress charts/boundwright-egress   # into the platform namespace
 make egress-chart-check                                   # the gate CI runs
 ```
 
-It installs into the `platform` namespace that [charts/forgefleet](../forgefleet) creates. It
+It installs into the `platform` namespace that [charts/boundwright](../boundwright) creates. It
 does **not** create the namespace and it does **not** edit the foundation chart — the platform
 namespace is default-deny there, and the chart that owns a peer adds the peer's allow rules
 ([§9.1](../../docs/architecture/infrastructure-management.md#91-platform-foundation-chart-p1)).

@@ -40,7 +40,7 @@ probe before it reports started. It also owns the two decisions a hand-run proce
 ### One configuration source per setting
 
 A host run outside the stack reads its project's `appsettings.local.json`. Inside the stack, every setting is an
-environment variable the script sets, and the script exports `FORGEFLEET_DEV_STACK=1`, which
+environment variable the script sets, and the script exports `boundwright_DEV_STACK=1`, which
 [`LocalSettingsFileExtensions.ShouldLoad`](../../src/Shared/LocalSettingsFileExtensions.cs) reads to skip the file
 entirely. Configuration is added in provider order and the file would otherwise win over the environment, so loading
 both would let a stale local file silently override the stack — the drift between the two paths this issue forbids.

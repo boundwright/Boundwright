@@ -21,7 +21,7 @@ public static class LocalSettingsFileExtensions
     public const string FileName = "appsettings.local.json";
 
     /// <summary>Set to <c>1</c> by the local stack, whose process environment is the only configuration source.</summary>
-    public const string StackMarkerVariable = "FORGEFLEET_DEV_STACK";
+    public const string StackMarkerVariable = "boundwright_DEV_STACK";
 
     public static IConfigurationBuilder AddLocalSettingsFile(this IConfigurationBuilder builder)
     {

@@ -227,7 +227,7 @@ architecture.
 Observed on this machine (Apple Silicon, Docker 29.9.3, buildx v0.38.1):
 
 ```text
-== platforms present in the local OCI archive for forgefleet/gateway:20261201-m0
+== platforms present in the local OCI archive for boundwright/gateway:20261201-m0
   linux/amd64
   linux/arm64
   PASS  linux/amd64 present
@@ -311,7 +311,7 @@ same-container Supervisor has. How the Pod wires the two — and who claims the 
 | Every image runs as non-root                 | `id -u` is `10001` in all three                                                                                                                                                                                |
 | Every flavour carries its runtime            | `dotnet --version` is `11.0.x`; `java --version` starts `openjdk 25.`                                                                                                                                          |
 | The scripting runtime is present             | `python3`, `pip3`, and `node` each answer `--version` in the base — the interpreter SPEC [AC-02](../SPEC.md#201-platform-ac) names, and the one an agent reaches for when a shell one-liner will not do        |
-| Helm can lint and render the platform chart  | `helm lint` and `helm template` against [charts/forgefleet](../charts/forgefleet) succeed as uid 10001 — a version string alone would not prove the binary can do the job                                      |
+| Helm can lint and render the platform chart  | `helm lint` and `helm template` against [charts/boundwright](../charts/boundwright) succeed as uid 10001 — a version string alone would not prove the binary can do the job                                      |
 | The .NET agent can actually build            | `dotnet new console` + `dotnet build` as uid 10001 — `dotnet --version` alone passes on an image whose `/home/agent/.dotnet` is root-owned, which fails the agent's first real build                           |
 | The Java caches are usable                   | `/home/agent/.m2` and `.gradle` exist and are writable as uid 10001                                                                                                                                            |
 | No credential, no provider                   | a scan finds no key material, no `auth.json`, no agent state directory, and **no provider hostname or model id** — and the same scan finds a canary planted in a container, so an empty result means something |

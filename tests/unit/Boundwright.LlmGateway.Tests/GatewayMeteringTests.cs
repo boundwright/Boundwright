@@ -688,8 +688,8 @@ public sealed class GatewayMeteringTests(PostgresGrantFixture fixture) : IAsyncL
         using var response = await agent.PostAsync("/v1/chat/completions", GatewayFactory.ChatRequest());
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-        Assert.True(response.Headers.Contains("X-ForgeFleet-Remaining-Input-Tokens"));
-        Assert.True(response.Headers.Contains("X-ForgeFleet-Remaining-Output-Tokens"));
+        Assert.True(response.Headers.Contains("X-boundwright-Remaining-Input-Tokens"));
+        Assert.True(response.Headers.Contains("X-boundwright-Remaining-Output-Tokens"));
 
         var headers = string.Join("\n", response.Headers.Select(h => $"{h.Key}: {string.Join(",", h.Value)}"));
         Assert.DoesNotContain(GatewayFactory.ProviderApiKey, headers, StringComparison.Ordinal);

@@ -13,7 +13,7 @@ public sealed class ConsoleServingTests
     [Fact]
     public async Task The_console_is_served_from_the_control_plane_origin_without_swallowing_api_404s()
     {
-        var webRoot = Directory.CreateTempSubdirectory("forgefleet-console-");
+        var webRoot = Directory.CreateTempSubdirectory("boundwright-console-");
         try
         {
             await File.WriteAllTextAsync(

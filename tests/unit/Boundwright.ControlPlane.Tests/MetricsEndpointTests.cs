@@ -45,18 +45,18 @@ public sealed class MetricsEndpointTests(PostgresFixture fixture)
         // legitimately differ; it has its own test. SPEC §16.11, AGENTS.md rule 4.
         var durableFamilies = firstBody
             .Split('\n')
-            .Where(line => !line.StartsWith("forgefleet_control_plane_queue_age_seconds", StringComparison.Ordinal))
+            .Where(line => !line.StartsWith("boundwright_control_plane_queue_age_seconds", StringComparison.Ordinal))
             .ToArray();
 
         var durableSecond = secondBody
             .Split('\n')
-            .Where(line => !line.StartsWith("forgefleet_control_plane_queue_age_seconds", StringComparison.Ordinal))
+            .Where(line => !line.StartsWith("boundwright_control_plane_queue_age_seconds", StringComparison.Ordinal))
             .ToArray();
 
         Assert.Equal(durableFamilies, durableSecond);
-        Assert.Contains($"forgefleet_control_plane_runs{{state=\"Running\"}} 3", firstBody, StringComparison.Ordinal);
-        Assert.Contains($"forgefleet_control_plane_command_deliveries{{delivery_status=\"Delivered\"}} 2", firstBody, StringComparison.Ordinal);
-        Assert.Contains("forgefleet_control_plane_events_recorded 5", firstBody, StringComparison.Ordinal);
+        Assert.Contains($"boundwright_control_plane_runs{{state=\"Running\"}} 3", firstBody, StringComparison.Ordinal);
+        Assert.Contains($"boundwright_control_plane_command_deliveries{{delivery_status=\"Delivered\"}} 2", firstBody, StringComparison.Ordinal);
+        Assert.Contains("boundwright_control_plane_events_recorded 5", firstBody, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -72,8 +72,8 @@ public sealed class MetricsEndpointTests(PostgresFixture fixture)
 
         var body = await client.GetStringAsync("/metrics");
 
-        Assert.Contains("forgefleet_control_plane_command_deliveries{delivery_status=\"Delivered\"} 0", body, StringComparison.Ordinal);
-        Assert.Contains("forgefleet_control_plane_command_deliveries{delivery_status=\"Failed\"} 1", body, StringComparison.Ordinal);
+        Assert.Contains("boundwright_control_plane_command_deliveries{delivery_status=\"Delivered\"} 0", body, StringComparison.Ordinal);
+        Assert.Contains("boundwright_control_plane_command_deliveries{delivery_status=\"Failed\"} 1", body, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -119,7 +119,7 @@ public sealed class MetricsEndpointTests(PostgresFixture fixture)
 
         // The age is measured against the host's live clock, so it is the ~600 s wait of the oldest run, not
         // an exact integer; the assertion reads the value out of the exposition rather than matching a string.
-        var age = ReadSingleSample(body, "forgefleet_control_plane_queue_age_seconds");
+        var age = ReadSingleSample(body, "boundwright_control_plane_queue_age_seconds");
         Assert.InRange(age, 590, 610);
     }
 
@@ -133,7 +133,7 @@ public sealed class MetricsEndpointTests(PostgresFixture fixture)
 
         var body = await client.GetStringAsync("/metrics");
 
-        Assert.Equal(0, ReadSingleSample(body, "forgefleet_control_plane_queue_age_seconds"));
+        Assert.Equal(0, ReadSingleSample(body, "boundwright_control_plane_queue_age_seconds"));
     }
 
     [Fact]
@@ -148,8 +148,8 @@ public sealed class MetricsEndpointTests(PostgresFixture fixture)
 
         var body = await client.GetStringAsync("/metrics");
 
-        Assert.Contains("forgefleet_control_plane_command_deliveries{delivery_status=\"Accepted\"} 2", body, StringComparison.Ordinal);
-        Assert.Contains("forgefleet_control_plane_command_deliveries{delivery_status=\"Rejected\"} 1", body, StringComparison.Ordinal);
+        Assert.Contains("boundwright_control_plane_command_deliveries{delivery_status=\"Accepted\"} 2", body, StringComparison.Ordinal);
+        Assert.Contains("boundwright_control_plane_command_deliveries{delivery_status=\"Rejected\"} 1", body, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -165,8 +165,8 @@ public sealed class MetricsEndpointTests(PostgresFixture fixture)
         // The lease store writes EndedAt = ExpiresAt for an expiry and the release instant for a release;
         // the metric must keep them apart rather than counting every ended lease as an expiration.
         // SPEC §16.11, §19.2, ADR-0021.
-        Assert.Contains($"forgefleet_control_plane_lease_ends_total{{lease_end_reason=\"Expired\"}} 4", body, StringComparison.Ordinal);
-        Assert.Contains($"forgefleet_control_plane_lease_ends_total{{lease_end_reason=\"Released\"}} 1", body, StringComparison.Ordinal);
+        Assert.Contains($"boundwright_control_plane_lease_ends_total{{lease_end_reason=\"Expired\"}} 4", body, StringComparison.Ordinal);
+        Assert.Contains($"boundwright_control_plane_lease_ends_total{{lease_end_reason=\"Released\"}} 1", body, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -183,10 +183,10 @@ public sealed class MetricsEndpointTests(PostgresFixture fixture)
         // Only the completed run is measured: one run in the +Inf bucket, and none below a 60-second bound
         // because its lag is 60 s. An unfinished reclaim contributes to no bucket, so it is never rendered as
         // a 0-second lag. SPEC §16.11, LC-13.
-        Assert.Contains("forgefleet_control_plane_cleanup_lag_seconds_bucket{le=\"60\"} 1", body, StringComparison.Ordinal);
-        Assert.Contains("forgefleet_control_plane_cleanup_lag_seconds_bucket{le=\"+Inf\"} 1", body, StringComparison.Ordinal);
-        Assert.Contains("forgefleet_control_plane_cleanup_lag_seconds_count 1", body, StringComparison.Ordinal);
-        Assert.Contains("forgefleet_control_plane_cleanup_lag_seconds_sum 60", body, StringComparison.Ordinal);
+        Assert.Contains("boundwright_control_plane_cleanup_lag_seconds_bucket{le=\"60\"} 1", body, StringComparison.Ordinal);
+        Assert.Contains("boundwright_control_plane_cleanup_lag_seconds_bucket{le=\"+Inf\"} 1", body, StringComparison.Ordinal);
+        Assert.Contains("boundwright_control_plane_cleanup_lag_seconds_count 1", body, StringComparison.Ordinal);
+        Assert.Contains("boundwright_control_plane_cleanup_lag_seconds_sum 60", body, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -204,12 +204,12 @@ public sealed class MetricsEndpointTests(PostgresFixture fixture)
 
         var body = await client.GetStringAsync("/metrics");
 
-        Assert.Contains("forgefleet_control_plane_cleanup_lag_seconds_bucket{le=\"60\"} 1", body, StringComparison.Ordinal);
-        Assert.Contains("forgefleet_control_plane_cleanup_lag_seconds_bucket{le=\"300\"} 2", body, StringComparison.Ordinal);
-        Assert.Contains("forgefleet_control_plane_cleanup_lag_seconds_bucket{le=\"900\"} 3", body, StringComparison.Ordinal);
-        Assert.Contains("forgefleet_control_plane_cleanup_lag_seconds_bucket{le=\"3600\"} 3", body, StringComparison.Ordinal);
-        Assert.Contains("forgefleet_control_plane_cleanup_lag_seconds_bucket{le=\"+Inf\"} 3", body, StringComparison.Ordinal);
-        Assert.Contains("forgefleet_control_plane_cleanup_lag_seconds_count 3", body, StringComparison.Ordinal);
+        Assert.Contains("boundwright_control_plane_cleanup_lag_seconds_bucket{le=\"60\"} 1", body, StringComparison.Ordinal);
+        Assert.Contains("boundwright_control_plane_cleanup_lag_seconds_bucket{le=\"300\"} 2", body, StringComparison.Ordinal);
+        Assert.Contains("boundwright_control_plane_cleanup_lag_seconds_bucket{le=\"900\"} 3", body, StringComparison.Ordinal);
+        Assert.Contains("boundwright_control_plane_cleanup_lag_seconds_bucket{le=\"3600\"} 3", body, StringComparison.Ordinal);
+        Assert.Contains("boundwright_control_plane_cleanup_lag_seconds_bucket{le=\"+Inf\"} 3", body, StringComparison.Ordinal);
+        Assert.Contains("boundwright_control_plane_cleanup_lag_seconds_count 3", body, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -224,9 +224,9 @@ public sealed class MetricsEndpointTests(PostgresFixture fixture)
 
         var body = await client.GetStringAsync("/metrics");
 
-        Assert.Contains("forgefleet_control_plane_runs{state=\"Running\"} 1", body, StringComparison.Ordinal);
-        Assert.Contains("forgefleet_control_plane_runs{state=\"Pending\"} 0", body, StringComparison.Ordinal);
-        Assert.Contains("forgefleet_control_plane_runs{state=\"Finished\"} 0", body, StringComparison.Ordinal);
+        Assert.Contains("boundwright_control_plane_runs{state=\"Running\"} 1", body, StringComparison.Ordinal);
+        Assert.Contains("boundwright_control_plane_runs{state=\"Pending\"} 0", body, StringComparison.Ordinal);
+        Assert.Contains("boundwright_control_plane_runs{state=\"Finished\"} 0", body, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -239,8 +239,8 @@ public sealed class MetricsEndpointTests(PostgresFixture fixture)
 
         var body = await client.GetStringAsync("/metrics");
 
-        Assert.Contains("forgefleet_control_plane_cleanup_status{cleanup_status=\"Succeeded\"} 0", body, StringComparison.Ordinal);
-        Assert.Contains("forgefleet_control_plane_cleanup_status{cleanup_status=\"Failed\"} 1", body, StringComparison.Ordinal);
+        Assert.Contains("boundwright_control_plane_cleanup_status{cleanup_status=\"Succeeded\"} 0", body, StringComparison.Ordinal);
+        Assert.Contains("boundwright_control_plane_cleanup_status{cleanup_status=\"Failed\"} 1", body, StringComparison.Ordinal);
     }
 
     private static async Task SeedAsync(PostgresFixture fixture, int runs, int deliveries, int events)

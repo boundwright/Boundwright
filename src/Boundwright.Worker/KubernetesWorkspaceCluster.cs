@@ -27,7 +27,7 @@ namespace Boundwright.Worker;
 /// </remarks>
 public sealed class KubernetesWorkspaceCluster : IWorkspaceCluster
 {
-    private const string FieldManager = "forgefleet-worker";
+    private const string FieldManager = "boundwright-worker";
 
     private readonly IKubernetes client;
     private readonly string? storageClass;

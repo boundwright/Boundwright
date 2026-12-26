@@ -7,7 +7,7 @@
 # the repository root, not to the caller's directory.
 ROOT := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 
-VM_NAME ?= forgefleet
+VM_NAME ?= boundwright
 VM_CONFIG ?= infrastructure/local/lima.yaml
 LOCAL_PORT ?= 16443
 K := limactl shell $(VM_NAME) sudo k3s kubectl
@@ -24,7 +24,7 @@ K := limactl shell $(VM_NAME) sudo k3s kubectl
 vm-create:
 	limactl start --name=$(VM_NAME) $(VM_CONFIG)
 
-# Install (or refresh) the `forgefleet` kubectl context and open the tunnel it
+# Install (or refresh) the `boundwright` kubectl context and open the tunnel it
 # needs. After this a bare `kubectl` targets the VM; no per-command KUBECONFIG.
 # Safe to re-run; it does not disturb other contexts.
 kubeconfig:
@@ -105,7 +105,7 @@ supervisor-image-check:
 # Build the Worker image from the repository root, because its Dockerfile names a second build context (`repo=`) and its
 # default context is images/worker (SPEC §6.1, #76). Docker only; no registry.
 worker-image-check:
-	docker buildx build --build-context repo=. --tag forgefleet/worker:local images/worker
+	docker buildx build --build-context repo=. --tag boundwright/worker:local images/worker
 
 # Render the Worker chart and compare its ClusterRole with the permissions the Worker proves at startup, then remove one
 # verb from the rendered Role and require the comparison to fail. helm, ruby, and bash only; no cluster, no credential.
@@ -160,13 +160,13 @@ dev-stack-reset:
 # cannot be read: a silent fallback would try a known default against a database that rejected it.
 DEV_PASSWORD_FILE ?= $(ROOT)/.dev/postgres-password
 # The documented default when no stack has run: the throwaway password a bare `docker compose up -d` uses.
-DEV_PASSWORD ?= $(if $(wildcard $(DEV_PASSWORD_FILE)),$(shell cat $(DEV_PASSWORD_FILE)),forgefleet)
-DEV_CONNECTION ?= Host=127.0.0.1;Port=54318;Database=forgefleet;Username=forgefleet;Password=$(DEV_PASSWORD)
-# FORGEFLEET_DEV_STACK=1 is what the host's settings loader reads to skip appsettings.local.json. Without it, a
+DEV_PASSWORD ?= $(if $(wildcard $(DEV_PASSWORD_FILE)),$(shell cat $(DEV_PASSWORD_FILE)),boundwright)
+DEV_CONNECTION ?= Host=127.0.0.1;Port=54318;Database=boundwright;Username=boundwright;Password=$(DEV_PASSWORD)
+# boundwright_DEV_STACK=1 is what the host's settings loader reads to skip appsettings.local.json. Without it, a
 # developer's per-host file wins over DEV_CONNECTION and `make users-provision` writes a user into a different database
 # than the stack reads — which reopens the known-credential path this branch closes. The stack script exports the same
 # marker for its own CLI calls. ADR-0046, ADR-0047.
-DEV_ENV := env FORGEFLEET_DEV_STACK=1 DOTNET_ENVIRONMENT=Development ConnectionStrings__ControlPlane="$(DEV_CONNECTION)" "Logging__LogLevel__Microsoft.EntityFrameworkCore=Warning"
+DEV_ENV := env boundwright_DEV_STACK=1 DOTNET_ENVIRONMENT=Development ConnectionStrings__ControlPlane="$(DEV_CONNECTION)" "Logging__LogLevel__Microsoft.EntityFrameworkCore=Warning"
 # --no-launch-profile: the command needs no launch profile, and `dotnet run` otherwise prints "Using launch settings
 # from …" before the table.
 DEV_USERS := $(DEV_ENV) dotnet run --project $(ROOT)/src/Boundwright.ControlPlane --no-launch-profile -- users
@@ -208,7 +208,7 @@ context:
 
 # kubectl against the VM regardless of the active context.
 kubectl:
-	kubectl --context forgefleet $(ARGS)
+	kubectl --context boundwright $(ARGS)
 
 vm-start:
 	limactl start $(VM_NAME)

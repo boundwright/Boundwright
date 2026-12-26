@@ -1,12 +1,12 @@
 apiVersion: v2
-name: forgefleet-control-plane
+name: boundwright-control-plane
 description: The Control Plane API and the console SPA it serves, one image and one origin.
 type: application
 icon: https://raw.githubusercontent.com/boundwright/Boundwright/main/docs/branding/logo.png
 version: 0.1.0
 appVersion: "0.1.0"
 keywords:
-  - forgefleet
+  - boundwright
   - control-plane
   - console
 home: https://github.com/boundwright/Boundwright

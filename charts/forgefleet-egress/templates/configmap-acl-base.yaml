@@ -13,12 +13,12 @@ allows nor denies anything by position.
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ include "forgefleet-egress.placeholderAclName" . }}
+  name: {{ include "boundwright-egress.placeholderAclName" . }}
   namespace: {{ .Values.namespace }}
   labels:
-    {{- include "forgefleet-egress.labels" . | nindent 4 }}
+    {{- include "boundwright-egress.labels" . | nindent 4 }}
 data:
   00-no-compiled-acls.conf: |
     # No compiled ACL is installed for this proxy. The base policy in squid.conf denies
     # every request; this file exists only so the include glob matches. Written by
-    # charts/forgefleet-egress, do not edit.
+    # charts/boundwright-egress, do not edit.

@@ -28,7 +28,7 @@ it only needs the browser to send it.
 ## Decision
 
 **The login response sets the session as an `HttpOnly` cookie and returns no token.** `POST /v1/auth/login` mints the
-same JWT it always did and writes it into `forgefleet-session`: `HttpOnly`, `SameSite=Lax`, `Path=/`, and `Secure`.
+same JWT it always did and writes it into `boundwright-session`: `HttpOnly`, `SameSite=Lax`, `Path=/`, and `Secure`.
 The console never sees the value. A reload is authenticated by the browser sending the
 cookie back; `GET /v1/auth/me` answers with the actor and project the server read from it, and the console builds its
 session from that.

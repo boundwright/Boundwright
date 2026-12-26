@@ -7,10 +7,10 @@ every call as another identity (ADR-0003, ADR-0025).
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "forgefleet-worker.fullname" . }}
+  name: {{ include "boundwright-worker.fullname" . }}
   namespace: {{ .Values.namespace }}
   labels:
-    {{- include "forgefleet-worker.labels" . | nindent 4 }}
+    {{- include "boundwright-worker.labels" . | nindent 4 }}
 spec:
   replicas: {{ .Values.replicaCount }}
   # One Worker per lease. A rolling update would run two processes that both claim, which the Control Plane fences but
@@ -19,13 +19,13 @@ spec:
     type: Recreate
   selector:
     matchLabels:
-      {{- include "forgefleet-worker.selectorLabels" . | nindent 6 }}
+      {{- include "boundwright-worker.selectorLabels" . | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "forgefleet-worker.labels" . | nindent 8 }}
+        {{- include "boundwright-worker.labels" . | nindent 8 }}
     spec:
-      serviceAccountName: {{ include "forgefleet-worker.fullname" . }}
+      serviceAccountName: {{ include "boundwright-worker.fullname" . }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -35,7 +35,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: worker
-          image: {{ include "forgefleet-worker.image" . | quote }}
+          image: {{ include "boundwright-worker.image" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           env:
             - name: Worker__ControlPlane__BaseUrl

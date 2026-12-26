@@ -16,10 +16,10 @@ scripts/egress/verify-egress-chart.sh asserts each property on the rendered outp
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "forgefleet-egress.fullname" . }}
+  name: {{ include "boundwright-egress.fullname" . }}
   namespace: {{ .Values.namespace }}
   labels:
-    {{- include "forgefleet-egress.labels" . | nindent 4 }}
+    {{- include "boundwright-egress.labels" . | nindent 4 }}
 spec:
   replicas: {{ .Values.replicaCount }}
   # Recreate rather than RollingUpdate: a second proxy must not be allowed to serve a
@@ -29,11 +29,11 @@ spec:
     type: Recreate
   selector:
     matchLabels:
-      {{- include "forgefleet-egress.selectorLabels" . | nindent 6 }}
+      {{- include "boundwright-egress.selectorLabels" . | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "forgefleet-egress.selectorLabels" . | nindent 8 }}
+        {{- include "boundwright-egress.selectorLabels" . | nindent 8 }}
       annotations:
         # Restart the pod when the base configuration changes: the config is a ConfigMap
         # mount, which Kubernetes does not otherwise refresh into a running process.
@@ -92,7 +92,7 @@ spec:
       volumes:
         - name: base-config
           configMap:
-            name: {{ include "forgefleet-egress.fullname" . }}-config
+            name: {{ include "boundwright-egress.fullname" . }}-config
         - name: compiled-acls
           {{- /*
           A projected volume with two sources: the always-present placeholder and, when a
@@ -103,7 +103,7 @@ spec:
           projected:
             sources:
               - configMap:
-                  name: {{ include "forgefleet-egress.placeholderAclName" . }}
+                  name: {{ include "boundwright-egress.placeholderAclName" . }}
               {{- if .Values.compiledAcls.configMapName }}
               - configMap:
                   name: {{ .Values.compiledAcls.configMapName }}

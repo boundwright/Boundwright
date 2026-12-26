@@ -6,11 +6,11 @@ its own allow rules, and nothing else edits them.
 The selector labels are a separate, immutable subset: a Deployment's selector cannot be
 changed after creation, so it must not carry a version.
 */}}
-{{- define "forgefleet-egress.name" -}}
+{{- define "boundwright-egress.name" -}}
 {{- .Chart.Name | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
-{{- define "forgefleet-egress.fullname" -}}
+{{- define "boundwright-egress.fullname" -}}
 {{- if contains .Chart.Name .Release.Name -}}
 {{- .Release.Name | trunc 63 | trimSuffix "-" -}}
 {{- else -}}
@@ -18,14 +18,14 @@ changed after creation, so it must not carry a version.
 {{- end -}}
 {{- end -}}
 
-{{- define "forgefleet-egress.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "forgefleet-egress.name" . }}
+{{- define "boundwright-egress.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "boundwright-egress.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/component: egress-proxy
 {{- end -}}
 
-{{- define "forgefleet-egress.labels" -}}
-{{ include "forgefleet-egress.selectorLabels" . }}
+{{- define "boundwright-egress.labels" -}}
+{{ include "boundwright-egress.selectorLabels" . }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }}
 {{- with .Values.commonLabels }}
@@ -38,6 +38,6 @@ The chart-owned ACL file that guarantees the include directory is never empty. S
 a glob that matches nothing as a fatal configuration error, so mounting an absent or empty
 ConfigMap without this placeholder would crash the proxy instead of leaving it denying.
 */}}
-{{- define "forgefleet-egress.placeholderAclName" -}}
-{{ include "forgefleet-egress.fullname" . }}-acl-base
+{{- define "boundwright-egress.placeholderAclName" -}}
+{{ include "boundwright-egress.fullname" . }}-acl-base
 {{- end -}}

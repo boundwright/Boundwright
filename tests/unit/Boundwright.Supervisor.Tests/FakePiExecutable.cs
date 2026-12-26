@@ -34,8 +34,8 @@ internal sealed class FakePiExecutable : IDisposable
             printf '%s\n' "${PI_CODING_AGENT_DIR:-}" > "$OBS/agent-dir.txt"
             env > "$OBS/env.txt"
             cp "$PI_CODING_AGENT_DIR/models.json" "$OBS/models.json"
-            if [ "{{(options.ConsumeSteerKeyFile ? "1" : "0")}}" = "1" ] && [ -n "${FORGEFLEET_STEER_KEY_FILE:-}" ]; then
-              rm -f "$FORGEFLEET_STEER_KEY_FILE"
+            if [ "{{(options.ConsumeSteerKeyFile ? "1" : "0")}}" = "1" ] && [ -n "${boundwright_STEER_KEY_FILE:-}" ]; then
+              rm -f "$boundwright_STEER_KEY_FILE"
             fi
             : > "$OBS/started.txt"
 

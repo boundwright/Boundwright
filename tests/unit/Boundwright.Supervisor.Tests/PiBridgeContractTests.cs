@@ -189,7 +189,7 @@ public sealed class PiBridgeContractTests(BridgeFixture bridge) : IClassFixture<
             var extension = Array.IndexOf(arguments, "-e");
             Assert.True(extension >= 0, $"Pi was not started with -e over the bridge: {string.Join(' ', arguments)}");
             Assert.Equal(shippedPath, arguments[extension + 1]);
-            Assert.Contains("FORGEFLEET_STEER_KEY_FILE=", pi.Environment(), StringComparison.Ordinal);
+            Assert.Contains("boundwright_STEER_KEY_FILE=", pi.Environment(), StringComparison.Ordinal);
         }
         finally
         {

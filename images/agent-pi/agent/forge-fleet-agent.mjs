@@ -12,7 +12,7 @@
 // address, the start-frame allowlist, and the process-group reaper exist once.
 
 import { startBridge } from './listener.mjs';
-import forgeFleetSteer from './steer.mjs';
+import boundwrightSteer from './steer.mjs';
 import { readFileSync } from 'node:fs';
 
 function log(message) {
@@ -44,4 +44,4 @@ switch (command) {
     process.exitCode = 2;
 }
 
-export { forgeFleetSteer };
+export { boundwrightSteer };

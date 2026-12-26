@@ -208,20 +208,20 @@ public static class GatewayEndpoints
 
         if (outcome.RequestId is { } requestId)
         {
-            context.Response.Headers["X-ForgeFleet-Request-Id"] = requestId;
+            context.Response.Headers["X-boundwright-Request-Id"] = requestId;
         }
 
         // Budget the caller still has is safe to report and lets an agent slow down before it is
         // refused. Nothing here identifies the provider or its credential. SPEC LLM-03.
         if (outcome.RemainingInputTokens is { } remainingInput)
         {
-            context.Response.Headers["X-ForgeFleet-Remaining-Input-Tokens"] =
+            context.Response.Headers["X-boundwright-Remaining-Input-Tokens"] =
                 remainingInput.ToString(CultureInfo.InvariantCulture);
         }
 
         if (outcome.RemainingOutputTokens is { } remainingOutput)
         {
-            context.Response.Headers["X-ForgeFleet-Remaining-Output-Tokens"] =
+            context.Response.Headers["X-boundwright-Remaining-Output-Tokens"] =
                 remainingOutput.ToString(CultureInfo.InvariantCulture);
         }
 
@@ -237,7 +237,7 @@ public static class GatewayEndpoints
                 error = new
                 {
                     message = outcome.Body,
-                    type = "forgefleet_gateway",
+                    type = "boundwright_gateway",
                     code = outcome.Denial.ToString(),
                     requestId = outcome.RequestId,
                 },

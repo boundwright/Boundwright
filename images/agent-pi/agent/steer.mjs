@@ -12,12 +12,12 @@ import { createServer } from "node:http";
 import { LOOPBACK } from "./loopback.mjs";
 
 const MAX_BODY_BYTES = 64 * 1024;
-const DEFAULT_KEY_HEADER = "x-forgefleet-steer-key";
-const KEY_HEADER = (process.env.FORGEFLEET_STEER_KEY_HEADER || DEFAULT_KEY_HEADER).toLowerCase();
+const DEFAULT_KEY_HEADER = "x-boundwright-steer-key";
+const KEY_HEADER = (process.env.boundwright_STEER_KEY_HEADER || DEFAULT_KEY_HEADER).toLowerCase();
 const VERSION = "1.0.0";
 
 function readAttemptKey() {
-  const path = process.env.FORGEFLEET_STEER_KEY_FILE;
+  const path = process.env.boundwright_STEER_KEY_FILE;
   if (!path) return null;
 
   try {
@@ -71,8 +71,8 @@ function readJson(request) {
   });
 }
 
-export default function forgeFleetSteer(pi) {
-  const port = Number.parseInt(process.env.FORGEFLEET_STEER_PORT ?? "", 10);
+export default function boundwrightSteer(pi) {
+  const port = Number.parseInt(process.env.boundwright_STEER_PORT ?? "", 10);
   const key = readAttemptKey();
   if (!Number.isInteger(port) || port <= 0 || port > 65535 || !key) return;
 

@@ -108,7 +108,7 @@ A claimed run now has a namespace, a PVC, a quota, limits, and default-deny netw
 runs, created from a fixed template and deleted with a recorded cleanup. The Worker is the party with the
 cluster authority, so its RBAC must include `get`/`create`/`update`/`delete` on namespaces, `get`/`create`/`update`
 on the namespaced objects, and `get` on the configured StorageClass; the chart that carries them is
-`charts/forgefleet-worker`, and `scripts/worker/verify-worker-rbac.sh` compares it with the Worker's own list. Namespace deletion does not delete registry blobs, so
+`charts/boundwright-worker`, and `scripts/worker/verify-worker-rbac.sh` compares it with the Worker's own list. Namespace deletion does not delete registry blobs, so
 [AC-08](../../SPEC.md#201-platform-ac) is not satisfied by this change, and PVC retention beyond the StorageClass
 reclaim policy is out of scope.
 

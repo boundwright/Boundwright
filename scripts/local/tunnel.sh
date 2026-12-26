@@ -10,7 +10,7 @@
 # is cleared and replaced.
 set -euo pipefail
 
-VM_NAME="${VM_NAME:-forgefleet}"
+VM_NAME="${VM_NAME:-boundwright}"
 LOCAL_PORT="${LOCAL_PORT:-16443}"
 GUEST_PORT="${GUEST_PORT:-6443}"
 SSH_CONFIG="$HOME/.lima/$VM_NAME/ssh.config"

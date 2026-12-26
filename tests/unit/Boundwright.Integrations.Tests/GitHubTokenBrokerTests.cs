@@ -145,7 +145,7 @@ public sealed class GitHubTokenBrokerTests
     /// </summary>
     private static string WriteKey()
     {
-        var directory = Directory.CreateTempSubdirectory("forgefleet-broker-");
+        var directory = Directory.CreateTempSubdirectory("boundwright-broker-");
         var path = Path.Combine(directory.FullName, "app.pem");
         File.WriteAllText(path, TestAppKey.CreatePem());
 

@@ -116,11 +116,11 @@ Homebrew and a current supported macOS are assumed. Do not run agents with real 
 ## 5. Quick smoke test (not a working sandbox)
 
 ```bash
-limactl start --name=forgefleet-smoke --vm-type=vz \
+limactl start --name=boundwright-smoke --vm-type=vz \
   --cpus=4 --memory=8 --disk=50 --mount-none template:k3s
-limactl shell forgefleet-smoke sudo k3s kubectl get nodes
-limactl stop forgefleet-smoke
-limactl delete forgefleet-smoke
+limactl shell boundwright-smoke sudo k3s kubectl get nodes
+limactl stop boundwright-smoke
+limactl delete boundwright-smoke
 ```
 
 The ready-made template exists only to check compatibility. It may include developer conveniences
@@ -198,20 +198,20 @@ to keep standard VM management.
 ### Creating the VM
 
 ```bash
-limactl start --name=forgefleet infrastructure/local/lima.yaml
-limactl shell forgefleet sudo k3s kubectl wait \
+limactl start --name=boundwright infrastructure/local/lima.yaml
+limactl shell boundwright sudo k3s kubectl wait \
   --for=condition=Ready node --all --timeout=180s
-limactl shell forgefleet sudo k3s kubectl get pods -A
+limactl shell boundwright sudo k3s kubectl get pods -A
 ```
 
-To start an existing instance again: `limactl start forgefleet`. Changing the YAML in Git does not
+To start an existing instance again: `limactl start boundwright`. Changing the YAML in Git does not
 apply automatically to an existing VM; use `limactl edit` or a controlled recreate after a backup.
 
 ## 7. Makefile
 
 The targets live in the repository root [Makefile](../../Makefile), which is the single source of
 truth; it is not reproduced here, because a copy in a document drifts from the real file the first
-time either changes. `VM_NAME` (default `forgefleet`), `VM_CONFIG`, and `LOCAL_PORT` are overridable
+time either changes. `VM_NAME` (default `boundwright`), `VM_CONFIG`, and `LOCAL_PORT` are overridable
 on the command line.
 
 ```bash
@@ -233,9 +233,9 @@ adds the bootstrap-level targets that are not part of this guide.
 By default the Kubernetes API is used inside the VM:
 
 ```bash
-limactl shell forgefleet sudo k3s kubectl get namespaces
-limactl shell forgefleet sudo k3s kubectl get nodes -o wide
-limactl shell forgefleet sudo journalctl -u k3s -n 100 --no-pager
+limactl shell boundwright sudo k3s kubectl get namespaces
+limactl shell boundwright sudo k3s kubectl get nodes -o wide
+limactl shell boundwright sudo journalctl -u k3s -n 100 --no-pager
 ```
 
 ### Host kubectl and UI tools
@@ -244,11 +244,11 @@ The VM publishes no ports on purpose (§6), so a host `kubectl` reaches the API 
 local-forward. Two targets do this without any per-command environment variable:
 
 ```bash
-make kubeconfig   # install the `forgefleet` context and open the tunnel it needs
+make kubeconfig   # install the `boundwright` context and open the tunnel it needs
 make tunnel       # re-open only the tunnel, after a VM restart
 ```
 
-`make kubeconfig` writes `~/.kube/boundwright.yaml` and merges a `forgefleet` context into
+`make kubeconfig` writes `~/.kube/boundwright.yaml` and merges a `boundwright` context into
 `~/.kube/config`, so a bare `kubectl` targets the VM while other contexts (microk8s, etc.) are
 preserved:
 
@@ -348,7 +348,7 @@ LimitRange, and Pod Security Admission labels. Example, **for ordinary agent wor
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: forgefleet-sandbox-test
+  name: boundwright-sandbox-test
   labels:
     pod-security.kubernetes.io/enforce: restricted
     pod-security.kubernetes.io/audit: restricted
@@ -358,7 +358,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: default-deny
-  namespace: forgefleet-sandbox-test
+  namespace: boundwright-sandbox-test
 spec:
   podSelector: {}
   policyTypes:
@@ -388,7 +388,7 @@ through direct connections, DNS tunnels, or node-local services. `HTTP_PROXY` / 
 convenience, not a security boundary. Registry pulls are performed by containerd on the node and
 therefore need a separate policy.
 
-The proxy chart exists: [charts/forgefleet-egress](../../charts/forgefleet-egress/README.md)
+The proxy chart exists: [charts/boundwright-egress](../../charts/boundwright-egress/README.md)
 installs a deny-by-default Squid into `platform` with the allow rules for its own pod. Render and
 check it without a cluster:
 
@@ -455,10 +455,10 @@ it is the trust domain the cluster calls out to, not a workload inside it (SPEC 
 | Component | Where | How |
 | --- | --- | --- |
 | PostgreSQL, Control Plane + console, LLM Gateway | host | `make dev-stack` |
-| Platform foundation (namespaces, Pod Security, quota, default-deny) | cluster | `charts/forgefleet` |
-| Worker + its ServiceAccount and RBAC | cluster | `charts/forgefleet-worker` |
+| Platform foundation (namespaces, Pod Security, quota, default-deny) | cluster | `charts/boundwright` |
+| Worker + its ServiceAccount and RBAC | cluster | `charts/boundwright-worker` |
 | Agent Job, one per attempt | cluster | created by the Worker from a fixed template |
-| Egress proxy | cluster when its image runs | `charts/forgefleet-egress`, `INSTALL_EGRESS=true` |
+| Egress proxy | cluster when its image runs | `charts/boundwright-egress`, `INSTALL_EGRESS=true` |
 
 ```bash
 make dev-stack                 # the host half: database, Control Plane, Gateway, console

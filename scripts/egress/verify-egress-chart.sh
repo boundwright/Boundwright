@@ -25,10 +25,10 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-chart="$repo_root/charts/forgefleet-egress"
+chart="$repo_root/charts/boundwright-egress"
 release="egress-check"
 workdir="$(mktemp -d)"
-container="forgefleet-egress-verify"
+container="boundwright-egress-verify"
 
 cleanup() {
   docker rm -f "$container" >/dev/null 2>&1 || true
@@ -172,14 +172,14 @@ body = [l.strip() for l in conf.splitlines() if l.strip() and not l.strip().star
 assert body[-1] == "http_access deny all", body[-3:]
 assert "http_access allow" not in conf, "a blanket allow in the base config"
 assert "include /etc/squid/acl.d/*.conf" in conf
-assert "http_access deny !forgefleet_connect" in conf, "CONNECT must be mandatory"
+assert "http_access deny !boundwright_connect" in conf, "CONNECT must be mandatory"
 '
 
 assert "the base config refuses IP literals and prohibited ranges before any allow" '
 import json, sys
 docs = [d for d in json.load(open(sys.argv[1])) if d]
 conf = [d for d in docs if d["kind"] == "ConfigMap" and "squid.conf" in d["data"]][0]["data"]["squid.conf"]
-for needle in ("dstdom_regex", "acl forgefleet_private dst", "169.254.0.0/16"):
+for needle in ("dstdom_regex", "acl boundwright_private dst", "169.254.0.0/16"):
     assert needle in conf, needle
 '
 

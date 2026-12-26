@@ -6,13 +6,13 @@
 # rather than a compiled-in constant.
 #
 # Provider endpoints are listed because an agent must never reach a model API
-# directly: it talks to the ForgeFleet LLM Gateway, which holds the key and enforces
+# directly: it talks to the boundwright LLM Gateway, which holds the key and enforces
 # budget (docs/egress-profiles.md §10, SPEC §15). Exempting a provider here would
 # bypass metering entirely, so the provider you actually use is denied, not omitted.
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: forgefleet-egress-limits
+  name: boundwright-egress-limits
   namespace: platform
 data:
   limits.yaml: |

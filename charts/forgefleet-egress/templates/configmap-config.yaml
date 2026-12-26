@@ -9,10 +9,10 @@ knob.
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ include "forgefleet-egress.fullname" . }}-config
+  name: {{ include "boundwright-egress.fullname" . }}-config
   namespace: {{ .Values.namespace }}
   labels:
-    {{- include "forgefleet-egress.labels" . | nindent 4 }}
+    {{- include "boundwright-egress.labels" . | nindent 4 }}
 data:
   squid.conf: |
     {{- .Files.Get "files/squid.conf" | nindent 4 }}

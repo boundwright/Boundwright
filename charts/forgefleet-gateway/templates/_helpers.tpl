@@ -2,11 +2,11 @@
 Labels shared by every object in this chart. The selector labels are a separate, immutable subset, so
 a future Deployment can use them without carrying a chart version.
 */}}
-{{- define "forgefleet-gateway.name" -}}
+{{- define "boundwright-gateway.name" -}}
 {{- .Chart.Name | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
-{{- define "forgefleet-gateway.fullname" -}}
+{{- define "boundwright-gateway.fullname" -}}
 {{- if contains .Chart.Name .Release.Name -}}
 {{- .Release.Name | trunc 63 | trimSuffix "-" -}}
 {{- else -}}
@@ -14,18 +14,18 @@ a future Deployment can use them without carrying a chart version.
 {{- end -}}
 {{- end -}}
 
-{{- define "forgefleet-gateway.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "forgefleet-gateway.name" . }}
+{{- define "boundwright-gateway.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "boundwright-gateway.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/component: llm-gateway
 {{- end -}}
 
-{{- define "forgefleet-gateway.labels" -}}
-{{ include "forgefleet-gateway.selectorLabels" . }}
+{{- define "boundwright-gateway.labels" -}}
+{{ include "boundwright-gateway.selectorLabels" . }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }}
 {{- with .Values.commonLabels }}
-{{- include "forgefleet-gateway.validateLabels" . -}}
+{{- include "boundwright-gateway.validateLabels" . -}}
 {{ toYaml . }}
 {{- end }}
 {{- end -}}
@@ -36,7 +36,7 @@ boolean label value would render an unquoted YAML scalar that Kubernetes cannot 
 `map[string]string`. A numeric namespace is refused for the same reason; a label value is refused
 rather than coerced so a `--set-json` typo does not silently become a different label.
 */}}
-{{- define "forgefleet-gateway.validateLabels" -}}
+{{- define "boundwright-gateway.validateLabels" -}}
 {{- $labels := . -}}
 {{- if $labels -}}
 {{- if not (kindIs "map" $labels) -}}
@@ -55,7 +55,7 @@ True when the argument is a DNS-1123 label, the shape a namespace name must have
 passed through raw so a number or a boolean is refused: `--set namespace=123` would otherwise render
 a YAML integer, and the API server rejects that even though the string "123" is a valid label.
 */}}
-{{- define "forgefleet-gateway.validNamespace" -}}
+{{- define "boundwright-gateway.validNamespace" -}}
 {{- $value := . -}}
 {{- if and (kindIs "string" $value) (gt (len $value) 0) (le (len $value) 63) (regexMatch `^[a-z0-9]([-a-z0-9]*[a-z0-9])?$` $value) -}}true{{- end -}}
 {{- end -}}
@@ -65,7 +65,7 @@ True when the argument is an integer in 1..65535. `int` coerces `true` to 1 and 
 443, so the type is checked through its string form before conversion; a typo becomes a render
 failure rather than an in-range port nobody chose.
 */}}
-{{- define "forgefleet-gateway.validPort" -}}
+{{- define "boundwright-gateway.validPort" -}}
 {{- $value := toString . -}}
 {{- if and (regexMatch `^[0-9]+$` $value) (ge (int $value) 1) (le (int $value) 65535) -}}true{{- end -}}
 {{- end -}}
@@ -76,7 +76,7 @@ syntax check, not a routing test: it rejects the malformed value before the API 
 IPv6 branches cover full, compressed, and IPv4-embedded forms; a malformed value returns empty, so
 a caller compares the result with "true" rather than treating a non-empty string as success.
 */}}
-{{- define "forgefleet-gateway.validCidr" -}}
+{{- define "boundwright-gateway.validCidr" -}}
 {{- $value := . -}}
 {{- $hex := `[0-9a-fA-F]{1,4}` -}}
 {{- $octet := `(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])` -}}

@@ -10,7 +10,7 @@
 # egress when the target serves no certificate for an IP literal.
 set -euo pipefail
 
-VM_NAME="${VM_NAME:-forgefleet}"
+VM_NAME="${VM_NAME:-boundwright}"
 POD="forge-egress-check"
 NAMESPACE="${NAMESPACE:-default}"
 

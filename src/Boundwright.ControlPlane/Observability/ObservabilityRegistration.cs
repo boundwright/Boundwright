@@ -28,7 +28,7 @@ public static class ObservabilityRegistration
             .WithTracing(builder =>
             {
                 builder
-                    .SetResourceBuilder(ResourceBuilder.CreateDefault().AddService("forgefleet-control-plane"))
+                    .SetResourceBuilder(ResourceBuilder.CreateDefault().AddService("boundwright-control-plane"))
                     // The request span is what already exists on every endpoint; enriching it rather than
                     // adding a second span keeps one trace per request. SPEC §19.2.
                     .AddAspNetCoreInstrumentation();

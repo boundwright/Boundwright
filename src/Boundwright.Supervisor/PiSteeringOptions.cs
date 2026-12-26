@@ -26,7 +26,7 @@ public sealed class PiSteeringOptions
     public string ExtensionPath { get; set; } = "/opt/boundwright/agent/steer.mjs";
 
     /// <summary>The header carrying the attempt-scoped steer key. The extension rejects a missing or wrong value.</summary>
-    public string KeyHeader { get; set; } = "X-ForgeFleet-Steer-Key";
+    public string KeyHeader { get; set; } = "X-boundwright-Steer-Key";
 
     /// <summary>
     /// How long the startup health check may take. This is separate from <c>SteerTimeout</c>: a slow probe only

@@ -189,7 +189,7 @@ jobs:
       # The Worker image is new in #76. It has no verify script of its own yet, so the gate is that it builds; the action
       # supplies the named `repo` context its Dockerfile copies from.
       - name: Build the Worker image
-        uses: ./.github/actions/build-forgefleet-image
+        uses: ./.github/actions/build-boundwright-image
         with:
           image: images/worker
 
@@ -252,7 +252,7 @@ jobs:
       - name: Build and push the Supervisor
         if: needs.changes.outputs.supervisor == 'true'
         id: build
-        uses: ./.github/actions/build-forgefleet-image
+        uses: ./.github/actions/build-boundwright-image
         with:
           image: images/supervisor
           push: "true"
@@ -321,7 +321,7 @@ jobs:
       - name: Build and push the Worker
         if: needs.changes.outputs.worker == 'true'
         id: build
-        uses: ./.github/actions/build-forgefleet-image
+        uses: ./.github/actions/build-boundwright-image
         with:
           image: images/worker
           push: "true"
@@ -386,7 +386,7 @@ jobs:
 
       - name: Build and push the base
         id: build
-        uses: ./.github/actions/build-forgefleet-image
+        uses: ./.github/actions/build-boundwright-image
         with:
           image: images/agent-pi
           push: "true"
@@ -480,7 +480,7 @@ jobs:
       - name: Build and push ${{ matrix.image }}
         if: matrix.changed == 'true'
         id: build
-        uses: ./.github/actions/build-forgefleet-image
+        uses: ./.github/actions/build-boundwright-image
         with:
           image: ${{ matrix.context }}
           push: "true"

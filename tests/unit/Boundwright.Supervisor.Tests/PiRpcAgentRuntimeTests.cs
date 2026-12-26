@@ -154,7 +154,7 @@ public abstract class PiRpcAgentRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Start_GivesTheChildOnlyTheAllowlistedEnvironment_NotAnInheritedProviderSecret()
     {
-        const string secretName = "FORGEFLEET_TEST_AMBIENT_SECRET";
+        const string secretName = "boundwright_TEST_AMBIENT_SECRET";
         const string secretValue = "must-not-reach-pi";
         Environment.SetEnvironmentVariable(secretName, secretValue);
         using var pi = new FakePiExecutable();
@@ -320,8 +320,8 @@ public abstract class PiRpcAgentRuntimeTests : IAsyncLifetime
             Assert.True(runtime.Capabilities.SupportsImmediateSteering);
             Assert.Contains("-e", pi.Arguments());
             Assert.DoesNotContain(key, string.Join('\n', pi.Arguments()), StringComparison.Ordinal);
-            Assert.Contains("FORGEFLEET_STEER_PORT=", pi.Environment(), StringComparison.Ordinal);
-            Assert.Contains("FORGEFLEET_STEER_KEY_FILE=", pi.Environment(), StringComparison.Ordinal);
+            Assert.Contains("boundwright_STEER_PORT=", pi.Environment(), StringComparison.Ordinal);
+            Assert.Contains("boundwright_STEER_KEY_FILE=", pi.Environment(), StringComparison.Ordinal);
             Assert.DoesNotContain(key, pi.Environment(), StringComparison.Ordinal);
             Assert.DoesNotContain(key, pi.ModelsJson(), StringComparison.Ordinal);
             Assert.False(File.Exists(Path.Combine(pi.AgentDirectory(), "steer-key")));
@@ -367,7 +367,7 @@ public abstract class PiRpcAgentRuntimeTests : IAsyncLifetime
             // The extension must read the same header the adapter sends. A hardcoded name in the package would make
             // every health probe answer 401 for a configured value and silently leave the session queue-only.
             Assert.True(session.Capabilities.SupportsImmediateSteering);
-            Assert.Contains($"FORGEFLEET_STEER_KEY_HEADER={header}", pi.Environment(), StringComparison.Ordinal);
+            Assert.Contains($"boundwright_STEER_KEY_HEADER={header}", pi.Environment(), StringComparison.Ordinal);
 
             var result = await runtime.SteerAsync(
                 session.SessionId,
@@ -523,8 +523,8 @@ public abstract class PiRpcAgentRuntimeTests : IAsyncLifetime
             Assert.False(session.Capabilities.SupportsImmediateSteering);
             Assert.Empty(extension.Requests);
             Assert.DoesNotContain("-e", pi.Arguments());
-            Assert.DoesNotContain("FORGEFLEET_STEER_PORT=", pi.Environment(), StringComparison.Ordinal);
-            Assert.DoesNotContain("FORGEFLEET_STEER_KEY_FILE=", pi.Environment(), StringComparison.Ordinal);
+            Assert.DoesNotContain("boundwright_STEER_PORT=", pi.Environment(), StringComparison.Ordinal);
+            Assert.DoesNotContain("boundwright_STEER_KEY_FILE=", pi.Environment(), StringComparison.Ordinal);
             Assert.False(File.Exists(Path.Combine(pi.AgentDirectory(), "steer-key")));
             var before = pi.Commands().Length;
 
@@ -1041,11 +1041,11 @@ public abstract class PiRpcAgentRuntimeTests : IAsyncLifetime
     [RealPiFact]
     public async Task RealPi_CompletesAPromptThroughTheGateway_WhenTheOptInIsSet()
     {
-        var executable = Environment.GetEnvironmentVariable("FORGEFLEET_PI_EXECUTABLE") ?? "pi";
-        var gateway = RequiredEnvironment("FORGEFLEET_PI_GATEWAY_BASE_URL");
-        var model = RequiredEnvironment("FORGEFLEET_PI_MODEL");
-        var attemptToken = RequiredEnvironment("FORGEFLEET_PI_ATTEMPT_TOKEN");
-        var provider = Environment.GetEnvironmentVariable("FORGEFLEET_PI_PROVIDER") ?? "boundwright";
+        var executable = Environment.GetEnvironmentVariable("boundwright_PI_EXECUTABLE") ?? "pi";
+        var gateway = RequiredEnvironment("boundwright_PI_GATEWAY_BASE_URL");
+        var model = RequiredEnvironment("boundwright_PI_MODEL");
+        var attemptToken = RequiredEnvironment("boundwright_PI_ATTEMPT_TOKEN");
+        var provider = Environment.GetEnvironmentVariable("boundwright_PI_PROVIDER") ?? "boundwright";
         var workspace = Path.Combine(Path.GetTempPath(), $"boundwright-real-pi-{Guid.NewGuid():N}");
         Directory.CreateDirectory(workspace);
 
@@ -1167,7 +1167,7 @@ public abstract class PiRpcAgentRuntimeTests : IAsyncLifetime
     private static string RequiredEnvironment(string name) =>
         Environment.GetEnvironmentVariable(name)
         ?? throw new InvalidOperationException(
-            $"{name} is required when FORGEFLEET_REAL_PI=1; this opt-in test never guesses a credential.");
+            $"{name} is required when boundwright_REAL_PI=1; this opt-in test never guesses a credential.");
 
     private static PiRpcAgentRuntime CreateRuntime(SupervisorRuntimeOptions options) =>
         new(options, NullLogger<PiRpcAgentRuntime>.Instance);
@@ -1285,9 +1285,9 @@ internal sealed class RealPiFactAttribute : FactAttribute
 {
     public RealPiFactAttribute()
     {
-        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("FORGEFLEET_REAL_PI")))
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("boundwright_REAL_PI")))
         {
-            Skip = "Set FORGEFLEET_REAL_PI=1 plus FORGEFLEET_PI_GATEWAY_BASE_URL, FORGEFLEET_PI_MODEL, and FORGEFLEET_PI_ATTEMPT_TOKEN to run against a real Pi and Gateway.";
+            Skip = "Set boundwright_REAL_PI=1 plus boundwright_PI_GATEWAY_BASE_URL, boundwright_PI_MODEL, and boundwright_PI_ATTEMPT_TOKEN to run against a real Pi and Gateway.";
         }
     }
 }

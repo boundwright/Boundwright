@@ -1,4 +1,4 @@
-{{- define "forgefleet-worker.labels" -}}
+{{- define "boundwright-worker.labels" -}}
 app.kubernetes.io/name: {{ .Chart.Name }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
@@ -8,7 +8,7 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }}
 {{- end }}
 {{- end -}}
 
-{{- define "forgefleet-worker.fullname" -}}
+{{- define "boundwright-worker.fullname" -}}
 {{- if contains .Chart.Name .Release.Name -}}
 {{- .Release.Name | trunc 63 | trimSuffix "-" -}}
 {{- else -}}
@@ -16,12 +16,12 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }}
 {{- end -}}
 {{- end -}}
 
-{{- define "forgefleet-worker.selectorLabels" -}}
+{{- define "boundwright-worker.selectorLabels" -}}
 app.kubernetes.io/name: {{ .Chart.Name }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 
-{{- define "forgefleet-worker.image" -}}
+{{- define "boundwright-worker.image" -}}
 {{- $image := .Values.image -}}
 {{- if $image.digest -}}
 {{ $image.repository }}@{{ $image.digest }}

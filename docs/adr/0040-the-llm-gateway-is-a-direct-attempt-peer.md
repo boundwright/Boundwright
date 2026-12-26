@@ -6,7 +6,7 @@
 | **Date**         | 2026-12-09                                                                                                                                                                                                                                                                                                                                                                                               |
 | **Spec**         | [§6.2 What talks to what](../../SPEC.md#62-what-talks-to-what) · [§15 LLM Gateway](../../SPEC.md#15-llm-gateway-and-budget-accounting) · [§17 SEC-03](../../SPEC.md#17-security-and-managed-egress) · [§19 Reliability](../../SPEC.md#19-reliability-data-and-operations) · [§25 Open decisions](../../SPEC.md#25-open-decisions-and-adr-backlog)                                                       |
 | **Related**      | [ADR-0028](0028-worker-workspace-reconciler.md) the attempt namespace template this amends (in part) · [ADR-0024](0024-egress-proxy-chart-and-single-policy.md) one chart per policy · [ADR-0008](0008-attempt-scoped-llm-tokens.md) the attempt token that authenticates the call · [ADR-0011](0011-stateless-services-and-grant-persistence.md) budget state in PostgreSQL                              |
-| **Verification** | [WorkspaceTemplateTests](../../tests/unit/Boundwright.Worker.Tests/WorkspaceTemplateTests.cs) · [WorkspaceObjectRendererTests](../../tests/unit/Boundwright.Worker.Tests/WorkspaceObjectRendererTests.cs) · [verify-gateway-chart.sh](../../scripts/gateway/verify-gateway-chart.sh) · [charts/forgefleet-gateway](../../charts/forgefleet-gateway/README.md)                                        |
+| **Verification** | [WorkspaceTemplateTests](../../tests/unit/Boundwright.Worker.Tests/WorkspaceTemplateTests.cs) · [WorkspaceObjectRendererTests](../../tests/unit/Boundwright.Worker.Tests/WorkspaceObjectRendererTests.cs) · [verify-gateway-chart.sh](../../scripts/gateway/verify-gateway-chart.sh) · [charts/boundwright-gateway](../../charts/boundwright-gateway/README.md)                                        |
 
 ## Context
 
@@ -53,7 +53,7 @@ not just the Gateway, and the template's other required values such as `ReclaimP
 than the template lets the Worker register, claim a run, and then fault the hosted service on configuration the
 gate called valid, which is the drift the "one predicate" comment exists to prevent.
 
-**The Gateway's chart owns its ingress *and* its egress.** `charts/forgefleet-gateway` renders up to three
+**The Gateway's chart owns its ingress *and* its egress.** `charts/boundwright-gateway` renders up to three
 policies: attempt namespaces in, cluster DNS out, and a single provider policy with one rule per
 operator-stated destination. This is the point of
 [§17](../../SPEC.md#17-security-and-managed-egress)'s default-deny: the platform namespace is denied in both
@@ -90,7 +90,7 @@ inter-host path is the worker's outbound control connection" does not allow. The
   Installing it where the Gateway does not run leaves the Gateway mute; the chart cannot tell.
 - The provider destinations are a trust assumption of the install: an over-broad `cidr` is a permitted route the
   chart faithfully renders. The negative controls reject an unconfigured wildcard, not a careless one.
-- The `CONNECT` port allowance in `charts/forgefleet-egress/files/squid.conf` stays 443-only and is unchanged by
+- The `CONNECT` port allowance in `charts/boundwright-egress/files/squid.conf` stays 443-only and is unchanged by
   this decision, because model traffic no longer passes the proxy at all.
 - [ADR-0028](0028-worker-workspace-reconciler.md)'s peer list is superseded in part; its template, naming, and
   lifecycle decisions stand.

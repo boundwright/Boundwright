@@ -13,7 +13,7 @@
 #
 # Build from the repository root:
 #
-#   docker build -f images/control-plane/Dockerfile -t forgefleet/control-plane:local .
+#   docker build -f images/control-plane/Dockerfile -t boundwright/control-plane:local .
 
 # syntax=docker/dockerfile:1
 

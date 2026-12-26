@@ -26,7 +26,7 @@ public sealed partial record WorkspaceLabels
     public const string PodSecurityLevel = "restricted";
 
     /// <summary>Who owns the object. The label the platform chart also sets, so a cluster-wide query finds both.</summary>
-    public const string ManagedBy = "forgefleet";
+    public const string ManagedBy = "boundwright";
 
     private const int MaxLabelValueLength = 63;
     private const int DigestLength = 8;
@@ -45,7 +45,7 @@ public sealed partial record WorkspaceLabels
     public FrozenDictionary<string, string> ToDictionary() =>
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["app.kubernetes.io/name"] = "forgefleet-workspace",
+            ["app.kubernetes.io/name"] = "boundwright-workspace",
             ["app.kubernetes.io/managed-by"] = ManagedBy,
             ["boundwright.io/run-id"] = RunLabel,
             ["boundwright.io/attempt-id"] = AttemptLabel,

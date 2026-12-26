@@ -17,7 +17,7 @@ gateway:
   # {} would admit attempt traffic to unrelated workloads that share the namespace. Every value must be
   # a string; quote a numeric-looking value in `--set-json`, or use `--set-string`.
   podLabels:
-    app.kubernetes.io/name: forgefleet-gateway
+    app.kubernetes.io/name: boundwright-gateway
   # The port the Gateway's Service exposes to attempt namespaces. The image listens on 8080. It must
   # be an integer in 1..65535; a boolean or fractional value is a render failure, not a coercion.
   port: 8080
@@ -28,8 +28,8 @@ attemptNamespaces:
   # coincidental name. There are deliberately no explicit namespace names: attempts are created at
   # runtime, so a static list would be stale before the first run. Every value must be a string.
   matchLabels:
-    app.kubernetes.io/name: forgefleet-workspace
-    app.kubernetes.io/managed-by: forgefleet
+    app.kubernetes.io/name: boundwright-workspace
+    app.kubernetes.io/managed-by: boundwright
 
 # The Gateway's own outbound path. SPEC §6.2 names "the Gateway's own upstream call" as the one route
 # out of the cluster that does not pass the egress proxy, so the rule is required and it belongs to the

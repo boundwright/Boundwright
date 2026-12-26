@@ -64,7 +64,7 @@ public sealed class GatewayService(
 
         // Set before anything is written: a committed response cannot gain a header, and these are
         // the same headers the non-streaming path returns.
-        sink.SetHeader("X-ForgeFleet-Request-Id", requestId);
+        sink.SetHeader("X-boundwright-Request-Id", requestId);
         SetRemainingBudgetHeaders(admitted.ReservedState, sink);
 
         return WithRemainingBudget(
@@ -103,8 +103,8 @@ public sealed class GatewayService(
             ? budget.OutputLimit - budget.CommittedOutputTokens
             : 0;
 
-        sink.SetHeader("X-ForgeFleet-Remaining-Input-Tokens", input.ToString(CultureInfo.InvariantCulture));
-        sink.SetHeader("X-ForgeFleet-Remaining-Output-Tokens", output.ToString(CultureInfo.InvariantCulture));
+        sink.SetHeader("X-boundwright-Remaining-Input-Tokens", input.ToString(CultureInfo.InvariantCulture));
+        sink.SetHeader("X-boundwright-Remaining-Output-Tokens", output.ToString(CultureInfo.InvariantCulture));
     }
 
     /// <summary>

@@ -9,7 +9,7 @@ selector would admit every namespace, so an unset one is a render failure rather
 (SPEC §17 SEC-03).
 */ -}}
 {{- $namespaceValue := required "namespace is required" .Values.namespace -}}
-{{- if ne (include "forgefleet-gateway.validNamespace" $namespaceValue) "true" -}}
+{{- if ne (include "boundwright-gateway.validNamespace" $namespaceValue) "true" -}}
 {{- fail (printf "namespace must be a DNS-1123 label (got %v)" $namespaceValue) -}}
 {{- end -}}
 {{- $namespace := toString $namespaceValue -}}
@@ -18,24 +18,24 @@ selector would admit every namespace, so an unset one is a render failure rather
 {{- if not $gatewayLabels -}}
 {{- fail "gateway.podLabels must name at least one label; an empty pod selector would target every pod in the namespace" -}}
 {{- end -}}
-{{- include "forgefleet-gateway.validateLabels" $gatewayLabels -}}
+{{- include "boundwright-gateway.validateLabels" $gatewayLabels -}}
 {{- $attempt := .Values.attemptNamespaces | default dict -}}
 {{- $attemptLabels := $attempt.matchLabels -}}
 {{- if not $attemptLabels -}}
 {{- fail "attemptNamespaces.matchLabels must name at least one label; an empty namespace selector would admit every namespace" -}}
 {{- end -}}
-{{- include "forgefleet-gateway.validateLabels" $attemptLabels -}}
-{{- if ne (include "forgefleet-gateway.validPort" $gateway.port) "true" -}}
+{{- include "boundwright-gateway.validateLabels" $attemptLabels -}}
+{{- if ne (include "boundwright-gateway.validPort" $gateway.port) "true" -}}
 {{- fail (printf "gateway.port must be an integer between 1 and 65535 (got %v)" $gateway.port) -}}
 {{- end -}}
 {{- $port := int $gateway.port -}}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ include "forgefleet-gateway.fullname" . }}-ingress
+  name: {{ include "boundwright-gateway.fullname" . }}-ingress
   namespace: {{ $namespace | quote }}
   labels:
-    {{- include "forgefleet-gateway.labels" . | nindent 4 }}
+    {{- include "boundwright-gateway.labels" . | nindent 4 }}
 spec:
   podSelector:
     matchLabels:

@@ -164,7 +164,7 @@ public sealed class IssueTokenCommandTests
     /// </summary>
     private static string WriteKey()
     {
-        var directory = Directory.CreateTempSubdirectory("forgefleet-cmd-");
+        var directory = Directory.CreateTempSubdirectory("boundwright-cmd-");
         var path = Path.Combine(directory.FullName, "app.pem");
         File.WriteAllText(path, TestAppKey.CreatePem());
 

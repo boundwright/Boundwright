@@ -37,10 +37,10 @@ dockerfile="$context/Dockerfile"
 pin="$(grep -oE '^ARG PI_VERSION=[^ ]+' "$dockerfile" | cut -d= -f2)"
 agent_pin="$(grep -oE '^ARG FORGE_FLEET_AGENT_VERSION=[^ ]+' "$dockerfile" | cut -d= -f2)"
 
-image_base="forgefleet/agent-pi-base:local"
+image_base="boundwright/agent-pi-base:local"
 image_pi="$image_base"
-image_dotnet="forgefleet/agent-pi-dotnet:verify"
-image_java="forgefleet/agent-pi-java:verify"
+image_dotnet="boundwright/agent-pi-dotnet:verify"
+image_java="boundwright/agent-pi-java:verify"
 
 with_completion=false
 if [[ "${1:-}" == "--with-completion" ]]; then
@@ -246,13 +246,13 @@ cat >"$workdir/helm-chart.sh" <<'HELMCHART'
 # repository's own chart prove the thing an agent needs it for, on the filesystem it will use.
 # The chart is mounted read-only, the way a workspace checkout is.
 set -u
-if helm lint /charts/forgefleet >/tmp/lint.log 2>&1; then
-    echo "lint=0 chart=/charts/forgefleet"
+if helm lint /charts/boundwright >/tmp/lint.log 2>&1; then
+    echo "lint=0 chart=/charts/boundwright"
 else
     echo "lint=$?"
     tail -3 /tmp/lint.log
 fi
-if helm template verify /charts/forgefleet >/tmp/render.log 2>&1; then
+if helm template verify /charts/boundwright >/tmp/render.log 2>&1; then
     grep -q 'kind: Namespace' /tmp/render.log && echo 'rendered=yes' || echo 'rendered=no'
 else
     echo 'rendered=failed'
@@ -324,8 +324,8 @@ key_file="$(mktemp /tmp/boundwright-steer-key-XXXXXX)"
 printf '%s' 'custom-header-probe' > "$key_file"
 chmod 600 "$key_file"
 cat > /tmp/boundwright-steer-harness.mjs <<'HARNESS'
-import forgeFleetSteer from "/opt/boundwright/agent/steer.mjs";
-forgeFleetSteer({ sendUserMessage: () => {}, on: () => {} });
+import boundwrightSteer from "/opt/boundwright/agent/steer.mjs";
+boundwrightSteer({ sendUserMessage: () => {}, on: () => {} });
 setInterval(() => {}, 1000);
 HARNESS
 harness=''
@@ -335,9 +335,9 @@ cleanup() {
     rm -f "$key_file" /tmp/boundwright-steer-harness.mjs
 }
 trap cleanup EXIT
-FORGEFLEET_STEER_PORT="$port" \
-FORGEFLEET_STEER_KEY_FILE="$key_file" \
-FORGEFLEET_STEER_KEY_HEADER="$header" \
+boundwright_STEER_PORT="$port" \
+boundwright_STEER_KEY_FILE="$key_file" \
+boundwright_STEER_KEY_HEADER="$header" \
     node /tmp/boundwright-steer-harness.mjs >/dev/null 2>&1 &
 harness=$!
 status=none
@@ -350,7 +350,7 @@ while [ "$i" -lt 100 ]; do
     sleep 0.05
 done
 default_status="$(curl -s -o /dev/null -w '%{http_code}' --max-time 1 \
-    -H 'x-forgefleet-steer-key: custom-header-probe' "http://127.0.0.1:$port/healthz" 2>/dev/null || true)"
+    -H 'x-boundwright-steer-key: custom-header-probe' "http://127.0.0.1:$port/healthz" 2>/dev/null || true)"
 [ ! -e "$key_file" ] && echo 'key-consumed=yes' || echo 'key-consumed=no'
 echo "custom-header-health=${status:-none}"
 echo "default-header-health=${default_status:-none}"
@@ -449,7 +449,7 @@ echo "== building $image_base"
 docker build --file "$dockerfile" --tag "$image_base" "$context" >/dev/null
 
 for flavour in dotnet java; do
-    image="forgefleet/agent-pi-$flavour:verify"
+    image="boundwright/agent-pi-$flavour:verify"
     echo "== building $image"
     docker build --file "$repo_root/images/agent-pi-$flavour/Dockerfile" \
         --build-arg "BASE_IMAGE=$image_base" --tag "$image" \
@@ -517,14 +517,14 @@ print(probe.getsockname()[1])
 probe.close()
 PY
 )"
-docker rm -f forgefleet-bridge-verify >/dev/null 2>&1 || true
-docker run -d --name forgefleet-bridge-verify \
-    -e "FORGEFLEET_BRIDGE_PORT=$bridge_port" \
-    -e FORGEFLEET_BRIDGE_SHUTDOWN_GRACE_MS=1000 \
+docker rm -f boundwright-bridge-verify >/dev/null 2>&1 || true
+docker run -d --name boundwright-bridge-verify \
+    -e "boundwright_BRIDGE_PORT=$bridge_port" \
+    -e boundwright_BRIDGE_SHUTDOWN_GRACE_MS=1000 \
     --entrypoint /usr/local/bin/boundwright-agent "$image_pi" bridge >/dev/null
 bridge_up=false
 for _ in $(seq 1 60); do
-    if docker logs forgefleet-bridge-verify 2>&1 | grep -q "listening on 127.0.0.1:$bridge_port"; then
+    if docker logs boundwright-bridge-verify 2>&1 | grep -q "listening on 127.0.0.1:$bridge_port"; then
         bridge_up=true
         break
     fi
@@ -533,11 +533,11 @@ done
 if $bridge_up; then
     pass "the bridge started and named 127.0.0.1:${bridge_port} as its address"
 else
-    fail "the bridge did not begin listening: $(docker logs forgefleet-bridge-verify 2>&1 | tr '\n' ';')"
+    fail "the bridge did not begin listening: $(docker logs boundwright-bridge-verify 2>&1 | tr '\n' ';')"
 fi
 # Probe the bridge container's routable address, not 127.0.0.1: from another network namespace loopback is that
 # container's own loopback and refuses for a 0.0.0.0 bind too, so it proves nothing. A wildcard bind answers here.
-bridge_address="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' forgefleet-bridge-verify 2>/dev/null)"
+bridge_address="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' boundwright-bridge-verify 2>/dev/null)"
 outside="$(docker run --rm --entrypoint node "$image_pi" -e "
     const net = require('node:net');
     const socket = net.connect($bridge_port, '$bridge_address');
@@ -549,7 +549,7 @@ if [[ -n "$bridge_address" && "$outside" == "unreachable" ]]; then
 else
     fail "the bridge answered on ${bridge_address:-<no address>}:${bridge_port} from another namespace, so it is not loopback-bound"
 fi
-docker rm -f forgefleet-bridge-verify >/dev/null 2>&1 || true
+docker rm -f boundwright-bridge-verify >/dev/null 2>&1 || true
 
 echo "== the base carries the scripting runtime an agent reaches for"
 for cmd in "python3 --version" "pip3 --version" "node --version" "helm version --short"; do
@@ -567,7 +567,7 @@ done
 echo "== helm can lint and render the platform chart"
 helm_probe="$(run_probe helm-chart "$image_pi")"
 echo "$helm_probe" | sed 's/^/    /'
-if grep -qx 'lint=0 chart=/charts/forgefleet' <<<"$helm_probe"; then
+if grep -qx 'lint=0 chart=/charts/boundwright' <<<"$helm_probe"; then
     pass "helm lint and helm template succeed as uid 10001"
 else
     fail "helm could not lint or render the chart: $(tr '\n' ';' <<<"$helm_probe")"

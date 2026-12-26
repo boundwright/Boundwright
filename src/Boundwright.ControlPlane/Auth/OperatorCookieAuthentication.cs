@@ -15,7 +15,7 @@ public static class OperatorCookieAuthentication
     /// The cookie's name. No <c>__Host-</c> prefix, because that prefix also forbids a <c>Domain</c> and requires the
     /// cookie to be <c>Secure</c>; the name is a plain identifier and the flags below are what matter.
     /// </summary>
-    public const string CookieName = "forgefleet-session";
+    public const string CookieName = "boundwright-session";
 
     /// <summary>
     /// Teaches the existing bearer handler to read the token from the cookie when the request carries no

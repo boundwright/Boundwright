@@ -9,7 +9,7 @@
 # `docker buildx build --platform linux/amd64,linux/arm64` produces one binary per architecture. The repository is a
 # second, named context (`repo`), so `artifacts/` never enters a layer.
 #
-#   docker buildx build --build-context repo=<repository root> -t forgefleet/worker:local images/worker
+#   docker buildx build --build-context repo=<repository root> -t boundwright/worker:local images/worker
 #
 # Base images are pinned by digest (SEC-08); `scripts/m0/check-base-images.sh` reports whether a pin has moved.
 

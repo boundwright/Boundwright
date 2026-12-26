@@ -10,8 +10,8 @@ list the Worker itself holds, so a verb removed here fails a gate rather than a 
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: {{ include "forgefleet-worker.fullname" . }}
+  name: {{ include "boundwright-worker.fullname" . }}
   labels:
-    {{- include "forgefleet-worker.labels" . | nindent 4 }}
+    {{- include "boundwright-worker.labels" . | nindent 4 }}
 rules:
   {{- toYaml .Values.clusterRole.rules | nindent 2 }}

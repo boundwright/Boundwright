@@ -15,7 +15,7 @@
 # /etc/nftables.conf, whose `flush ruleset` would delete kube-router's tables.
 set -euo pipefail
 
-VM_NAME="${VM_NAME:-forgefleet}"
+VM_NAME="${VM_NAME:-boundwright}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RULESET="$HERE/../../infrastructure/local/forge-egress.nft"
 GUEST_PATH="/etc/nftables.d/forge-egress.nft"
@@ -55,6 +55,6 @@ UNIT
 # active `--now` is a no-op and the table would stay as it was — which hides a
 # deleted or edited table behind an "active" unit. A restart runs ExecStart again,
 # and `nft -f` replaces the table by name so re-running does not stack duplicates.
-limactl shell "$VM_NAME" -- bash -lc 'sudo systemctl daemon-reload && sudo systemctl enable forge-egress.service && sudo systemctl restart forge-egress.service' 
+limactl shell "$VM_NAME" -- bash -lc 'sudo systemctl daemon-reload && sudo systemctl enable forge-egress.service && sudo systemctl restart forge-egress.service'
 
 echo "Workload egress allowlist applied from infrastructure/local/forge-egress.nft"

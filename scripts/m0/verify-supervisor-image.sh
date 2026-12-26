@@ -19,7 +19,7 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 context="$repo_root/images/supervisor"
-image="forgefleet/supervisor:verify"
+image="boundwright/supervisor:verify"
 
 multiarch=false
 if [[ "${1:-}" == "--multiarch" ]]; then

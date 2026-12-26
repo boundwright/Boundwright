@@ -20,7 +20,7 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-chart="$repo_root/charts/forgefleet-gateway"
+chart="$repo_root/charts/boundwright-gateway"
 release="gateway-check"
 workdir="$(mktemp -d)"
 trap 'rm -rf "$workdir"' EXIT
@@ -79,8 +79,8 @@ assert {d["kind"] for d in docs} == {"NetworkPolicy"}, sorted({d["kind"] for d i
 # stopped would pass a second, permissive policy rendered beside it.
 names = {d["metadata"]["name"] for d in docs}
 assert names == {
-    "gateway-check-forgefleet-gateway-ingress",
-    "gateway-check-forgefleet-gateway-egress-dns",
+    "gateway-check-boundwright-gateway-ingress",
+    "gateway-check-boundwright-gateway-egress-dns",
 }, names
 
 ingress = [d for d in docs if d["metadata"]["name"].endswith("-ingress")]
@@ -95,7 +95,7 @@ assert p["spec"]["policyTypes"] == ["Ingress"], p["spec"]["policyTypes"]
 # The pod selector names the Gateway, not the namespace. An empty or absent selector would apply
 # the rule to every pod in the Gateway namespace.
 pod_labels = p["spec"]["podSelector"]["matchLabels"]
-assert pod_labels == {"app.kubernetes.io/name": "forgefleet-gateway"}, pod_labels
+assert pod_labels == {"app.kubernetes.io/name": "boundwright-gateway"}, pod_labels
 
 # Exactly one source and no second rule. The only source is a namespaceSelector whose matchLabels
 # are exactly the attempt labels; no podSelector, no ipBlock, and no empty selector.
@@ -110,8 +110,8 @@ ns = src["namespaceSelector"]
 assert set(ns) == {"matchLabels"}, ns
 labels = ns["matchLabels"]
 assert labels == {
-    "app.kubernetes.io/name": "forgefleet-workspace",
-    "app.kubernetes.io/managed-by": "forgefleet",
+    "app.kubernetes.io/name": "boundwright-workspace",
+    "app.kubernetes.io/managed-by": "boundwright",
 }, labels
 assert labels, "empty selector would admit every namespace"
 
@@ -137,8 +137,8 @@ policies = docs
 # document this check selected.
 names = {d["metadata"]["name"] for d in policies}
 assert names == {
-    "gateway-check-forgefleet-gateway-ingress",
-    "gateway-check-forgefleet-gateway-egress-dns",
+    "gateway-check-boundwright-gateway-ingress",
+    "gateway-check-boundwright-gateway-egress-dns",
 }, names
 
 assert not [d for d in policies if d["metadata"]["name"].endswith("-egress-provider")], \
@@ -151,7 +151,7 @@ assert d["metadata"]["namespace"] == "platform", d["metadata"]["namespace"]
 
 # The pod selector names the Gateway, exactly as the ingress policy does. An empty selector would
 # give every pod in the namespace a DNS path.
-assert d["spec"]["podSelector"]["matchLabels"] == {"app.kubernetes.io/name": "forgefleet-gateway"}, \
+assert d["spec"]["podSelector"]["matchLabels"] == {"app.kubernetes.io/name": "boundwright-gateway"}, \
     d["spec"]["podSelector"]
 
 # Egress only, one rule, one peer: cluster DNS. The Gateway resolves its provider through the
@@ -175,16 +175,16 @@ import json, sys
 docs = [d for d in json.load(open(sys.argv[1])) if d]
 names = {d["metadata"]["name"] for d in docs}
 assert names == {
-    "gateway-check-forgefleet-gateway-ingress",
-    "gateway-check-forgefleet-gateway-egress-dns",
-    "gateway-check-forgefleet-gateway-egress-provider",
+    "gateway-check-boundwright-gateway-ingress",
+    "gateway-check-boundwright-gateway-egress-dns",
+    "gateway-check-boundwright-gateway-egress-provider",
 }, names
 
 provider = [d for d in docs if d["metadata"]["name"].endswith("-egress-provider")]
 assert len(provider) == 1, [d["metadata"]["name"] for d in docs]
 d = provider[0]
 assert d["metadata"]["namespace"] == "platform", d["metadata"]["namespace"]
-assert d["spec"]["podSelector"]["matchLabels"] == {"app.kubernetes.io/name": "forgefleet-gateway"}, \
+assert d["spec"]["podSelector"]["matchLabels"] == {"app.kubernetes.io/name": "boundwright-gateway"}, \
     d["spec"]["podSelector"]
 assert d["spec"]["policyTypes"] == ["Egress"], d["spec"]["policyTypes"]
 
@@ -221,16 +221,16 @@ import json, sys
 docs = [d for d in json.load(open(sys.argv[1])) if d]
 names = {d["metadata"]["name"] for d in docs}
 assert names == {
-    "gateway-check-forgefleet-gateway-ingress",
-    "gateway-check-forgefleet-gateway-egress-dns",
-    "gateway-check-forgefleet-gateway-egress-provider",
+    "gateway-check-boundwright-gateway-ingress",
+    "gateway-check-boundwright-gateway-egress-dns",
+    "gateway-check-boundwright-gateway-egress-provider",
 }, names
 
 provider = [d for d in docs if d["metadata"]["name"].endswith("-egress-provider")]
 assert len(provider) == 1, [d["metadata"]["name"] for d in docs]
 d = provider[0]
 assert d["metadata"]["namespace"] == "platform", d["metadata"]["namespace"]
-assert d["spec"]["podSelector"]["matchLabels"] == {"app.kubernetes.io/name": "forgefleet-gateway"}, \
+assert d["spec"]["podSelector"]["matchLabels"] == {"app.kubernetes.io/name": "boundwright-gateway"}, \
     d["spec"]["podSelector"]
 assert d["spec"]["policyTypes"] == ["Egress"], d["spec"]["policyTypes"]
 
@@ -289,7 +289,7 @@ echo "== 4. the namespace and port are configuration"
 if render "$workdir/configured" \
   --set namespace=gateway-b \
   --set gateway.port=9090 \
-  --set-json 'attemptNamespaces.matchLabels={"app.kubernetes.io/name":"forgefleet-workspace","boundwright.io/scope":"attempt"}'; then
+  --set-json 'attemptNamespaces.matchLabels={"app.kubernetes.io/name":"boundwright-workspace","boundwright.io/scope":"attempt"}'; then
   pass "helm template renders a moved Gateway"
 else
   fail "helm template failed for a moved Gateway"
@@ -300,16 +300,16 @@ import json, sys
 docs = [d for d in json.load(open(sys.argv[1])) if d]
 names = {d["metadata"]["name"] for d in docs}
 assert names == {
-    "gateway-check-forgefleet-gateway-ingress",
-    "gateway-check-forgefleet-gateway-egress-dns",
+    "gateway-check-boundwright-gateway-ingress",
+    "gateway-check-boundwright-gateway-egress-dns",
 }, names
 p = next(d for d in docs if d["metadata"]["name"].endswith("-ingress"))
 assert p["metadata"]["namespace"] == "gateway-b", p["metadata"]["namespace"]
 assert all(d["metadata"]["namespace"] == "gateway-b" for d in docs), [d["metadata"]["namespace"] for d in docs]
 src = p["spec"]["ingress"][0]["from"][0]
 assert src["namespaceSelector"]["matchLabels"] == {
-    "app.kubernetes.io/name": "forgefleet-workspace",
-    "app.kubernetes.io/managed-by": "forgefleet",
+    "app.kubernetes.io/name": "boundwright-workspace",
+    "app.kubernetes.io/managed-by": "boundwright",
     "boundwright.io/scope": "attempt",
 }, src["namespaceSelector"]["matchLabels"]
 assert p["spec"]["ingress"][0]["ports"] == [{"protocol": "TCP", "port": 9090}], p["spec"]["ingress"][0]["ports"]
@@ -437,7 +437,7 @@ control "an extra permissive policy nobody asked for (would widen the Gateway's 
 docs.append({
     "apiVersion": "networking.k8s.io/v1",
     "kind": "NetworkPolicy",
-    "metadata": {"name": "gateway-check-forgefleet-gateway-monitoring", "namespace": "platform"},
+    "metadata": {"name": "gateway-check-boundwright-gateway-monitoring", "namespace": "platform"},
     "spec": {
         "podSelector": {},
         "policyTypes": ["Ingress"],
@@ -452,7 +452,7 @@ docs.append({
     "kind": "NetworkPolicy",
     "metadata": {"name": "gateway-check-egress-provider", "namespace": "platform"},
     "spec": {
-        "podSelector": {"matchLabels": {"app.kubernetes.io/name": "forgefleet-gateway"}},
+        "podSelector": {"matchLabels": {"app.kubernetes.io/name": "boundwright-gateway"}},
         "policyTypes": ["Egress"],
         "egress": [{"to": [{"ipBlock": {"cidr": "0.0.0.0/0"}}],
                     "ports": [{"protocol": "TCP", "port": 443}]}],
@@ -464,7 +464,7 @@ control "an extra permissive policy on the IPv4-embedded IPv6 render" '
 docs.append({
     "apiVersion": "networking.k8s.io/v1",
     "kind": "NetworkPolicy",
-    "metadata": {"name": "gateway-check-forgefleet-gateway-ffff", "namespace": "platform"},
+    "metadata": {"name": "gateway-check-boundwright-gateway-ffff", "namespace": "platform"},
     "spec": {
         "podSelector": {},
         "policyTypes": ["Ingress"],

@@ -5,7 +5,7 @@ public sealed class TemporaryPrivateKey : IDisposable
 {
     public TemporaryPrivateKey(string pem, UnixFileMode mode = UnixFileMode.UserRead | UnixFileMode.UserWrite)
     {
-        Directory = System.IO.Directory.CreateTempSubdirectory("forgefleet-key-");
+        Directory = System.IO.Directory.CreateTempSubdirectory("boundwright-key-");
         Path = System.IO.Path.Combine(Directory.FullName, "app.pem");
         File.WriteAllText(Path, pem);
 

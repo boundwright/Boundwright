@@ -9,7 +9,7 @@
 # scripts/m0/verify-agent-image.sh does that, and .github/workflows/agent-images.yml does it in a
 # first job. A flavour never copies from this file.
 #
-#   docker build --tag forgefleet/agent-pi-base:local images/agent-pi
+#   docker build --tag boundwright/agent-pi-base:local images/agent-pi
 #
 # Multi-architecture by construction: TARGETARCH selects the runtime artifacts, so
 # `docker buildx build --platform linux/amd64,linux/arm64` yields one image per architecture. Both
@@ -53,7 +53,7 @@ ARG GH_SHA256_AMD64=1bbab1a7006c882dcfb729ea48dd592958b0a681b38da26692018f941955
 ARG GH_SHA256_ARM64=b661012cb007e5bb27ddc95946c1a4280d266f93af0c99cae7623b7480b72024
 
 # Helm, pinned release with per-architecture checksums for the same reason as gh. An agent that
-# edits charts/forgefleet must be able to run `helm lint` and `helm template` on its own work: both
+# edits charts/boundwright must be able to run `helm lint` and `helm template` on its own work: both
 # are offline, fast, and need no cluster, which is exactly the loop a chart change wants. The
 # checksum is fetched over TLS from the vendor host and verified against this pin, so a re-pointed
 # release fails the build rather than shipping.

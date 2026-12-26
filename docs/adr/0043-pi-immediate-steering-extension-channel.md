@@ -49,8 +49,8 @@ path. A missing package leaves the session queue-only before a key file or chann
 does not probe a listener that Pi never loaded. The module is installed in the image at
 `/opt/boundwright/agent/steer.mjs` inside a root-owned package, and neither file nor directory is writable by the agent.
 
-The extension receives three non-secret values in its environment: `FORGEFLEET_STEER_PORT`,
-`FORGEFLEET_STEER_KEY_FILE`, and `FORGEFLEET_STEER_KEY_HEADER` (from `Steering:KeyHeader`). It reads the key file
+The extension receives three non-secret values in its environment: `boundwright_STEER_PORT`,
+`boundwright_STEER_KEY_FILE`, and `boundwright_STEER_KEY_HEADER` (from `Steering:KeyHeader`). It reads the key file
 once, unlinks it, and serves only `GET /healthz` and `POST /steer` on `127.0.0.1`. The raw key is never in the image, `models.json`, an event, an audit row, or a log line. It is not placed
 in an environment value, because a command the model runs inherits that environment.
 

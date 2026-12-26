@@ -17,6 +17,6 @@ Check what was applied:
 
   kubectl get deploy,svc,networkpolicy,configmap -n {{ .Values.namespace }} \
     -l app.kubernetes.io/instance={{ .Release.Name }}
-  kubectl logs -n {{ .Values.namespace }} deploy/{{ include "forgefleet-egress.fullname" . }}
+  kubectl logs -n {{ .Values.namespace }} deploy/{{ include "boundwright-egress.fullname" . }}
 
-See charts/forgefleet-egress/README.md for what this does and does not prove.
+See charts/boundwright-egress/README.md for what this does and does not prove.

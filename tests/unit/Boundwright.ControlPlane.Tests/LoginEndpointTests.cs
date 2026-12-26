@@ -22,7 +22,7 @@ public sealed class LoginEndpointTests(PostgresFixture fixture) : IAsyncLifetime
     private const string Password = "correct-horse-battery-staple";
     private const string ActorId = TestProjects.OwnerId;
     private const string Issuer = "dotnet-user-jwts-test";
-    private const string Audience = "forgefleet-control-plane";
+    private const string Audience = "boundwright-control-plane";
     private static readonly string SigningSecret = Convert.ToBase64String(
         Encoding.UTF8.GetBytes("a-development-signing-key-32-bytes"));
 

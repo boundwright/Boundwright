@@ -4,7 +4,7 @@ namespace Boundwright.ControlPlane.Tests;
 
 /// <summary>
 /// The one rule that decides whether <c>appsettings.local.json</c> is a configuration source. The stack exports
-/// <c>FORGEFLEET_DEV_STACK=1</c> and supplies every setting as an environment variable, so the file must not load
+/// <c>boundwright_DEV_STACK=1</c> and supplies every setting as an environment variable, so the file must not load
 /// there — otherwise a stale local file would silently win over the stack and the two runs would drift. ADR-0046.
 /// </summary>
 public sealed class LocalSettingsStackTests

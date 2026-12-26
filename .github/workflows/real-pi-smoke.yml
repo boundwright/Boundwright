@@ -52,10 +52,10 @@ jobs:
 
       - name: Run the real-Pi opt-in test
         env:
-          FORGEFLEET_REAL_PI: "1"
-          FORGEFLEET_PI_GATEWAY_BASE_URL: http://127.0.0.1:8099/v1
-          FORGEFLEET_PI_MODEL: test-model
-          FORGEFLEET_PI_ATTEMPT_TOKEN: stub-token
+          boundwright_REAL_PI: "1"
+          boundwright_PI_GATEWAY_BASE_URL: http://127.0.0.1:8099/v1
+          boundwright_PI_MODEL: test-model
+          boundwright_PI_ATTEMPT_TOKEN: stub-token
         run: |
           set -euo pipefail
           stub_log="$RUNNER_TEMP/stub-openai-gateway.log"

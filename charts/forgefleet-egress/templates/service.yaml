@@ -5,14 +5,14 @@ workload allowed to reach the internet into a public relay (docs/egress-profiles
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "forgefleet-egress.fullname" . }}
+  name: {{ include "boundwright-egress.fullname" . }}
   namespace: {{ .Values.namespace }}
   labels:
-    {{- include "forgefleet-egress.labels" . | nindent 4 }}
+    {{- include "boundwright-egress.labels" . | nindent 4 }}
 spec:
   type: {{ .Values.proxy.service.type }}
   selector:
-    {{- include "forgefleet-egress.selectorLabels" . | nindent 4 }}
+    {{- include "boundwright-egress.selectorLabels" . | nindent 4 }}
   ports:
     - name: proxy
       port: {{ .Values.proxy.port }}

@@ -92,7 +92,7 @@ echo "Boundwright images referenced by the install charts:"
 # processes on the host (`make dev-stack`), and there is no chart at all for PostgreSQL, so listing them would report tags
 # for images nothing starts.
 charts=(
-  "charts/forgefleet-worker|image"
+  "charts/boundwright-worker|image"
 )
 
 unpinned=0

@@ -35,7 +35,7 @@ public sealed class LoginOptions
     /// The audience written into a minted token. It matches the audience the local Development tokens use
     /// and is read by the same bearer validation pipeline (ADR-0003).
     /// </summary>
-    public string Audience { get; init; } = "forgefleet-control-plane";
+    public string Audience { get; init; } = "boundwright-control-plane";
 
 
 }

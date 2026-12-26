@@ -20,12 +20,12 @@ public sealed class GitHubInstallationTokenTests
 
         await client.CreateInstallationTokenAsync(
             "app-jwt",
-            ["forgefleet-demo"],
+            ["boundwright-demo"],
             GitHubPermission.AttemptDefaults,
             CancellationToken.None);
 
         using var body = JsonDocument.Parse(Assert.Single(handler.RequestBodies));
-        Assert.Equal("forgefleet-demo", body.RootElement.GetProperty("repositories")[0].GetString());
+        Assert.Equal("boundwright-demo", body.RootElement.GetProperty("repositories")[0].GetString());
 
         var permissions = body.RootElement.GetProperty("permissions");
         Assert.Equal("write", permissions.GetProperty("contents").GetString());
@@ -45,7 +45,7 @@ public sealed class GitHubInstallationTokenTests
 
         var token = await client.CreateInstallationTokenAsync(
             "app-jwt-value",
-            ["forgefleet-demo"],
+            ["boundwright-demo"],
             GitHubPermission.AttemptDefaults,
             CancellationToken.None);
 
@@ -75,7 +75,7 @@ public sealed class GitHubInstallationTokenTests
         var error = await Assert.ThrowsAsync<GitHubIntegrationException>(() =>
             client.CreateInstallationTokenAsync(
                 "app-jwt",
-                ["forgefleet-demo"],
+                ["boundwright-demo"],
                 GitHubPermission.AttemptDefaults,
                 CancellationToken.None));
 
@@ -98,7 +98,7 @@ public sealed class GitHubInstallationTokenTests
         var error = await Assert.ThrowsAsync<GitHubIntegrationException>(() =>
             client.CreateInstallationTokenAsync(
                 "app-jwt",
-                ["forgefleet-demo"],
+                ["boundwright-demo"],
                 [new GitHubPermission { Name = name, Level = level }],
                 CancellationToken.None));
 
@@ -132,7 +132,7 @@ public sealed class GitHubInstallationTokenTests
         var error = await Assert.ThrowsAsync<GitHubIntegrationException>(() =>
             client.CreateInstallationTokenAsync(
                 "app-jwt",
-                ["forgefleet-demo"],
+                ["boundwright-demo"],
                 GitHubPermission.AttemptDefaults,
                 CancellationToken.None));
 
@@ -155,7 +155,7 @@ public sealed class GitHubInstallationTokenTests
             options,
             new FixedClock());
 
-        var token = await service.IssueAsync(["forgefleet-demo"], null, CancellationToken.None);
+        var token = await service.IssueAsync(["boundwright-demo"], null, CancellationToken.None);
 
         Assert.Equal("ghs_fake_installation_token", token.Token);
 

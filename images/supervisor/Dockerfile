@@ -12,7 +12,7 @@
 # `docker buildx build --platform linux/amd64,linux/arm64` produces one binary per architecture without
 # emulating the compiler.
 #
-#   docker buildx build --build-context repo=<repository root> -t forgefleet/supervisor:local images/supervisor
+#   docker buildx build --build-context repo=<repository root> -t boundwright/supervisor:local images/supervisor
 #
 # The repository is a second, named context. The default context is this directory, so the SDK stage copies
 # the projects it needs file by file and `artifacts/` never enters a layer.

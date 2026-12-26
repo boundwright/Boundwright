@@ -20,7 +20,7 @@
         "Enabled": false,
         "Endpoint": "http://127.0.0.1:43123",
         "ExtensionPath": "/opt/boundwright/pi/extensions/boundwright-steer",
-        "KeyHeader": "X-ForgeFleet-Steer-Key",
+        "KeyHeader": "X-boundwright-Steer-Key",
         "ProbeTimeout": "00:00:02"
       }
     }

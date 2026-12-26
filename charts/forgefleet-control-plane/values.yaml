@@ -7,7 +7,7 @@
 # this chart is the in-cluster form of the same one-image deployment. It defaults to its own namespace
 # rather than the foundation chart's default-deny `platform` namespace: admitting a caller is the
 # ingress/peer policy's job, and this chart does not own another chart's allow rules.
-namespace: forgefleet
+namespace: boundwright
 
 # This chart is a Development install: the console login endpoint exists only for the Development
 # issuer (ADR-0003), so the container must run in that environment or every sign-in answers 503.
@@ -34,13 +34,13 @@ replicaCount: 1
 #   ControlPlane__Auth__Credentials__0__ActorId
 #   ControlPlane__Auth__Credentials__0__ProjectId
 #   ControlPlane__Auth__Credentials__0__Capabilities__0
-existingSecret: forgefleet-control-plane
+existingSecret: boundwright-control-plane
 
 # Console login is the Development issuer until a production issuer is chosen. A chart that omits the
 # credentials in the Secret fails startup validation instead of accepting every caller. ADR-0003.
 auth:
   enabled: true
-  audience: forgefleet-control-plane
+  audience: boundwright-control-plane
   lifetime: "01:00:00"
 
 service:

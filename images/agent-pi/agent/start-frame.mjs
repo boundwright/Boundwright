@@ -35,9 +35,9 @@ export const BASE_ENVIRONMENT = [
 // The only names a frame may add, beside the base allowlist above.
 export const REQUEST_ENVIRONMENT = new Set([
   'PI_CODING_AGENT_DIR',
-  'FORGEFLEET_STEER_PORT',
-  'FORGEFLEET_STEER_KEY_FILE',
-  'FORGEFLEET_STEER_KEY_HEADER',
+  'boundwright_STEER_PORT',
+  'boundwright_STEER_KEY_FILE',
+  'boundwright_STEER_KEY_HEADER',
 ]);
 
 export const DEFAULT_EXECUTABLE = 'pi';

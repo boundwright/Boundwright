@@ -18,7 +18,7 @@ set -euo pipefail
 ulimit -c 0 2>/dev/null || true
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-DEV_DIR="${FORGEFLEET_DEV_DIR:-$REPO_ROOT/.dev}"
+DEV_DIR="${boundwright_DEV_DIR:-$REPO_ROOT/.dev}"
 LOG_DIR="$DEV_DIR/logs"
 PID_DIR="$DEV_DIR/pids"
 SIGNING_KEY_FILE="$DEV_DIR/signing-key"
@@ -42,7 +42,7 @@ POSTGRES_PASSWORD_FILE="$DEV_DIR/postgres-password"
 
 # The marker the shared settings loader reads: inside the stack the process environment is the only configuration
 # source, so a stale appsettings.local.json cannot override what `up` set. ADR-0046.
-STACK_MARKER="FORGEFLEET_DEV_STACK=1"
+STACK_MARKER="boundwright_DEV_STACK=1"
 
 log() { printf '%s\n' "$*"; }
 fail() { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -78,7 +78,7 @@ ensure_secrets() {
 # The Control Plane's and the Gateway's connection string. Every caller goes through this, so the one place that
 # knows the password is the one place that builds the DSN.
 postgres_connection() {
-  printf 'Host=127.0.0.1;Port=%s;Database=forgefleet;Username=forgefleet;Password=%s' \
+  printf 'Host=127.0.0.1;Port=%s;Database=boundwright;Username=boundwright;Password=%s' \
     "$POSTGRES_PORT" "$(cat "$POSTGRES_PASSWORD_FILE")"
 }
 
@@ -171,7 +171,7 @@ wait_for_http() {
 
 postgres_ready() {
   docker compose -f "$REPO_ROOT/docker-compose.yml" exec -T postgres \
-    pg_isready -U forgefleet -d forgefleet >/dev/null 2>&1
+    pg_isready -U boundwright -d boundwright >/dev/null 2>&1
 }
 
 # Console users are rows in the same PostgreSQL database login reads, and the Control Plane host owns both that table
@@ -223,7 +223,7 @@ start_postgres() {
       # own non-loopback address is the first source that line covers.
       if ! PGPASSWORD="$(cat "$POSTGRES_PASSWORD_FILE")" \
         docker compose -f "$REPO_ROOT/docker-compose.yml" exec -T -e PGPASSWORD postgres \
-          sh -c 'exec psql -h "$(hostname -i | awk "{print \$1}")" -U forgefleet -d forgefleet -tAc "select 1"' \
+          sh -c 'exec psql -h "$(hostname -i | awk "{print \$1}")" -U boundwright -d boundwright -tAc "select 1"' \
           >/dev/null 2>&1; then
         fail "The PostgreSQL volume predates this stack's generated password; run 'make dev-stack-reset CONFIRM=yes'."
       fi
@@ -262,7 +262,7 @@ start_control_plane() {
     "ASPNETCORE_URLS=http://$BIND:$CONTROL_PLANE_PORT" \
     "ConnectionStrings__ControlPlane=$(postgres_connection)" \
     "Authentication__Schemes__Bearer__ValidIssuer=dotnet-user-jwts" \
-    "Authentication__Schemes__Bearer__ValidAudiences__0=forgefleet-control-plane" \
+    "Authentication__Schemes__Bearer__ValidAudiences__0=boundwright-control-plane" \
     "Authentication__Schemes__Bearer__SigningKeys__0__Issuer=dotnet-user-jwts" \
     "Authentication__Schemes__Bearer__SigningKeys__0__Value=$(cat "$SIGNING_KEY_FILE")" \
     "ControlPlane__Auth__Enabled=true" \

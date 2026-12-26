@@ -223,7 +223,7 @@ token:
 ```bash
 cd src/Boundwright.ControlPlane
 dotnet user-jwts create --name local-operator \
-  --audience forgefleet-control-plane --valid-for 1h
+  --audience boundwright-control-plane --valid-for 1h
 ```
 
 Then create a run against `http://localhost:5031`, start the Worker with a token whose subject is its
@@ -276,7 +276,7 @@ state-to-action table. It polls the run, events, and commands, so a `Kill` updat
 without a reload, and a command's delivery status advances from `Accepted` through the adapter's
 `Applied`. A stale live lease renders the run as offline. The Control Plane image serves the Vite
 build as `wwwroot`, so a deployed console and API share one origin; the
-[control-plane chart](charts/forgefleet-control-plane/README.md) is the in-cluster form of that choice.
+[control-plane chart](charts/boundwright-control-plane/README.md) is the in-cluster form of that choice.
 
 To see only the analyzer findings your change introduced, the way your IDE shows them:
 
@@ -331,13 +331,13 @@ own child, the in-container shape) or `Bridge` (the agent container's loopback b
 ```bash
 # The Supervisor, built on its own. The repository is a named context: this directory is the
 # default one, and the SDK stage needs the source tree.
-docker buildx build --build-context repo="$PWD" -t forgefleet/supervisor:local images/supervisor
+docker buildx build --build-context repo="$PWD" -t boundwright/supervisor:local images/supervisor
 
 # The agent base: Pi, gh, git, a shell — no Supervisor and no SDK.
-docker build -t forgefleet/agent-pi-base:local images/agent-pi
+docker build -t boundwright/agent-pi-base:local images/agent-pi
 
 # Pick a flavour.
-docker build --build-arg BASE_IMAGE=forgefleet/agent-pi-base:local \
+docker build --build-arg BASE_IMAGE=boundwright/agent-pi-base:local \
   -t agent-pi-java images/agent-pi-java
 ```
 
@@ -453,7 +453,7 @@ are [#87](https://github.com/boundwright/Boundwright/issues/87) and [#74](https:
 
 ```bash
 make vm-create     # Lima VM with Ubuntu + K3s on Apple Silicon
-make kubeconfig    # install the forgefleet kubectl context
+make kubeconfig    # install the boundwright kubectl context
 make doctor        # verify VM, arch, disk, memory, K3s
 ```
 
