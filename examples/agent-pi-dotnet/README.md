@@ -28,8 +28,9 @@ The image is private, so either log in where the cluster can see it, or create a
 reference it with `imagePullSecrets`. Docker Desktop reuses your `docker login`; a Lima/K3s
 cluster does not.
 
-`pod.yaml` names the image by **digest**, not by tag, so the example reproduces the same image
-tomorrow. To move it forward:
+`pod.yaml` names the image by **digest**, not by tag, so two runs of the same file fetch the same
+bytes — not that the digest survives forever. GHCR prunes untagged versions, so an old pin can
+fail with `not found` (or an anonymous `401`) long after it worked. Re-pin when that happens:
 
 ```bash
 docker buildx imagetools inspect ghcr.io/boundwright/boundwright/agent-pi-dotnet:latest | grep Digest
