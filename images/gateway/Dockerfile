@@ -1,4 +1,4 @@
-# Forge Fleet PoC image: the LLM Gateway.
+# Boundwright PoC image: the LLM Gateway.
 #
 # Multi-architecture by construction: BUILDPLATFORM runs the SDK, TARGETARCH selects the
 # runtime image, so `docker buildx build --platform linux/amd64,linux/arm64` yields one image

@@ -21,7 +21,7 @@ story, [LC-01](../../SPEC.md#202-lifecycle-lc) could not pass, and the delivery 
 Three questions had to be answered, and none is answered by the spec text:
 
 1. **Where does a pull read from — `commands` or the event log (then the outbox)?** The issue names this as one decision, the
-   same one [#10](https://github.com/forge-fleet/forge-fleet/issues/10) left open.
+   same one [#10](https://github.com/boundwright/Boundwright/issues/10) left open.
 2. **What does "at-least-once with a cursor" mean for a command already handed over?** A worker that
    loses the response asks again; the answer must be a redelivery, not a second side effect.
 3. **How are two workers of one run kept apart?** [§11.3](../../SPEC.md#113-leases-and-fencing) says a

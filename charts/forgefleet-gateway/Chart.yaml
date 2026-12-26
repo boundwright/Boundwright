@@ -1,7 +1,8 @@
 apiVersion: v2
 name: forgefleet-gateway
-description: The LLM Gateway's NetworkPolicies for a Forge Fleet execution cluster — attempt namespaces in, cluster DNS and the operator-stated provider out.
+description: The LLM Gateway's NetworkPolicies for a Boundwright execution cluster — attempt namespaces in, cluster DNS and the operator-stated provider out.
 type: application
+icon: https://raw.githubusercontent.com/boundwright/Boundwright/main/docs/branding/logo.png
 version: 0.1.0
 appVersion: "0.1.0"
 keywords:
@@ -9,11 +10,11 @@ keywords:
   - kubernetes
   - gateway
   - llm
-home: https://github.com/forge-fleet/forge-fleet
+home: https://github.com/boundwright/Boundwright
 sources:
-  - https://github.com/forge-fleet/forge-fleet
+  - https://github.com/boundwright/Boundwright
 maintainers:
-  - name: Forge Fleet
+  - name: Boundwright
 annotations:
   # P1 of docs/architecture/infrastructure-management.md §14. This chart owns both halves of the
   # Gateway's policy: attempt namespaces in, and cluster DNS plus the operator-stated provider out.

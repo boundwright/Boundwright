@@ -1,4 +1,4 @@
-# Forge Fleet agent image: the shared base.
+# Boundwright agent image: the shared base.
 #
 # Every agent image starts here: Pi at a pinned version, gh, git, a shell, Node (Pi's own runtime),
 # the non-root user, and the entrypoint. A flavour — images/agent-pi-dotnet, images/agent-pi-java,
@@ -36,7 +36,7 @@ ARG NODE_IMAGE=node@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebba
 # so a floating dependency cannot ship silently. Pi is MIT (@earendil-works/pi-coding-agent).
 ARG PI_VERSION=1.8.0
 
-# The Forge Fleet agent app is first-party and pinned to this source tree. One package carries two roles that run in
+# The Boundwright agent app is first-party and pinned to this source tree. One package carries two roles that run in
 # different processes: the loopback bridge that is Pi's parent (ADR-0045) and the steering extension Pi loads with `-e`
 # (ADR-0043). Its version is asserted beside Pi's, so a package copied without the matching manifest fails the build.
 # Apache-2.0, the repository's own license; the licenses for agit and Steermate are recorded in ADR-0043.

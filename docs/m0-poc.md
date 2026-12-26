@@ -30,7 +30,7 @@ means it is described and was not executed.
 The tests use test doubles for the two external services, which is the only way CI can run them
 without credentials. That means:
 
-- **Proved:** Forge Fleet's own rules — token scoping, budget reservation and reconcile, key
+- **Proved:** Boundwright's own rules — token scoping, budget reservation and reconcile, key
   confinement, refusal precedence, least-privilege request shape, JWT signing, key-location
   guarding.
 - **Not proved by the suite:** that Ollama Cloud accepts the request, that Copilot CLI authenticates
@@ -93,7 +93,7 @@ booted pipeline. A real process kill is not exercised.
 equated "no heartbeat" with "nothing will ever bill this". A request can outlive its lease while the
 provider is still generating; the next claim then pruned the row and returned the budget, and the
 eventual settle found nothing and dropped the provider's reported usage — an under-count in the
-unsafe direction ([#15](https://github.com/forge-fleet/forge-fleet/issues/15)). A lapsed lease now
+unsafe direction ([#15](https://github.com/boundwright/Boundwright/issues/15)). A lapsed lease now
 reclaims the concurrency slot immediately but holds its reservation until a second, longer deadline
 (`LapsedHoldDuration`, default fifteen minutes) has passed, so a request that outlives its lease
 still settles and is charged. See
@@ -283,8 +283,8 @@ See [ADR-0009](adr/0009-buildkit-sandbox-profile.md) for why those remain open.
 
 **Requirement.** An agent image that installs Pi at a pinned version, runs non-root, ships no
 credential, takes its provider configuration at start, and reuses a workspace rather than re-cloning
-over it (issues [#95](https://github.com/forge-fleet/forge-fleet/issues/95) and
-[#77](https://github.com/forge-fleet/forge-fleet/issues/77) for the Copilot sibling).
+over it (issues [#95](https://github.com/boundwright/Boundwright/issues/95) and
+[#77](https://github.com/boundwright/Boundwright/issues/77) for the Copilot sibling).
 
 **Shape.** A base image, [images/agent-pi](../images/agent-pi), and one flavour per language runtime:
 [images/agent-pi-dotnet](../images/agent-pi-dotnet) and
@@ -301,7 +301,7 @@ the build platform, so the .NET SDK never enters an agent layer. The intended de
 beside the agent in the attempt Pod: the agent process then shares neither a PID namespace nor an
 environment with the process holding the Control Plane credential, which closes the `/proc` exposure a
 same-container Supervisor has. How the Pod wires the two — and who claims the lease — is
-[#87](https://github.com/forge-fleet/forge-fleet/issues/87).
+[#87](https://github.com/boundwright/Boundwright/issues/87).
 
 **Demonstrated.** `./scripts/m0/verify-agent-image.sh` builds the base and both flavours and asserts:
 

@@ -1,6 +1,6 @@
 # charts/forgefleet-egress
 
-The enforcing egress proxy for a Forge Fleet execution cluster: a deny-by-default Squid that
+The enforcing egress proxy for a Boundwright execution cluster: a deny-by-default Squid that
 loads compiled `EgressProfile` ACLs and is reachable only through the NetworkPolicies this
 chart owns.
 
@@ -70,7 +70,7 @@ unreachable, because the first file's terminal deny swallows everything.
 
 So this chart serves **one policy**, named by `compiledAcls.defaultProfile` (default
 `offline`, which permits no external destination). That is the designated default profile from
-[the issue](https://github.com/forge-fleet/forge-fleet/issues/23), not per-workload identity.
+[the issue](https://github.com/boundwright/Boundwright/issues/23), not per-workload identity.
 
 **The proxy does not infer the workload from a header or a claimed workspace ID.** Doing so is
 named as forbidden by [infrastructure management §8](../../docs/architecture/infrastructure-management.md#8-egress-architecture-and-ownership), and it would let any workload claim

@@ -1,4 +1,4 @@
-# Default values for the Forge Fleet platform foundation chart (P1).
+# Default values for the Boundwright platform foundation chart (P1).
 #
 # Everything here is a starting point to be measured on a real installation, not a
 # validated size. See docs/architecture/infrastructure-management.md §14 and the

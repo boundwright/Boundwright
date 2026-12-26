@@ -8,7 +8,7 @@
 | **Spec**     | [§7 Topology](../../SPEC.md#7-deployment-topology-and-sizing) · [§17 Security](../../SPEC.md#17-security-and-managed-egress) · [§20.1 AC](../../SPEC.md#201-platform-ac)                                                                                                                  |
 | **Related**  | [Infrastructure management and GitOps](../architecture/infrastructure-management.md) · [SPEC §18 egress profiles](../../SPEC.md#18-egress-profiles-and-credentials) · [ADR-0009 BuildKit profile](../adr/0009-buildkit-sandbox-profile.md) · [ADR-0002 sandbox runtime](../adr/README.md) |
 
-This guide creates the local execution cluster used by the Forge Fleet Worker. Its place in the
+This guide creates the local execution cluster used by the Boundwright Worker. Its place in the
 whole installation is described in
 [infrastructure management §2](../architecture/infrastructure-management.md#2-architecture-and-trust-boundaries).
 
@@ -22,11 +22,11 @@ Fleet Control Plane stays independent of the local Kubernetes control plane
 
 ```mermaid
 flowchart TD
-    CP[Cloud Forge Fleet Control Plane]
+    CP[Cloud Boundwright Control Plane]
     subgraph Mac[MacBook M3 / macOS]
         subgraph VM[Lima / VZ / Ubuntu ARM64]
             subgraph K3s[K3s / containerd]
-                W[Forge Fleet Worker Controller]
+                W[Boundwright Worker Controller]
                 A[Agent Pods]
                 B[BuildKit Jobs]
                 R[Internal OCI Registry]
@@ -94,7 +94,7 @@ forge-fleet/
 └── Makefile
 ```
 
-Lima is the means of installing local infrastructure, not a dependency of Forge Fleet's business
+Lima is the means of installing local infrastructure, not a dependency of Boundwright's business
 logic. The Helm charts must also work in existing Kubernetes clusters
 ([SPEC §22](../../SPEC.md#22-repository-layout-and-engineering-approach)). None of these paths
 exist in the repository yet; [AGENTS.md](../../AGENTS.md) records deployment as **none**.
@@ -380,7 +380,7 @@ Never give agents the right to change policy or create arbitrary PodSpecs.
 
 ### 9.3 Egress
 
-NetworkPolicy limits network endpoints, not URL/domain allowlists. Forge Fleet needs an egress proxy
+NetworkPolicy limits network endpoints, not URL/domain allowlists. Boundwright needs an egress proxy
 (for example Squid) with default deny, destination checks, and managed profiles
 ([SPEC §18](../../SPEC.md#18-egress-profiles-and-credentials),
 [egress profiles](../egress-profiles.md)). An agent must not bypass the proxy
@@ -424,7 +424,7 @@ Run the checks against controlled test endpoints with known reachability; a rand
 itself does not prove a policy is in force. Until the security gate passes, use only trusted test
 workloads without real secrets.
 
-## 10. Next Forge Fleet installation stages
+## 10. Next Boundwright installation stages
 
 These map onto the phases in [infrastructure management §14](../architecture/infrastructure-management.md#14-implementation-roadmap)
 and [SPEC §21](../../SPEC.md#21-roadmap).
@@ -479,7 +479,7 @@ before NetworkPolicy matches, so a rule on the ClusterIP admits nothing.
 Starting an agent needs an image and, today, a credential the Worker does not inject:
 
 ```bash
-AGENT_IMAGE=ghcr.io/forge-fleet/forge-fleet/agent-pi-dotnet@sha256:6a51b1… make install
+AGENT_IMAGE=ghcr.io/boundwright/boundwright/agent-pi-dotnet@sha256:6a51b1… make install
 ```
 
 The Job is created with no `env` at all, so the image's own entrypoint fails closed with

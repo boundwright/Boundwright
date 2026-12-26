@@ -1,4 +1,4 @@
-# Default values for the Forge Fleet egress proxy chart.
+# Default values for the Boundwright egress proxy chart.
 #
 # This chart deploys the enforcing proxy only. It does NOT assign profiles to workloads:
 # an assignment is Control Plane state, and putting one here would give a chart and a

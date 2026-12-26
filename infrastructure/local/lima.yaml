@@ -1,4 +1,4 @@
-# Lima definition for the Forge Fleet execution cluster.
+# Lima definition for the Boundwright execution cluster.
 #
 # This is the Worker's VM, not a throwaway: it is declared here so the cluster is
 # reproducible from Git rather than from a sequence of manual commands. See
@@ -75,7 +75,7 @@ provision:
     content: |
       #!/usr/sbin/nft -f
       #
-      # Node-level workload egress allowlist for the Forge Fleet execution VM.
+      # Node-level workload egress allowlist for the Boundwright execution VM.
       #
       # This is the "baseline node firewall" SPEC §9.1 requires, and it is the layer that
       # Kubernetes NetworkPolicy cannot provide on its own: NetworkPolicy is per-namespace
@@ -134,7 +134,7 @@ provision:
     permissions: "0644"
     content: |
       [Unit]
-      Description=Forge Fleet workload egress allowlist (SPEC 9.1)
+      Description=Boundwright workload egress allowlist (SPEC 9.1)
       After=network-online.target k3s.service
       Wants=network-online.target
 

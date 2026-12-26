@@ -1,7 +1,7 @@
 namespace ForgeFleet.Integrations;
 
 /// <summary>
-/// The permission levels GitHub accepts, and the only two Forge Fleet will ever request.
+/// The permission levels GitHub accepts, and the only two Boundwright will ever request.
 /// Written once so the allowlist and the defaults cannot drift apart: a level spelled
 /// differently in one place would otherwise only fail at the network. SPEC §17 SEC-05.
 /// </summary>

@@ -1,4 +1,4 @@
-# Forge Fleet agent image: Java.
+# Boundwright agent image: Java.
 #
 # The shared base — Pi, gh, git, the shell, the entrypoint — plus a JDK. Nothing is copied from
 # images/agent-pi/Dockerfile; this file starts from that image, so the Pi pin and the entrypoint

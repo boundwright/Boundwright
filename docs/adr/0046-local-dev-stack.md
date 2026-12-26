@@ -5,12 +5,12 @@
 | **Status**       | Accepted (PoC)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | **Date**         | 2026-12-10                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | **Spec**         | [§13 Deployment topology](../../SPEC.md#13-deployment-topology-and-sizing) · [§9.1 Capabilities](../../SPEC.md#91-capabilities-and-authorization) · [§19 LC-09](../../SPEC.md#202-lifecycle-lc) · [§27 Contract status](../../SPEC.md#27-contract-status)                                                                                                                                                                                                                                             |
-| **Related**      | [ADR-0003](0003-development-jwt-authentication.md) the Development issuer · [ADR-0023](0023-durable-agent-event-log.md) the event log · [ADR-0016](0016-cancel-and-failure-charge-the-reservation.md) and [ADR-0017](0017-lapsed-lease-holds-the-reservation.md) restart safety in the Gateway · [ADR-0044](0044-supervisor-is-a-separate-image.md) the agent is a container, not a host process · [issue #118](https://github.com/forge-fleet/forge-fleet/issues/118) · [dev-setup](../dev-setup.md) |
+| **Related**      | [ADR-0003](0003-development-jwt-authentication.md) the Development issuer · [ADR-0023](0023-durable-agent-event-log.md) the event log · [ADR-0016](0016-cancel-and-failure-charge-the-reservation.md) and [ADR-0017](0017-lapsed-lease-holds-the-reservation.md) restart safety in the Gateway · [ADR-0044](0044-supervisor-is-a-separate-image.md) the agent is a container, not a host process · [issue #118](https://github.com/boundwright/Boundwright/issues/118) · [dev-setup](../dev-setup.md) |
 | **Verification** | `make dev-stack` on a clean clone, then the transcript in [dev-setup § Local stack](../dev-setup.md#local-stack): sign in at the console and read the operator's project's task list. `make dev-stack-status` reports each process. The C# `users` command has no dedicated test class; its rules are the host's own startup validation (`ConsoleCredentialRules`), exercised by `LoginEndpointTests`.                                                                                                |
 
 ## Context
 
-Issue [#118](https://github.com/forge-fleet/forge-fleet/issues/118) asks for one command that starts the four trusted
+Issue [#118](https://github.com/boundwright/Boundwright/issues/118) asks for one command that starts the four trusted
 components a developer iterates on — PostgreSQL, the Control Plane, the LLM Gateway, and the Console — and stops and
 reports them. Two requirements narrow the shape before any tool is compared:
 
@@ -58,8 +58,8 @@ restart keeps the credential. The decision and its rejected alternatives are
 
 [ADR-0044](0044-supervisor-is-a-separate-image.md) made the Supervisor its own container in an attempt Pod, and the
 repository URL arrives in the lease. A compose service that ran `pi` would be a fourth way to start an agent that
-bypasses the lease. The stack starts no agent, no Supervisor, and no Job; that path is [issue #87](https://github.com/forge-fleet/forge-fleet/issues/87)
-and [issue #76](https://github.com/forge-fleet/forge-fleet/issues/76).
+bypasses the lease. The stack starts no agent, no Supervisor, and no Job; that path is [issue #87](https://github.com/boundwright/Boundwright/issues/87)
+and [issue #76](https://github.com/boundwright/Boundwright/issues/76).
 
 ### Restart is safe, and reset is not
 

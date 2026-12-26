@@ -14,7 +14,7 @@ An attempt cannot do anything without a model call, and [§6.2](../../SPEC.md#62
 the agent pod reaches the LLM Gateway itself, with the attempt-scoped token as its credential. Until this
 change the Worker rendered a namespace whose allow policy named exactly two peers — the egress proxy and DNS —
 so the first model request from every attempt would have been dropped by default-deny. Issue
-[#88](https://github.com/forge-fleet/forge-fleet/issues/88) is that gap.
+[#88](https://github.com/boundwright/Boundwright/issues/88) is that gap.
 
 Three questions had no answer:
 

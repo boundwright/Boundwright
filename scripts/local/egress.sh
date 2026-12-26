@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Apply the workload egress allowlist to the Forge Fleet VM.
+# Apply the workload egress allowlist to the Boundwright VM.
 #
 # The ruleset lives in infrastructure/local/forge-egress.nft, which is the single
 # source of truth. This script copies it into the guest and loads it on the running
@@ -37,7 +37,7 @@ limactl shell "$VM_NAME" -- bash -lc "sudo install -d -m 0755 /etc/nftables.d &&
 # the unit that loads it cannot disagree about the path.
 limactl shell "$VM_NAME" -- bash -lc "sudo tee /etc/systemd/system/forge-egress.service >/dev/null" <<'UNIT'
 [Unit]
-Description=Forge Fleet workload egress allowlist (SPEC 9.1)
+Description=Boundwright workload egress allowlist (SPEC 9.1)
 After=network-online.target k3s.service
 Wants=network-online.target
 

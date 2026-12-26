@@ -23,7 +23,7 @@ the fencing rules in [§11.3](../../SPEC.md#113-leases-and-fencing) stop meaning
 monolith with clear trust boundaries, plus separate processes for functions that hold
 sensitive credentials where necessary". [§3](../../SPEC.md#3-required-properties) adds that
 the control plane's language is independent of the project language and the agent image,
-so this decision constrains no repository that Forge Fleet operates on.
+so this decision constrains no repository that Boundwright operates on.
 
 ## Decision
 

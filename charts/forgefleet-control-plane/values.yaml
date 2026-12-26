@@ -15,7 +15,7 @@ namespace: forgefleet
 environment: Development
 
 image:
-  repository: ghcr.io/forge-fleet/forge-fleet-control-plane
+  repository: ghcr.io/boundwright/boundwright-control-plane
   # A digest is the reproducible pin (SEC-08). Leave tag empty when digest is set.
   digest: ""
   tag: "0.1.0"

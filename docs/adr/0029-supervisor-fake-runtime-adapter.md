@@ -33,7 +33,7 @@ A new `POST /v1/workers/{workerId}/runs/{runId}/started` takes `{ leaseId, lease
 uses. A repeat for a run already past `Starting` is accepted and changes nothing, so an unconfirmed report is safe to
 retry; a stale epoch or wrong worker is `409` and changes nothing.
 
-This is the report [issue #34](https://github.com/forge-fleet/forge-fleet/issues/34) names as the thing that lets a run
+This is the report [issue #34](https://github.com/boundwright/Boundwright/issues/34) names as the thing that lets a run
 leave `Running` again: once the run is past `Starting`, an expired lease ends it by the reconciler
 ([ADR-0027](0027-run-deadline-reconciler.md)) instead of requeueing it. `SupervisorAcceptanceTests` drives the whole
 path — claim, report, `Running` through inspection, deadline, `Finished`/`Lost` — so a new way to get stuck would fail.

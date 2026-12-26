@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Open (or refresh) the SSH local-forward that exposes the Forge Fleet K3s API on
+# Open (or refresh) the SSH local-forward that exposes the Boundwright K3s API on
 # the host. This is only the tunnel: it never touches a kubeconfig.
 #
 # infrastructure/local/lima.yaml disables port forwarding on purpose, so this is

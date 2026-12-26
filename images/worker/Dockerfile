@@ -1,4 +1,4 @@
-# Forge Fleet Worker image.
+# Boundwright Worker image.
 #
 # The Worker is the one trusted component that holds a cluster client: it registers with the Control Plane, claims a
 # lease, provisions the per-attempt namespace from a fixed template, and deletes it after the run. It is published so an

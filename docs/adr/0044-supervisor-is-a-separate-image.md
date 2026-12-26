@@ -5,13 +5,13 @@
 | **Status**       | Accepted (PoC)                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | **Date**         | 2026-12-10                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | **Spec**         | [§16.7 Agent Supervisor](../../SPEC.md#167-agent-supervisor-and-runtime-adapter-net) · [§6.2 What talks to what](../../SPEC.md#62-what-talks-to-what) · [§17 Security and managed egress](../../SPEC.md#17-security-and-managed-egress) · [§18.1 GitHub token lifecycle](../../SPEC.md#181-github-token-lifecycle) · [§27 Contract status](../../SPEC.md#27-contract-status)                                                                  |
-| **Related**      | [ADR-0029](0029-supervisor-fake-runtime-adapter.md) the Supervisor and its start report · [ADR-0041](0041-pi-rpc-runtime-adapter.md) the Pi RPC adapter · [ADR-0043](0043-pi-immediate-steering-extension-channel.md) the steering channel · [issue #87](https://github.com/forge-fleet/forge-fleet/issues/87) lease owner in the Pod · [issue #95](https://github.com/forge-fleet/forge-fleet/issues/95) the agent image |
+| **Related**      | [ADR-0029](0029-supervisor-fake-runtime-adapter.md) the Supervisor and its start report · [ADR-0041](0041-pi-rpc-runtime-adapter.md) the Pi RPC adapter · [ADR-0043](0043-pi-immediate-steering-extension-channel.md) the steering channel · [issue #87](https://github.com/boundwright/Boundwright/issues/87) lease owner in the Pod · [issue #95](https://github.com/boundwright/Boundwright/issues/95) the agent image |
 | **Verification** | [verify-supervisor-image.sh](../../scripts/m0/verify-supervisor-image.sh) · [SupervisorControlPlaneOptionsTests](../../tests/unit/ForgeFleet.Supervisor.Tests/SupervisorControlPlaneOptionsTests.cs) · [verify-multiarch.sh](../../scripts/m0/verify-multiarch.sh) · [agent-images.yml](../../.github/workflows/agent-images.yml)                                                                                                     |
 
 ## Context
 
 [SPEC §16.7](../../SPEC.md#167-agent-supervisor-and-runtime-adapter-net) originally said the Supervisor is "a small
-process inside the agent image". Issue [#95](https://github.com/forge-fleet/forge-fleet/issues/95) asks for the Pi
+process inside the agent image". Issue [#95](https://github.com/boundwright/Boundwright/issues/95) asks for the Pi
 agent image, and its first draft therefore compiled the Supervisor into that image: a .NET SDK stage in the
 Dockerfile and a published binary copied into the Pi layer.
 
@@ -51,7 +51,7 @@ matters is at run time, in the Pod, not in a Dockerfile.
 Running the two as containers in the same Pod gives the Supervisor its own PID namespace and its own environment: the
 agent process cannot read the Supervisor's token, and the Supervisor can observe the agent's exit. That is the reason
 this ADR separates them. The precise Pod manifest — which container claims the lease, how the shared workspace PVC is
-mounted, and whether the agent reaches the Control Plane at all — is [issue #87](https://github.com/forge-fleet/forge-fleet/issues/87),
+mounted, and whether the agent reaches the Control Plane at all — is [issue #87](https://github.com/boundwright/Boundwright/issues/87),
 and this ADR does not pre-empt it.
 
 ### The Control Plane bearer token is read from a file, never a sidecar's environment

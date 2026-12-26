@@ -14,8 +14,8 @@
 resources are bound to `projectId` and `attemptId`**. The Control Plane had no project at all: no
 table, no column on `agent_runs`, and no owner in `CreateAgentRunRequest`. Every authenticated caller
 could therefore read every run, which stayed invisible only because the sole read required already
-knowing a run id — and the visibility work ([#41](https://github.com/forge-fleet/forge-fleet/issues/41),
-[#44](https://github.com/forge-fleet/forge-fleet/issues/44)) is about to add reads that do not.
+knowing a run id — and the visibility work ([#41](https://github.com/boundwright/Boundwright/issues/41),
+[#44](https://github.com/boundwright/Boundwright/issues/44)) is about to add reads that do not.
 
 [§9.1](../../SPEC.md#91-command-authorization-and-precedence) says a human operator acts "within
 their own project", and source and priority are assigned by the server from the authenticated
@@ -49,7 +49,7 @@ so the run executes the revision it named rather than an older text id. The rule
 
 **Ownership *is* membership for this milestone.** There is no membership table and no role model,
 because [§9](../../SPEC.md#9-roles-and-authorization)'s roles are an authorization-policy concern
-([#43](https://github.com/forge-fleet/forge-fleet/issues/43)) and inventing a second half-model now
+([#43](https://github.com/boundwright/Boundwright/issues/43)) and inventing a second half-model now
 would be the thing #43 has to replace. A membership row, and a project with more than one human
 acting in it, arrive with that policy work.
 
@@ -96,7 +96,7 @@ which is the enumeration oracle the scoping exists to close.
 
 The worker surfaces — claim, heartbeat, pull, acknowledgement, start report, workspace — stay
 unscoped. A worker holds no project claim and acts on whatever lease it is granted; scoping those is
-the authorization work of [#43](https://github.com/forge-fleet/forge-fleet/issues/43), not a read.
+the authorization work of [#43](https://github.com/boundwright/Boundwright/issues/43), not a read.
 The deadline reconciler likewise sweeps every project: it is platform policy, not a tenant read. The
 operator command surface is scoped on both sides — submission and inspection — but the capability and
 policy checks of [§9.1](../../SPEC.md#91-command-authorization-and-precedence) remain #43's work.
@@ -126,7 +126,7 @@ must not be repeated after one.
 - Runs created before this change are readable by nobody through the API. Nothing is deployed, so
   there is no data to lose; if that changes, an owner has to be assigned explicitly.
 - Worker and lease surfaces are not tenant-isolated yet, so a worker token can still act on another
-  project's run. [#43](https://github.com/forge-fleet/forge-fleet/issues/43) owns that refusal.
+  project's run. [#43](https://github.com/boundwright/Boundwright/issues/43) owns that refusal.
 
 ## Verification
 

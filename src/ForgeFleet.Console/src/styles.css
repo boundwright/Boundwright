@@ -63,6 +63,19 @@ button.danger:hover {
   color: #fff;
   font-weight: 700;
   text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.brand .brand-mark {
+  border-radius: 0.25rem;
+}
+
+.login-page .brand-mark {
+  display: block;
+  margin-bottom: 0.5rem;
+  border-radius: 1rem;
 }
 
 .app-main,

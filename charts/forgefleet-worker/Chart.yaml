@@ -2,16 +2,17 @@ apiVersion: v2
 name: forgefleet-worker
 description: The trusted cluster component that claims a lease, provisions the attempt namespace from a fixed template, and deletes it.
 type: application
+icon: https://raw.githubusercontent.com/boundwright/Boundwright/main/docs/branding/logo.png
 version: 0.1.0
 appVersion: "0.1.0"
 keywords:
   - forgefleet
   - worker
   - kubernetes
-home: https://github.com/forge-fleet/forge-fleet
+home: https://github.com/boundwright/Boundwright
 sources:
-  - https://github.com/forge-fleet/forge-fleet
+  - https://github.com/boundwright/Boundwright
 maintainers:
-  - name: Forge Fleet
+  - name: Boundwright
 annotations:
   forgefleet.io/phase: vertical-slice

@@ -29,7 +29,8 @@ export function App() {
       <div className="app-shell">
         <header className="app-header">
           <Link to="/" className="brand">
-            Forge Fleet
+            <img className="brand-mark" src="/logo.png" alt="" width={24} height={24} />
+            Boundwright
           </Link>
           <span className="muted">
             {session.actorId} · project {session.projectId}

@@ -1,7 +1,8 @@
 apiVersion: v2
 name: forgefleet-egress
-description: The enforcing egress proxy for a Forge Fleet execution cluster — a deny-by-default Squid that loads compiled workload ACLs.
+description: The enforcing egress proxy for a Boundwright execution cluster — a deny-by-default Squid that loads compiled workload ACLs.
 type: application
+icon: https://raw.githubusercontent.com/boundwright/Boundwright/main/docs/branding/logo.png
 version: 0.1.0
 appVersion: "0.1.0"
 keywords:
@@ -9,11 +10,11 @@ keywords:
   - kubernetes
   - egress
   - squid
-home: https://github.com/forge-fleet/forge-fleet
+home: https://github.com/boundwright/Boundwright
 sources:
-  - https://github.com/forge-fleet/forge-fleet
+  - https://github.com/boundwright/Boundwright
 maintainers:
-  - name: Forge Fleet
+  - name: Boundwright
 annotations:
   # P1 of docs/architecture/infrastructure-management.md §14. Installs into the `platform`
   # namespace that charts/forgefleet creates; it does not create the namespace itself.

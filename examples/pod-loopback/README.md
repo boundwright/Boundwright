@@ -1,6 +1,6 @@
 # Drive Pi from the sidecar over the Pod loopback
 
-The recipe that proves [issue #124](https://github.com/forge-fleet/forge-fleet/issues/124) end to end: two
+The recipe that proves [issue #124](https://github.com/boundwright/Boundwright/issues/124) end to end: two
 containers in one network namespace, where a Supervisor-shaped client reaches Pi through the bridge in the
 agent container at `127.0.0.1` — the shape the Worker's Job template will use
 ([ADR-0045](../../docs/adr/0045-lease-owner-and-supervisor-transport.md)).

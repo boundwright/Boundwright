@@ -6,7 +6,7 @@ namespace ForgeFleet.Integrations.Tests;
 /// <summary>
 /// Gate 2 of M0: a short-lived installation token with only the required permissions, issued
 /// from an App key kept outside the repository. The tests use a handler that stands in for
-/// GitHub, so they prove the request Forge Fleet makes — least-privilege permissions, named
+/// GitHub, so they prove the request Boundwright makes — least-privilege permissions, named
 /// repositories, an App JWT and never the App key — and not that GitHub accepts it. A real
 /// smoke test is described in [docs/m0-poc.md](../../../docs/m0-poc.md).
 /// </summary>

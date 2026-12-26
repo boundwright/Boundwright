@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Entrypoint for the Forge Fleet Pi agent image.
+# Entrypoint for the Boundwright Pi agent image.
 #
 # It does four things before the agent runs, and nothing that needs the Control Plane:
 #   1. settles where Pi's configuration comes from — supplied, or generated from the environment;

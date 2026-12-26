@@ -18,7 +18,7 @@ public sealed class ConsoleServingTests
         {
             await File.WriteAllTextAsync(
                 Path.Combine(webRoot.FullName, "index.html"),
-                "<!doctype html><title>Forge Fleet Console</title>");
+                "<!doctype html><title>Boundwright Console</title>");
 
             using var factory = new ControlPlaneFactory(
                 "Host=127.0.0.1;Port=1;Database=unused;Username=unused;Password=unused",
@@ -28,7 +28,7 @@ public sealed class ConsoleServingTests
 
             var page = await client.GetAsync("/tasks/42");
             Assert.Equal(HttpStatusCode.OK, page.StatusCode);
-            Assert.Contains("Forge Fleet Console", await page.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+            Assert.Contains("Boundwright Console", await page.Content.ReadAsStringAsync(), StringComparison.Ordinal);
 
             var api = await client.GetAsync("/v1/no-such-route");
             Assert.Equal(HttpStatusCode.NotFound, api.StatusCode);

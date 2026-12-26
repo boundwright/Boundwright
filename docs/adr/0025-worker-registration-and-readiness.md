@@ -149,7 +149,7 @@ back and leaves the registry.
 - Registration is idempotent by id: a restart is the same worker, and its `RegisteredAt` does not lie
   about when it first appeared.
 - Nothing selects work *by* capability yet. `Capabilities` is persisted as a `text[]` and reported, so
-  the reconciler in [#33](https://github.com/forge-fleet/forge-fleet/issues/33) can select on it, but
+  the reconciler in [#33](https://github.com/boundwright/Boundwright/issues/33) can select on it, but
   no endpoint reads it as a filter.
 - Worker identity is still the Development JWT subject ([ADR-0003](0003-development-jwt-authentication.md)).
   Registration is not attestation: the platform records what a token-bearing caller says about itself.

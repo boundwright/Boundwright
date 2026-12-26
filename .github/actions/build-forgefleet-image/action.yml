@@ -1,4 +1,4 @@
-name: Build a Forge Fleet image
+name: Build a Boundwright image
 description: >-
   Build one of this repository's images for linux/amd64 and linux/arm64, always supplying the named `repo` build context
   the Dockerfiles copy their projects from. One place to get the context name right, so a workflow cannot forget it.

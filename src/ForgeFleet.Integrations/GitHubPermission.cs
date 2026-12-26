@@ -31,7 +31,7 @@ public sealed record GitHubPermission
     public required string Level { get; init; }
 
     /// <summary>
-    /// The smallest set any Forge Fleet attempt needs: push a branch, open a PR, comment, and
+    /// The smallest set any Boundwright attempt needs: push a branch, open a PR, comment, and
     /// read repository metadata. Anything beyond this is refused rather than downgraded.
     /// SPEC §18.1, §16.3.
     /// </summary>

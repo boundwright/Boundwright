@@ -71,7 +71,7 @@ because GitHub bodies can echo request metadata.
   [§18.1](../../SPEC.md#181-github-token-lifecycle) M4 concerns.
 - The guard checks location and mode, not file ownership by a service account, and not whether a
   container runtime mounted the path. Kubernetes and the deployment shape enforce the rest.
-- The tests substitute GitHub with a handler. They prove the request Forge Fleet makes and the
+- The tests substitute GitHub with a handler. They prove the request Boundwright makes and the
   token it accepts; they do not prove GitHub grants it. A real smoke test, and the App
   registration it needs, are described in [M0 evidence](../m0-poc.md) and are not automated.
 - `GH_TOKEN` reaches the agent process and therefore any code in the same environment. That

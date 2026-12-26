@@ -1,18 +1,19 @@
 apiVersion: v2
 name: forgefleet
-description: Platform foundation for a Forge Fleet execution cluster — namespaces, Pod Security, quotas, and default-deny networking.
+description: Platform foundation for a Boundwright execution cluster — namespaces, Pod Security, quotas, and default-deny networking.
 type: application
+icon: https://raw.githubusercontent.com/boundwright/Boundwright/main/docs/branding/logo.png
 version: 0.1.0
 appVersion: "0.1.0"
 keywords:
   - forgefleet
   - kubernetes
   - agents
-home: https://github.com/forge-fleet/forge-fleet
+home: https://github.com/boundwright/Boundwright
 sources:
-  - https://github.com/forge-fleet/forge-fleet
+  - https://github.com/boundwright/Boundwright
 maintainers:
-  - name: Forge Fleet
+  - name: Boundwright
 annotations:
   # P1 of docs/architecture/infrastructure-management.md §14. The chart installs the
   # platform foundation only; the Worker, egress proxy, and registry are later charts.

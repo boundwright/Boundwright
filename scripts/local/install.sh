@@ -155,7 +155,7 @@ build_worker_image() {
     # The default local tag exists only on this machine. A cluster whose nodes are not Docker containers cannot pull it,
     # so the install would report success while the Worker sits in ImagePullBackOff. Fail and say what to do.
     if [ "$worker_image" = "forgefleet/worker:local" ]; then
-      fail "no local node container '$node' to import '$worker_image' into, and that tag exists only on this machine. Set WORKER_IMAGE to a published digest (for example ghcr.io/forge-fleet/forge-fleet/worker@sha256:...), or KIND_NODE to the node container name."
+      fail "no local node container '$node' to import '$worker_image' into, and that tag exists only on this machine. Set WORKER_IMAGE to a published digest (for example ghcr.io/boundwright/boundwright/worker@sha256:...), or KIND_NODE to the node container name."
     fi
     log "no local node container '$node'; '$worker_image' must be pullable from the cluster"
   fi

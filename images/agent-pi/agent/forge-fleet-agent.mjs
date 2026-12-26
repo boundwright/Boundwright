@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The Forge Fleet agent-side process. One app, two roles:
+// The Boundwright agent-side process. One app, two roles:
 //
 //   forge-fleet-agent bridge   the loopback listener that starts Pi and relays its JSONL records to the Supervisor
 //                              in the sidecar container (ADR-0045)

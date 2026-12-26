@@ -5,12 +5,12 @@
 | **Status**       | Accepted; slice 4 (the bridge) implemented and tested                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | **Date**         | 2026-12-10                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | **Spec**         | [§6.2 What talks to what](../../SPEC.md#62-what-talks-to-what) · [§11.2 AgentRun](../../SPEC.md#112-agentrun) · [§11.3 Leases and fencing](../../SPEC.md#113-leases-and-fencing) · [§16.7 Supervisor](../../SPEC.md#167-agent-supervisor-and-runtime-adapter-net) · [§16.8 Kubernetes lifecycle](../../SPEC.md#168-kubernetes-lifecycle) · [§20.2 LC-09](../../SPEC.md#202-lifecycle-lc) · [§27 Contract status](../../SPEC.md#27-contract-status)                                                                                                                                              |
-| **Related**      | [ADR-0021](0021-lease-lifecycle-and-expiry.md) leases · [ADR-0029](0029-supervisor-fake-runtime-adapter.md) the Supervisor and its start report · [ADR-0041](0041-pi-rpc-runtime-adapter.md) the Pi RPC adapter · [ADR-0043](0043-pi-immediate-steering-extension-channel.md) the steering channel · [ADR-0044](0044-supervisor-is-a-separate-image.md) the Supervisor image · [ADR-0028](0028-worker-workspace-reconciler.md) the workspace reconciler · [issue #74](https://github.com/forge-fleet/forge-fleet/issues/74) · [issue #87](https://github.com/forge-fleet/forge-fleet/issues/87) |
+| **Related**      | [ADR-0021](0021-lease-lifecycle-and-expiry.md) leases · [ADR-0029](0029-supervisor-fake-runtime-adapter.md) the Supervisor and its start report · [ADR-0041](0041-pi-rpc-runtime-adapter.md) the Pi RPC adapter · [ADR-0043](0043-pi-immediate-steering-extension-channel.md) the steering channel · [ADR-0044](0044-supervisor-is-a-separate-image.md) the Supervisor image · [ADR-0028](0028-worker-workspace-reconciler.md) the workspace reconciler · [issue #74](https://github.com/boundwright/Boundwright/issues/74) · [issue #87](https://github.com/boundwright/Boundwright/issues/87) |
 | **Verification** | Slice 4 is implemented: `images/agent-pi/agent` is the agent-side app, `PiBridgeTransport` is the Supervisor side, `PiRpcAgentRuntimeBridgeTests` re-runs the adapter's protocol suite over the bridge, `PiBridgeContractTests` asserts loopback-only binding, the start-frame allowlist, and a refused start when the bridge is unreachable, and [`examples/pod-loopback`](../../examples/pod-loopback) proves the two-namespace shape with Docker. The Worker-side slices stay `Designed` in [§27](../../SPEC.md#27-contract-status).                                                         |
 
 ## Context
 
-[Issue #87](https://github.com/forge-fleet/forge-fleet/issues/87) asked one question: when the Worker claims a lease and then creates the attempt Job, and the Supervisor also claims, whichever claims first leaves the run in `Starting` and the other can never claim it. Two things have changed since the issue was written, and a third was never true.
+[Issue #87](https://github.com/boundwright/Boundwright/issues/87) asked one question: when the Worker claims a lease and then creates the attempt Job, and the Supervisor also claims, whichever claims first leaves the run in `Starting` and the other can never claim it. Two things have changed since the issue was written, and a third was never true.
 
 **The Supervisor is no longer inside the agent image.** [ADR-0044](0044-supervisor-is-a-separate-image.md) made it its own container, so the issue's phrase "the Job *is* the Supervisor" no longer holds: the Job is a Pod of two containers, one of which is the Supervisor.
 
@@ -31,7 +31,7 @@
 
 The Worker claims `Pending → Starting` as it does today, provisions the namespace, creates the attempt Job, and keeps the lease for the whole run. The Supervisor is *assigned* a run; its claim branch is deleted, not gated. There is no second claimant to arbitrate, so the deadlock in the issue cannot occur rather than being avoided by a rule someone has to remember.
 
-This rejects the "Supervisor claims and the Worker provisions on a signal" option. It would make the Worker react to a claim it cannot see, and it would put the attempt's credentials in the Supervisor's hands before the namespace exists to run it in. Its cost is that the Worker must create the Job, which is [#74](https://github.com/forge-fleet/forge-fleet/issues/74)'s scope.
+This rejects the "Supervisor claims and the Worker provisions on a signal" option. It would make the Worker react to a claim it cannot see, and it would put the attempt's credentials in the Supervisor's hands before the namespace exists to run it in. Its cost is that the Worker must create the Job, which is [#74](https://github.com/boundwright/Boundwright/issues/74)'s scope.
 
 ### The Worker speaks for the Supervisor: one in-cluster control surface, no cloud credential in `ws-per-attempt`
 
@@ -84,7 +84,7 @@ The Worker creates one Secret per attempt and mounts it into both containers. Th
 ## Consequences
 
 - **`SupervisorLoop` loses its claim branch.** It starts in assigned mode and refuses to start when no assignment was handed in. The claim path and its tests are deleted, not kept behind a flag: a code path nobody exercises is the defect the issue was filed about.
-- **The Worker gains a control surface and a Job.** The surface is new code in the trusted domain, and it is the only new attack surface this decision adds. The Job creation is [#74](https://github.com/forge-fleet/forge-fleet/issues/74) and is a prerequisite, not part of this decision.
+- **The Worker gains a control surface and a Job.** The surface is new code in the trusted domain, and it is the only new attack surface this decision adds. The Job creation is [#74](https://github.com/boundwright/Boundwright/issues/74) and is a prerequisite, not part of this decision.
 - **ADR-0029 is superseded in part**, not rewritten: its "the Supervisor claims a run" sentence becomes "the Supervisor is assigned a run", and its `Starting → Running` report is now made by the Worker on the Supervisor's behalf. The endpoint, the fence, and the idempotence are unchanged.
 - **[SPEC §6.2](../../SPEC.md#62-what-talks-to-what) gains one arrow** — Supervisor → Worker inside the cluster — and keeps its "nothing in `ws-per-attempt` talks to the cloud host directly" rule with no exception text. The diagram change is part of the first slice.
 - **[§27](../../SPEC.md#27-contract-status)** stays `Designed` for the Pod shape until the bridge and the Worker surface are tested against a fake Control Plane.
@@ -103,10 +103,10 @@ This ADR is a decision; each slice names the test that proves its half. Until th
 
 Filed separately, in dependency order, because each is one pull request:
 
-1. **Worker creates the attempt Job** — [#74](https://github.com/forge-fleet/forge-fleet/issues/74); the prerequisite.
+1. **Worker creates the attempt Job** — [#74](https://github.com/boundwright/Boundwright/issues/74); the prerequisite.
 2. **Worker control surface for an assigned run** — the five calls, the tuple check, and the fake-Control-Plane test.
 3. **Supervisor assigned mode** — delete the claim branch, read the assignment, point its clients at the Worker surface.
-4. **Pi bridge over Pod loopback** — **implemented** ([#124](https://github.com/forge-fleet/forge-fleet/issues/124)): the
+4. **Pi bridge over Pod loopback** — **implemented** ([#124](https://github.com/boundwright/Boundwright/issues/124)): the
    agent-side app at [`images/agent-pi/agent`](../../images/agent-pi/agent), `PiBridgeTransport` and
    `Supervisor:Runtime:Transport: Bridge` in the Supervisor, the re-run of `PiRpcAgentRuntimeTests` as
    `PiRpcAgentRuntimeBridgeTests`, and [`examples/pod-loopback`](../../examples/pod-loopback). The bridge is the default

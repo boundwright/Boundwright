@@ -1,7 +1,7 @@
 # EgressProfile — a reusable, named set of external destinations.
 #
 # Our own schema, not a Kubernetes standard (SPEC §12.1). The API group is
-# forgefleet.io for every Forge Fleet resource, so there is one group rather than
+# forgefleet.io for every Boundwright resource, so there is one group rather than
 # one per subsystem. docs/egress-profiles.md §3.2.
 #
 # Global restrictions (private ranges, IP literals, metadata endpoints, the

@@ -16,7 +16,8 @@ export function LoginPage() {
 
   return (
     <main className="login-page">
-      <h1>Forge Fleet Console</h1>
+      <img className="brand-mark" src="/logo.png" alt="" width={96} height={96} />
+      <h1>Boundwright Console</h1>
       <p className="muted">
         Sign in with the operator account configured on the Control Plane. The session is kept in an HttpOnly cookie,
         so a reload stays signed in and script cannot read the token.

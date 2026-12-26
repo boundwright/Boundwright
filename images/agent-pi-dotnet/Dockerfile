@@ -1,4 +1,4 @@
-# Forge Fleet agent image: .NET.
+# Boundwright agent image: .NET.
 #
 # The shared base — Pi, gh, git, the shell, the entrypoint — plus the .NET SDK. Nothing is copied
 # from images/agent-pi/Dockerfile; this file starts from that image, so the Pi pin and the entrypoint

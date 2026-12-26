@@ -5,12 +5,12 @@
 | **Status**  | Accepted (PoC)                                                                                                                                                                                                                                                                                                                                                             |
 | **Date**    | 2026-12-06                                                                                                                                                                                                                                                                                                                                                                 |
 | **Spec**    | [§12.3 Control Plane API](../../SPEC.md#123-control-plane-api--agent-runs) · [§16.4 Delivery and reconciliation](../../SPEC.md#164-delivery-and-reconciliation) · [§10 Data model](../../SPEC.md#10-data-model)                                                                                                                                                                                      |
-| **Related** | [ADR-0022](0022-command-delivery-pull.md) delivery rows are written on first hand-over · [ADR-0030](0030-project-binding-and-scoped-run-reads.md) project scoping · [ADR-0032](0032-run-list-cursor-paging.md) the sibling cursor list · [#56](https://github.com/forge-fleet/forge-fleet/issues/56) |
+| **Related** | [ADR-0022](0022-command-delivery-pull.md) delivery rows are written on first hand-over · [ADR-0030](0030-project-binding-and-scoped-run-reads.md) project scoping · [ADR-0032](0032-run-list-cursor-paging.md) the sibling cursor list · [#56](https://github.com/boundwright/Boundwright/issues/56) |
 | **Verification** | [CommandListEndpointTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/CommandListEndpointTests.cs)                                                                                                                                                                                                                                                                  |
 
 ## Context
 
-[#56](https://github.com/forge-fleet/forge-fleet/issues/56) asks for the commands submitted against a run
+[#56](https://github.com/boundwright/Boundwright/issues/56) asks for the commands submitted against a run
 with their current delivery status. The obvious source is `control_plane.command_deliveries`, but that table
 has no row until a worker is first handed a command ([ADR-0022](0022-command-delivery-pull.md)): a list
 reading only deliveries would omit every command that was accepted and not yet pulled, which is exactly the

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Point a host kubectl at the Forge Fleet K3s API over SSH.
+# Point a host kubectl at the Boundwright K3s API over SSH.
 #
 # infrastructure/local/lima.yaml disables port forwarding on purpose, so the host
 # reaches the API through an SSH local-forward. This does that once and installs

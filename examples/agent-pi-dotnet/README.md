@@ -32,7 +32,7 @@ cluster does not.
 tomorrow. To move it forward:
 
 ```bash
-docker buildx imagetools inspect ghcr.io/forge-fleet/forge-fleet/agent-pi-dotnet:latest | grep Digest
+docker buildx imagetools inspect ghcr.io/boundwright/boundwright/agent-pi-dotnet:latest | grep Digest
 # then replace the pin in pod.yaml — the index digest, not a per-architecture one
 ```
 
@@ -199,7 +199,7 @@ renders the command into a temp file instead. A Pod cannot be patched after crea
 - **Not the platform topology.** In the real cluster an agent reaches models only through the LLM
   Gateway ([docs/egress-profiles.md](../../docs/egress-profiles.md)); this talks to the host
   because the Gateway does not front the agent yet (#42, #88).
-- **Not a Forge Fleet run.** No Supervisor in the image yet, so no lease, no Control Plane client,
+- **Not a Boundwright run.** No Supervisor in the image yet, so no lease, no Control Plane client,
   no run state. Steering works at Pi's RPC level only; the Control Plane path is #94.
 - **Not the Lima cluster as written.** There `host.docker.internal` does not exist (use the VM's
   host gateway) and the private image needs an `imagePullSecrets` entry.

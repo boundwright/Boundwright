@@ -1,4 +1,4 @@
-# Forge Fleet Control Plane image: the API and the console SPA in one image, on one origin.
+# Boundwright Control Plane image: the API and the console SPA in one image, on one origin.
 #
 # The console is a Vite build; its dist/ becomes wwwroot, so the browser loads the page and sends its
 # bearer token to the same host. The API validates the token; the SPA derives no authorization. The

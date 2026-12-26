@@ -1,8 +1,10 @@
-# Forge Fleet
+![Boundwright — Autonomy within boundaries. Kubernetes-native control plane for AI coding agents](docs/branding/readme-banner.png)
+
+# Boundwright
 
 **Self-hosted, Kubernetes-native execution platform for autonomous software engineering teams.**
 
-Forge Fleet is not another coding agent. It is the control plane that *runs* existing agents —
+Boundwright is not another coding agent. It is the control plane that *runs* existing agents —
 Copilot CLI and friends — inside bounded, disposable environments, and governs what they may
 spend, reach, and change. Bring your own agent, your own model, your own Kubernetes.
 
@@ -19,7 +21,7 @@ spend, reach, and change. Bring your own agent, your own model, your own Kuberne
 
 An autonomous agent running with the same credentials, network access, and lifetime as a human
 developer is an unbounded risk: it can spend an unknown amount on a model, reach any host it likes,
-and never stop. Forge Fleet makes every work attempt a **bounded unit**:
+and never stop. Boundwright makes every work attempt a **bounded unit**:
 
 - **Bounded authority** — an attempt gets short-lived, scope-limited credentials, never a provider
   key and never a cluster admin.
@@ -426,7 +428,7 @@ error. It is a model capability, not a budget grant — the Gateway still caps a
 at `LlmGateway:InputTokenLimitPerAttempt` (500000 by default), so one 262144-token request spends over
 half of it. Both variables are validated as positive integers and a malformed value refuses to start.
 
-Published builds are `ghcr.io/forge-fleet/forge-fleet/agent-pi[-dotnet|-java][:<sha>|:latest]`, from
+Published builds are `ghcr.io/boundwright/boundwright/agent-pi[-dotnet|-java][:<sha>|:latest]`, from
 `main` only, and only the images a merge actually affects are rebuilt.
 
 A published package starts **private**, which inherits from the repository's *access* but not its
@@ -436,16 +438,16 @@ until package visibility is set to public in the package's settings:
 ```bash
 gh auth refresh -s read:packages          # add the scope to your existing gh token
 gh auth token | docker login ghcr.io -u "$(gh api user --jq .login)" --password-stdin
-docker pull ghcr.io/forge-fleet/forge-fleet/agent-pi-dotnet:latest
-docker run --rm --entrypoint dotnet ghcr.io/forge-fleet/forge-fleet/agent-pi-dotnet:latest --version
+docker pull ghcr.io/boundwright/boundwright/agent-pi-dotnet:latest
+docker run --rm --entrypoint dotnet ghcr.io/boundwright/boundwright/agent-pi-dotnet:latest --version
 ```
 
-The image runs the agent, not a Forge Fleet task: the Supervisor is its own image, not a layer here, so
+The image runs the agent, not a Boundwright task: the Supervisor is its own image, not a layer here, so
 nothing in an agent image has a Control Plane client or a lease. What you can exercise is the image
 contract — Pi answering a prompt, the .NET SDK building a project in a mounted workspace, and the bridge
 carrying a JSONL exchange from a second container in the same network namespace
 ([examples/pod-loopback](examples/pod-loopback)). The assigned-mode lease hand-over and the Kubernetes Job
-are [#87](https://github.com/forge-fleet/forge-fleet/issues/87) and [#74](https://github.com/forge-fleet/forge-fleet/issues/74).
+are [#87](https://github.com/boundwright/Boundwright/issues/87) and [#74](https://github.com/boundwright/Boundwright/issues/74).
 
 ### Local cluster
 
@@ -511,4 +513,4 @@ I/O in the host project, and do not claim a capability works unless something te
 
 ## License
 
-[Apache-2.0](LICENSE). "Forge Fleet" is a working title and has not been trademark-checked.
+[Apache-2.0](LICENSE). "Boundwright" has not been trademark-checked.

@@ -263,7 +263,7 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.licenses=Apache-2.0
-            org.opencontainers.image.description=Forge Fleet Supervisor image
+            org.opencontainers.image.description=Boundwright Supervisor image
 
       - name: Attest the Supervisor image provenance
         if: needs.changes.outputs.supervisor == 'true'
@@ -332,7 +332,7 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.licenses=Apache-2.0
-            org.opencontainers.image.description=Forge Fleet Worker image
+            org.opencontainers.image.description=Boundwright Worker image
 
       - name: Attest the Worker image provenance
         if: needs.changes.outputs.worker == 'true'
@@ -397,7 +397,7 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.licenses=Apache-2.0 AND MIT
-            org.opencontainers.image.description=Forge Fleet agent base image (Pi, gh, git, shell)
+            org.opencontainers.image.description=Boundwright agent base image (Pi, gh, git, shell)
 
       - name: Attest the base image provenance
         uses: actions/attest-build-provenance@v4.2.2
@@ -493,7 +493,7 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.licenses=Apache-2.0 AND MIT
-            org.opencontainers.image.description=Forge Fleet agent image (${{ matrix.image }})
+            org.opencontainers.image.description=Boundwright agent image (${{ matrix.image }})
 
       - name: Attest the image provenance
         if: matrix.changed == 'true'

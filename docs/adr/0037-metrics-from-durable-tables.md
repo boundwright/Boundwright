@@ -19,7 +19,7 @@ Two constraints shape how they are produced:
   would disagree.
 - **Some counters a status view shows cannot be answered from today's schema.** Cleanup lag has no timestamp
   (`agent_runs` carried `CleanupStatus` and nothing saying when it changed); a windowed event count is
-  undermined by retention ([#54](https://github.com/forge-fleet/forge-fleet/issues/54)), which may delete
+  undermined by retention ([#54](https://github.com/boundwright/Boundwright/issues/54)), which may delete
   rows.
 
 ## Decision

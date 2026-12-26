@@ -1,4 +1,4 @@
-# Forge Fleet Supervisor image.
+# Boundwright Supervisor image.
 #
 # This image exists so the agent image can *install* the Supervisor instead of compiling it: the SDK and
 # the whole build tree stay here, and the agent's Dockerfile copies a finished binary out of this image.

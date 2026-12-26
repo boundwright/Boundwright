@@ -1,4 +1,4 @@
-# Forge Fleet — infrastructure management and GitOps
+# Boundwright — infrastructure management and GitOps
 
 |             |                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -30,18 +30,18 @@ The companion guide for a single development machine is
 
 ## 1. Goal and decisions taken
 
-Forge Fleet is a Kubernetes-native platform for autonomous software development
+Boundwright is a Kubernetes-native platform for autonomous software development
 ([SPEC §1](../../SPEC.md#1-positioning)). The infrastructure must be installable, upgradable, and
 recoverable reproducibly, without ever granting a coding agent administrative authority
 ([SPEC §8](../../SPEC.md#8-trust-boundaries)).
 
 - The product, charts, bootstrap, examples, and security policies are open in
-  `forge-fleet/forge-fleet` under Apache-2.0 ([SPEC §24](../../SPEC.md#24-open-source-and-licensing);
+  `boundwright/boundwright` under Apache-2.0 ([SPEC §24](../../SPEC.md#24-open-source-and-licensing);
   the license is in effect in this repository's [`LICENSE`](../../LICENSE)).
 - An installation owner's real configuration lives in a separate private
-  `forge-fleet/forge-fleet-ops` repository. It is not a required dependency of the product.
+  `boundwright/boundwright-ops` repository. It is not a required dependency of the product.
 - **Argo CD** is the GitOps controller for the reference installation, managing the long-lived
-  Kubernetes components. The Forge Fleet Worker manages the short-lived workspace resources.
+  Kubernetes components. The Boundwright Worker manages the short-lived workspace resources.
   Helm charts stay independent of the GitOps tool, so a different controller can be adopted
   without rewriting them. The choice is recorded in
   [ADR-0013](../adr/0013-argocd-gitops.md).
@@ -77,7 +77,7 @@ flowchart TD
 | ----- | ------------------------------ | ------------------------------------------------------------------------------- |
 | L0    | Administrator / bootstrap      | Lima, Linux, K3s, firewall, node DNS, registry CA, backup                       |
 | L1    | Argo CD / administrator        | Long-lived namespaces, security, proxy, registry, worker, observability         |
-| L2    | Forge Fleet Worker/reconcilers | Workspace namespaces, Jobs, PVCs, Services, preview deployments, runtime policy |
+| L2    | Boundwright Worker/reconcilers | Workspace namespaces, Jobs, PVCs, Services, preview deployments, runtime policy |
 | L3    | Agent Supervisor               | Copilot session, steering, events; **not** a security boundary                  |
 
 The cloud Control Plane and the execution cluster are independent systems, not one Kubernetes
@@ -158,7 +158,7 @@ or from SOPS with keys outside Git — never plaintext. SOPS inside Argo CD need
 verified integration (a plugin or an operator); decryption is **not** built in, so do not assume it.
 
 For the first local PoC, one public repository plus a local ignored values file is acceptable. A
-separate ops repository is recommended before agents get write access to Forge Fleet's own source
+separate ops repository is recommended before agents get write access to Boundwright's own source
 and before automatic production sync is enabled. A separate *public* infrastructure repository is
 not needed: shared charts and code change together in one pull request.
 
@@ -246,7 +246,7 @@ metadata:
 spec:
   project: forgefleet-platform
   source:
-    repoURL: https://github.com/forge-fleet/forge-fleet.git
+    repoURL: https://github.com/boundwright/Boundwright.git
     targetRevision: REPLACE_WITH_APPROVED_COMMIT_SHA
     path: charts/forgefleet
   destination:

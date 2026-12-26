@@ -5,13 +5,13 @@
 | **Status**    | Accepted (PoC)                                                                                                                                                                                                                                                                                                                               |
 | **Date**      | 2026-12-06                                                                                                                                                                                                                                                                                                                                   |
 | **Spec**      | [§12.3 Control Plane API](../../SPEC.md#123-control-plane-api--agent-runs) · [§10 Data model](../../SPEC.md#10-data-model) · [§9.1 Command authorization and precedence](../../SPEC.md#91-command-authorization-and-precedence)                                                                                                              |
-| **Related**   | [ADR-0030](0030-project-binding-and-scoped-run-reads.md) project scoping · [ADR-0023](0023-durable-agent-event-log.md) event history paging · [ADR-0004](0004-postgresql-storage.md) PostgreSQL storage · [#41](https://github.com/forge-fleet/forge-fleet/issues/41) the runs list · [#56](https://github.com/forge-fleet/forge-fleet/issues/56)/[#57](https://github.com/forge-fleet/forge-fleet/issues/57) sibling lists |
+| **Related**   | [ADR-0030](0030-project-binding-and-scoped-run-reads.md) project scoping · [ADR-0023](0023-durable-agent-event-log.md) event history paging · [ADR-0004](0004-postgresql-storage.md) PostgreSQL storage · [#41](https://github.com/boundwright/Boundwright/issues/41) the runs list · [#56](https://github.com/boundwright/Boundwright/issues/56)/[#57](https://github.com/boundwright/Boundwright/issues/57) sibling lists |
 | **Verification** | [AgentRunListEndpointTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/AgentRunListEndpointTests.cs) · [PostgresAgentRunStoreTests](../../tests/unit/ForgeFleet.ControlPlane.Tests/PostgresAgentRunStoreTests.cs)                                                                                                                          |
 
 ## Context
 
 [§12.3](../../SPEC.md#123-control-plane-api--agent-runs) promises the run list to the visibility
-milestone, and [#41](https://github.com/forge-fleet/forge-fleet/issues/41) requires three properties of
+milestone, and [#41](https://github.com/boundwright/Boundwright/issues/41) requires three properties of
 it: paging that is stable under concurrent creates, a summary projection rather than the persisted row,
 and an index whose column order matches the `ORDER BY` so paging does not sort in memory. The spec
 names the endpoint but not how a cursor is shaped, and a run's only monotone, dense-ordered identity is
@@ -56,7 +56,7 @@ inspection. The store projects the row explicitly rather than passing it through
 ### The path is the bare collection
 
 `GET /v1/agent-runs` is a literal path; the existing per-run read is `/v1/agent-runs/{id}`. Registering a
-literal segment at the same position as a route parameter is the routing accident [#41](https://github.com/forge-fleet/forge-fleet/issues/41)
+literal segment at the same position as a route parameter is the routing accident [#41](https://github.com/boundwright/Boundwright/issues/41)
 names, so the collection read adds no `{runId}`-shaped path. Every filter (`state`, `taskId`,
 `attemptId`, `agentId`, `createdAfter`) and the cursor are query parameters, and the caller's project is
 derived from the token by [ADR-0030](0030-project-binding-and-scoped-run-reads.md), never from a query

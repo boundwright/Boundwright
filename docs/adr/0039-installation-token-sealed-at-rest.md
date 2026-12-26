@@ -39,7 +39,7 @@ performs the revoke. The options are:
 sealed in `control_plane.agent_runs`.** Sealed means AES-256-GCM under a key from configuration
 (`Integrations:GitHub:TokenSealingKey`); the run row holds `GitHubTokenCiphertext` and
 `GitHubTokenExpiresAt`, never the token. Any instance — and a restarted one — can open it to revoke, which is
-what makes the revocation criteria of [#75](https://github.com/forge-fleet/forge-fleet/issues/75) satisfiable
+what makes the revocation criteria of [#75](https://github.com/boundwright/Boundwright/issues/75) satisfiable
 at all. The state lives in PostgreSQL, as [§7](../../SPEC.md#7-deployment-topology-and-sizing) requires; there
 is no broker singleton.
 
@@ -114,12 +114,12 @@ coordinate. Starting and answering each claim with a `503` is the silent degrada
   columns are cleared, and those tokens lapse. A `TokenSealingKeyRotation` field is not added until a rotation
   story exists, rather than shipping a half-built one.
 - The repository binding is read from the task's current revision because a run does not yet carry its own
-  snapshot ([#72](https://github.com/forge-fleet/forge-fleet/issues/72)). In the meantime a run whose `TaskId`
+  snapshot ([#72](https://github.com/boundwright/Boundwright/issues/72)). In the meantime a run whose `TaskId`
   is not a minted key — one created before intake minted keys — is treated as unbound and gets no token.
   #72 makes that lookup disappear.
 - The Worker parses `InstallationToken` from the claim and carries it no further; it does not yet inject it
-  into a runtime, because no adapter that needs one exists ([#79](https://github.com/forge-fleet/forge-fleet/issues/79),
-  [#77](https://github.com/forge-fleet/forge-fleet/issues/77)). [§27](../../SPEC.md#27-contract-status) says so
+  into a runtime, because no adapter that needs one exists ([#79](https://github.com/boundwright/Boundwright/issues/79),
+  [#77](https://github.com/boundwright/Boundwright/issues/77)). [§27](../../SPEC.md#27-contract-status) says so
   rather than implying a live path.
 - Revoking a token mid-flight does not stop `git push` operations already authorized by GitHub's own
   acceptance; [§18.1](../../SPEC.md#181-github-token-lifecycle) accepts that with an hour-long TTL.

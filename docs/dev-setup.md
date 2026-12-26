@@ -700,7 +700,7 @@ Then:
 
 ```bash
 cd src/ForgeFleet.Integrations
-ASPNETCORE_ENVIRONMENT=Development dotnet run -- issue --repo forge-fleet/forge-fleet
+ASPNETCORE_ENVIRONMENT=Development dotnet run -- issue --repo boundwright/boundwright
 ```
 
 The argument is `owner/name` but only the **name** reaches GitHub: the owner is already determined

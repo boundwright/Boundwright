@@ -1,6 +1,6 @@
 # forgefleet-gateway
 
-The LLM Gateway's NetworkPolicies for a Forge Fleet execution cluster. The chart owns both halves of
+The LLM Gateway's NetworkPolicies for a Boundwright execution cluster. The chart owns both halves of
 the Gateway's policy:
 
 - **Ingress** admits **attempt namespaces and nothing else** on the Gateway's configured port — the

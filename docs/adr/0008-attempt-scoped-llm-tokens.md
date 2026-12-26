@@ -103,7 +103,7 @@ issuer; selecting one remains open under [ADR-0003](0003-development-jwt-authent
   `max_completion_tokens` — are operational facts. The Gateway overwrites both fields, so a caller
   cannot widen them, but a provider that ignores the cap still bills for what it generates.
 - Real-provider behavior is unverified by the automated suite. The tests use a fake provider and
-  prove Forge Fleet's own rules only; see [M0 evidence](../m0-poc.md) for what was and was not
+  prove Boundwright's own rules only; see [M0 evidence](../m0-poc.md) for what was and was not
   run against a real provider.
 
 ## Verification

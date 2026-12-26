@@ -1,7 +1,7 @@
 namespace ForgeFleet.Integrations;
 
 /// <summary>
-/// The repository permission names Forge Fleet can request. This is the allowlist expressed as
+/// The repository permission names Boundwright can request. This is the allowlist expressed as
 /// constants, so <see cref="GitHubPermission.AttemptDefaults"/> cannot name a permission the
 /// allowlist does not contain. SPEC §17 SEC-05, §18.1.
 /// </summary>
