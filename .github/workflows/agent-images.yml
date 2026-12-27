@@ -706,7 +706,11 @@ jobs:
           if [ -n "$DIGEST" ]; then
             echo "reference=${PREFIX}/${CODEX_BASE_IMAGE_NAME}@${DIGEST}" >> "$GITHUB_OUTPUT"
           else
-            echo "reference=${PREFIX}/${CODEX_BASE_IMAGE_NAME}:latest" >> "$GITHUB_OUTPUT"
+            # A flavour-only change still needs to build FROM an immutable base reference. Resolve
+            # the already-published multi-arch manifest instead of silently falling back to :latest.
+            base_digest="$(docker buildx imagetools inspect "${PREFIX}/${CODEX_BASE_IMAGE_NAME}:latest" --format '{{.Manifest.Digest}}')"
+            test -n "$base_digest"
+            echo "reference=${PREFIX}/${CODEX_BASE_IMAGE_NAME}@${base_digest}" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Build and push ${{ matrix.image }}

@@ -27,3 +27,12 @@ ENV DOTNET_ROOT=/usr/share/dotnet \
     DOTNET_NOLOGO=1 \
     DOTNET_CLI_TELEMETRY_OPTOUT=1 \
     DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
+
+USER root
+COPY --chmod=0644 container-notes.md /opt/boundwright/container-notes.md
+
+RUN set -eu; \
+    test "$(stat -c '%a' /opt/boundwright/container-notes.md)" = 644; \
+    chmod a-w /opt/boundwright/container-notes.md
+
+USER 10001:10001

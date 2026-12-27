@@ -22,3 +22,12 @@ USER 10001:10001
 
 ENV JAVA_HOME=/opt/java/openjdk \
     PATH=/opt/java/openjdk/bin:${PATH}
+
+USER root
+COPY --chmod=0644 container-notes.md /opt/boundwright/container-notes.md
+
+RUN set -eu; \
+    test "$(stat -c '%a' /opt/boundwright/container-notes.md)" = 644; \
+    chmod a-w /opt/boundwright/container-notes.md
+
+USER 10001:10001
