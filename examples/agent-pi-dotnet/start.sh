@@ -492,6 +492,11 @@ case "$mode" in
             re-review) role=reviewer;  intent=re-review ;;
         esac
         full=0
+        # Consent to replace a reused Pod's checkout with the task's repository. A Pod's environment is
+        # fixed at creation, so the host cannot re-point it; this is forwarded for `task-session.sh`, which
+        # is the only place the replacement can happen.
+        replace_checkout="${BOUNDWRIGHT_REPLACE_CHECKOUT:-0}"
+        [[ "$replace_checkout" == "1" ]] || replace_checkout=0
         # `declare -a` before any element is appended: `declare` after an assignment would reset it.
         declare -a forwarded=()
         for extra in "$@"; do
@@ -522,13 +527,19 @@ case "$mode" in
                     ' 2>/dev/null || true)"
                     if [[ -z "$held_repo" ]] || remote_is_repo "$held_repo" "$task_repo"; then
                         : # the same repository, or an empty checkout the clone will fill
+                    elif [[ "$replace_checkout" == "1" ]]; then
+                        # The operator consented to losing this checkout, and only the container can act
+                        # on it: the exec environment below is what `task-session.sh` reads.
+                        echo "note: $pod holds $held_repo; replacing it with $task_repo at your request" >&2
                     else
-                        # Refused, never replaced: a Pod's environment is fixed at creation, and its
-                        # checkout is not ours to delete. A fresh instance is one command away.
+                        # Refused without consent: a Pod's environment is fixed at creation, and its
+                        # checkout may hold work nobody can recover. A fresh instance is one command away.
                         echo "$pod holds $held_repo, and task #$number belongs to $task_repo." >&2
-                        echo "A Pod cannot be re-pointed at another repository, and its checkout is never" >&2
-                        echo "deleted. Start a fresh session instead — omit INSTANCE:" >&2
+                        echo "A Pod cannot be re-pointed at another repository. Start a fresh session" >&2
+                        echo "instead (omit INSTANCE):" >&2
                         echo "  $0 $mode $reference" >&2
+                        echo "or replace this Pod's checkout, losing it, with:" >&2
+                        echo "  BOUNDWRIGHT_REPLACE_CHECKOUT=1 $0 $mode $reference" >&2
                         exit 5
                     fi
                     apply_interactive
@@ -575,6 +586,7 @@ case "$mode" in
                 "TASK_ROLE=$role" "TASK_INTENT=$intent" "TASK_NUMBER=$number" \
                 "GH_REPO=$task_repo" "TASK_REPO=$task_repo" \
                 "TASK_FULL=$full" "TASK_RESUME=${RESUMED:-0}" "PI_EXTRA_ARGS=$extra_args" \
+                "BOUNDWRIGHT_REPLACE_CHECKOUT=$replace_checkout" \
             bash -lc '
                 eval "$FORGE_FLEET_PREAMBLE"
                 exec /tmp/task-session.sh

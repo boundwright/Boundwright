@@ -211,15 +211,32 @@ previous_review() {
     ' "$pr_json"
 }
 
+# repo_slug prints `owner/repo` for the repository this session works in, or nothing when it cannot be
+# resolved. `GH_REPO` is set by the launcher; the remote is the fallback for a direct invocation.
+repo_slug() {
+    if [[ -n "${GH_REPO:-}" ]]; then
+        printf '%s' "$GH_REPO"
+        return 0
+    fi
+    local remote slug
+    remote="$(git remote get-url origin 2>/dev/null || true)"
+    case "$remote" in
+        *github.com[:/]*)
+            slug="${remote##*github.com[:/]}"
+            printf '%s' "${slug%.git}"
+            ;;
+        *) gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null || true ;;
+    esac
+}
+
 # unresolved_findings prints the number of open review threads, or nothing when GitHub will not say. Resolved
 # state exists only in GraphQL — the REST comment view does not carry it — and the count is asked for rather
 # than the bodies, so the eligibility check costs one small query.
 unresolved_findings() {
-    local slug owner repo
-    slug="${GH_REPO:-$(gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null || true)}"
+    local slug
+    slug="$(repo_slug)"
     [[ -n "$slug" ]] || return 0
-    owner="${slug%%/*}"
-    repo="${slug##*/}"
+    local owner="${slug%%/*}" repo="${slug##*/}"
     gh api graphql \
         -f query='query($owner: String!, $repo: String!, $number: Int!) {
             repository(owner: $owner, name: $repo) {
@@ -236,29 +253,45 @@ unresolved_findings() {
 review_scope_problem() {
     local pr_json="$1" prev_sha="$2" base_sha="$3"
 
-    # 1. The base branch may have changed since the review. REST's review objects carry no base field, so the
-    #    branch a review was submitted against is not readable from them; a change of base is recorded on the
-    #    issue timeline as `base_ref_changed`. Only a change *after* this account's previous review makes that
-    #    review describe a different change — an earlier one is history the review already saw, and counting it
-    #    would force a full review on every pull request whose base ever moved.
+    # 1. The base branch may have changed since the review. REST's review objects carry no base field, and
+    #    the base-change event is GraphQL's `BaseRefChangedEvent`, not a REST issue-timeline member. Only a
+    #    change *after* this account's previous review makes that review describe a different change — an
+    #    earlier one is history the review already saw, and counting it would force a full review forever.
     #
-    #    Two conservative rules: the timeline is paged, so a change older than the first page must still be
-    #    found; and when GitHub will not answer, the reason is stated and the caller falls back to a full
-    #    review rather than assuming the scope is unchanged.
-    local current_base reviewed_at base_changed_at
+    #    When GitHub will not answer, the reason is stated and the caller falls back to a full review rather
+    #    than assuming the scope is unchanged.
+    local current_base reviewed_at base_changed_at slug owner repo
     current_base="$(jq -r '.baseRefName // empty' "$pr_json" 2>/dev/null || true)"
     reviewed_at="$(cut -f3 <<<"${previous:-}" 2>/dev/null || true)"
+    slug="$(repo_slug)"
+    owner="${slug%%/*}"
+    repo="${slug##*/}"
 
-    local timeline
-    if ! timeline="$(gh api --paginate "repos/{owner}/{repo}/issues/$number/timeline?per_page=100" 2>/dev/null)"; then
-        echo "the timeline could not be read, so a base change since the review cannot be ruled out"
+    local events=""
+    if [[ -z "$slug" ]] ||
+        ! events="$(gh api graphql -f query='query($owner: String!, $repo: String!, $number: Int!) {
+            repository(owner: $owner, name: $repo) {
+              pullRequest(number: $number) {
+                timelineItems(itemTypes: [BASE_REF_CHANGED_EVENT], last: 1) {
+                  nodes { ... on BaseRefChangedEvent { createdAt } }
+                }
+              }
+            }
+          }' -F owner="$owner" -F repo="$repo" -F number="$number" 2>/dev/null)"; then
+        echo "the pull request's base history could not be read, so a base change since the review cannot be ruled out"
         return 0
     fi
 
     # The latest base change, compared as an instant against the review's submission time. Both are ISO-8601
-    # with `Z`, so a string comparison orders them correctly and needs no date parsing.
-    base_changed_at="$(jq -rs '[ .[][] | select(.event == "base_ref_changed") | .created_at ] | last // empty' \
-        <<<"$timeline" 2>/dev/null || true)"
+    # with `Z`, so a string comparison orders them correctly and needs no date parsing. A response without
+    # the timeline is treated as unreadable rather than as "no change".
+    if ! base_changed_at="$(jq -r '
+        .data.repository.pullRequest.timelineItems.nodes
+        | if . == null then error("no timeline") else last | .createdAt // empty end
+    ' <<<"$events" 2>/dev/null)"; then
+        echo "the pull request's base history could not be read, so a base change since the review cannot be ruled out"
+        return 0
+    fi
     if [[ -n "$base_changed_at" && -n "$reviewed_at" && "$base_changed_at" > "$reviewed_at" ]]; then
         echo "the base branch became \`$current_base\` at $base_changed_at, after the previous review at $reviewed_at"
         return 0

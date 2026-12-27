@@ -115,21 +115,23 @@ function installGh(box, fixtureDir) {
 
 const script = (name) => path.join(example, name);
 
-// A `gh` that answers the four queries the workflow makes, from a fixture directory. Anything else is
+// A `gh` that answers the queries the workflow makes, from a fixture directory. Anything else is
 // an error, so a query the workflow adds without a test fails loudly instead of silently returning "".
 function ghStub(fixtureDir) {
     // The `pr view` arms must be distinguishable: the head query asks for `--json headRefOid --jq …`, while
     // the full view asks for a field list that also contains `headRefOid`. Matching on `--jq` is what tells
     // them apart; matching on the field name would answer the full view with a bare SHA.
     //
-    // The last arm matches the whole line because `--paginate` sits between `api` and the URL, so a
-    // `"$1 $2"` match cannot see it. Comments and timeline are distinct URLs and are ordered first.
+    // The GraphQL arm distinguishes the two queries the workflow makes by their selected field: the
+    // unresolved-thread count and the base-change timeline. Both are answered from a fixture so a test can
+    // drive the branch, and an absent fixture is the empty answer, not a query that fails by accident.
     return `case "$1 $2" in
   "auth status") exit 0 ;;
   "api user") echo reviewer-login ;;
+  "repo view") echo "boundwright/boundwright" ;;
   "pr view")
     case "$*" in
-      *"--jq .headRefOid"*|*"--jq .headRefOid"*|*"--jq"*headRefOid*) jq -r '.headRefOid' "${fixtureDir}/pr.json" 2>/dev/null || echo "" ;;
+      *"--jq .headRefOid"*|*"--jq"*headRefOid*) jq -r '.headRefOid' "${fixtureDir}/pr.json" 2>/dev/null || echo "" ;;
       *"--json files"*) cat "${fixtureDir}/pr-files.json" 2>/dev/null || echo '{"files":[]}' ;;
       *) cat "${fixtureDir}/pr.json" ;;
     esac ;;
@@ -141,6 +143,12 @@ function ghStub(fixtureDir) {
   *) case "$*" in
        *"pulls/"*"/comments"*) cat "${fixtureDir}/review-comments.json" 2>/dev/null || echo "[]" ;;
        *"issues/"*"/timeline"*) cat "${fixtureDir}/timeline.json" 2>/dev/null || echo "[]" ;;
+       *"api graphql"*)
+         case "$*" in
+           *reviewThreads*) cat "${fixtureDir}/review-threads.json" 2>/dev/null || echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]}}}}}' ;;
+           *BASE_REF_CHANGED_EVENT*) cat "${fixtureDir}/base-ref-changed.json" 2>/dev/null || echo '{"data":{"repository":{"pullRequest":{"timelineItems":{"nodes":[]}}}}}' ;;
+           *) echo '{"data":{}}' ;;
+         esac ;;
        *) echo "unexpected gh: $*" >&2; exit 1 ;;
      esac ;;
 esac`;
@@ -443,7 +451,7 @@ test('a base change before the previous review keeps it applicable; a later one 
                 reviews: [{ author: { login: 'reviewer-login' }, state: 'COMMENTED', submittedAt: reviewedAt, commit: { oid: reviewed }, body: 'P1' }],
             }),
             'pr-files.json': { files: [] },
-            'timeline.json': [{ event: 'base_ref_changed', created_at: reTargetAt }],
+            'base-ref-changed.json': { data: { repository: { pullRequest: { timelineItems: { nodes: [{ createdAt: reTargetAt }] } } } } },
         });
         installGh(box, dir);
         const out = path.join(box.root, 'task');
@@ -462,7 +470,7 @@ test('a base change before the previous review keeps it applicable; a later one 
     assert.match(after, /after the previous review at 2026-01-05T12:00:00Z/);
 });
 
-test('an unreadable timeline is a stated reason to review fully, not a guess', (t) => {
+test('an unreadable base history is a stated reason to review fully, not a guess', (t) => {
     // Conservative by design: if GitHub will not say whether the base moved, the scope cannot be called
     // unchanged, and the reason is named rather than silently assumed.
     const box = sandbox(t);
@@ -476,13 +484,14 @@ test('an unreadable timeline is a stated reason to review fully, not a guess', (
         }),
         'pr-files.json': { files: [] },
     });
-    // No timeline.json, and the stub answers the timeline with a failure instead.
+    // No base-ref-changed fixture, and the stub answers the GraphQL base query with a failure instead.
     fs.writeFileSync(path.join(box.bin, 'gh'), `#!/usr/bin/env bash\n` +
         `case "$1 $2" in\n` +
         `  "auth status") exit 0 ;;\n` +
         `  "api user") echo reviewer-login ;;\n` +
+        `  "repo view") echo "boundwright/boundwright" ;;\n` +
         `  "pr view") case "$*" in *"--jq"*headRefOid*) jq -r .headRefOid "${dir}/pr.json" ;; *"--json files"*) cat "${dir}/pr-files.json" ;; *) cat "${dir}/pr.json" ;; esac ;;\n` +
-        `  *) case "$*" in *"/timeline"*) exit 1 ;; *) echo '[]' ;; esac ;;\n` +
+        `  *) case "$*" in *reviewThreads*) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]}}}}}' ;; *BASE_REF_CHANGED_EVENT*) exit 1 ;; *) echo '[]' ;; esac ;;\n` +
         `esac\nexit 0\n`, { mode: 0o755 });
 
     const out = path.join(box.root, 'task');
@@ -490,7 +499,35 @@ test('an unreadable timeline is a stated reason to review fully, not a guess', (
         ['--role', 'reviewer', '--intent', 're-review', '--number', '136', '--out', out],
         { cwd: box.workspace, env: box.env, encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
-    assert.match(fs.readFileSync(path.join(out, 'task.md'), 'utf8'), /the timeline could not be read/);
+    assert.match(fs.readFileSync(path.join(out, 'task.md'), 'utf8'), /base history could not be read/);
+});
+
+test('more unresolved findings than the context carries forces a full review', (t) => {
+    // `unresolved_findings` is a separate GraphQL query from the base-change one, and an incremental pass
+    // with more open threads than the prepared task can hold would silently truncate the work list.
+    const box = sandbox(t);
+    const head = preparePullRef(box);
+    const reviewed = spawnSync('git', ['-C', box.workspace, 'rev-parse', 'origin/pr-136^'], { encoding: 'utf8' }).stdout.trim();
+    const dir = fixture({
+        'pr.json': pullRequest({
+            headRefOid: head,
+            baseRefOid: reviewed,
+            reviews: [{ author: { login: 'reviewer-login' }, state: 'COMMENTED', submittedAt: '2026-01-01T00:00:00Z', commit: { oid: reviewed }, body: 'P1' }],
+        }),
+        'pr-files.json': { files: [] },
+        'review-threads.json': {
+            data: { repository: { pullRequest: { reviewThreads: { nodes: Array.from({ length: 41 }, () => ({ isResolved: false })) } } } },
+        },
+    });
+    installGh(box, dir);
+
+    const out = path.join(box.root, 'task');
+    const result = spawnSync(script('pi-task.sh'),
+        ['--role', 'reviewer', '--intent', 're-review', '--number', '136', '--out', out],
+        { cwd: box.workspace, env: box.env, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    const task = fs.readFileSync(path.join(out, 'task.md'), 'utf8');
+    assert.match(task, /\*\*full review \(41 unresolved findings, more than the 40 this context carries\)/);
 });
 
 test('--full overrides an available incremental review', (t) => {
@@ -913,11 +950,14 @@ test('a pasted URL with a trailing slash or /files suffix still parses', (t) => 
     assert.match(fs.readFileSync(box.recorder, 'utf8'), /^TASK_NUMBER=42$/m);
 });
 
-test('a named repository on a reused Pod is refused rather than silently replaced', (t) => {
+test('a named repository on a reused Pod is refused unless replacement is consented to', (t) => {
     // A Pod's env is fixed at creation, so the reference cannot be applied to a `Running` Pod. Reviewing the
-    // repository it already holds would be the silent substitution the URL support exists to prevent.
+    // repository it already holds would be the silent substitution the URL support exists to prevent. The
+    // flag is the escape hatch, and it must reach the container: `kubectl exec` does not forward the host
+    // environment, so a flag read only here would leave `task-session.sh` refusing with the same message.
     const box = sandbox(t, {
         kubectl: 'cat >/dev/null 2>&1 || true\n'
+            + 'printf "%s\\n" "$@" >> "@ARGV@"\n'
             + 'case " $* " in\n'
             + '  *" get pod "*) echo "Running" ;;\n'
             + '  *" exec "*"git -C "*) echo "https://github.com/other/project.git" ;;\n'
@@ -925,12 +965,65 @@ test('a named repository on a reused Pod is refused rather than silently replace
             + 'esac\nexit 0',
     });
     // `other/project` must not be mistaken for `other/proj`: the checkout guard is anchored on owner/repo.
-    const result = run(box, script('start.sh'), ['reviewer', 'other/proj#42'], { INSTANCE: '3' });
-    assert.equal(result.status, 5, result.stderr);
-    assert.match(result.stderr, /holds .* and task #42 belongs to other\/proj/);
-    // The message names the command that works, and nothing destructive.
-    assert.match(result.stderr, /Start a fresh session instead/);
-    assert.doesNotMatch(result.stderr, /REPLACE_CHECKOUT/);
+    const refused = run(box, script('start.sh'), ['reviewer', 'other/proj#42'], { INSTANCE: '3' });
+    assert.equal(refused.status, 5, refused.stderr);
+    assert.match(refused.stderr, /holds .* and task #42 belongs to other\/proj/);
+    // The message names both ways forward: the fresh Pod, and the replacement the operator can consent to.
+    assert.match(refused.stderr, /Start a fresh session/);
+    assert.match(refused.stderr, /BOUNDWRIGHT_REPLACE_CHECKOUT=1/);
+
+    const consented = run(box, script('start.sh'), ['reviewer', 'other/proj#42'], {
+        INSTANCE: '3',
+        BOUNDWRIGHT_REPLACE_CHECKOUT: '1',
+    });
+    assert.equal(consented.status, 0, consented.stderr);
+    assert.match(consented.stderr, /replacing it with other\/proj at your request/);
+    // The container is where the replacement happens, so the flag has to be in the exec environment.
+    assert.match(fs.readFileSync(box.recorder, 'utf8'), /^BOUNDWRIGHT_REPLACE_CHECKOUT=1$/m);
+});
+
+test('a consented replacement deletes the other checkout and clones the task repository', (t) => {
+    // The container half of the escape hatch: the host cannot re-point a Running Pod, so only this path can
+    // act on the consent. The clone is real, from a local bare remote mapped onto the GitHub URL.
+    const box = sandbox(t, { pi: 'printf "%s\\n" "$@" > "@ARGV@"' });
+    const dir = fixture({ 'issue.json': issue, 'issue-comments.json': { comments: [] } });
+    installGh(box, dir);
+
+    // A bare remote that stands in for `other/proj`, with one commit, so the clone has something to check out.
+    const remote = path.join(box.root, 'other-proj.git');
+    const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+    spawnSync('git', ['init', '-q', '--bare', remote]);
+    const staging = path.join(box.root, 'staging');
+    spawnSync('git', ['clone', '-q', remote, staging], { env });
+    fs.writeFileSync(path.join(staging, 'from-task-repo'), '');
+    spawnSync('git', ['-C', staging, 'add', '.'], { env });
+    spawnSync('git', ['-C', staging, 'commit', '-q', '-m', 'base'], { env });
+    spawnSync('git', ['-C', staging, 'push', '-q', 'origin', 'HEAD:refs/heads/main'], { env });
+
+    // The Pod already holds another repository; the marker is the work the replacement must not keep.
+    spawnSync('git', ['-C', box.workspace, 'remote', 'add', 'origin', 'https://github.com/other/project.git']);
+    fs.writeFileSync(path.join(box.workspace, 'old-work'), '');
+
+    const result = run(box, script('task-session.sh'), [], {
+        WORKSPACE_DIR: box.workspace,
+        SESSION_ROOT: path.join(box.root, 's'),
+        TASK_ROLE: 'developer',
+        TASK_INTENT: 'review',
+        TASK_NUMBER: '81',
+        GH_REPO: 'other/proj',
+        BOUNDWRIGHT_REPLACE_CHECKOUT: '1',
+        // Git rewrites the clone URL, so the workflow's real `https://github.com/...` clone is served locally.
+        GIT_CONFIG_COUNT: '1',
+        GIT_CONFIG_KEY_0: `url.${remote}.insteadOf`,
+        GIT_CONFIG_VALUE_0: 'https://github.com/other/proj.git',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stderr, /replacing the checkout .* with other\/proj/);
+
+    const origin = spawnSync('git', ['-C', box.workspace, 'remote', 'get-url', 'origin'], { encoding: 'utf8' }).stdout.trim();
+    assert.equal(origin, 'https://github.com/other/proj.git');
+    assert.equal(fs.existsSync(path.join(box.workspace, 'old-work')), false, 'the previous checkout was kept');
+    assert.equal(fs.existsSync(path.join(box.workspace, 'from-task-repo')), true, 'the task repository was not cloned');
 });
 
 test('a task reference that is not GitHub or not a number is refused', (t) => {
