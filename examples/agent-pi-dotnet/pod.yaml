@@ -46,7 +46,7 @@ spec:
       # <agent-dir>/AGENTS.md so Pi warns about the absent Docker daemon and database in *every*
       # repository. An older digest has no such file, and the task modes and `chat` then write the
       # same facts themselves — correct, but a second copy of the wording. Verified before pinning:
-      # the file is present in this digest and `pi --version` is the pinned 1.8.0.
+      # the file is present in this digest and `pi --version` is the pinned 1.12.0.
       image: ghcr.io/boundwright/boundwright/agent-pi-dotnet@sha256:88332f2b5b738585e46bbb14ddf961a8a925692bf39090afd14e34b343051c1b
       imagePullPolicy: IfNotPresent
       # Through the entrypoint, so what is exercised is the image's own start-time contract:

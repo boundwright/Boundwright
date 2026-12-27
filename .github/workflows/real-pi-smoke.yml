@@ -1,6 +1,6 @@
 name: Real Pi smoke
 
-# The unit suite uses a scripted `pi`, which cannot prove that real Pi 1.8.0 accepts the models.json
+# The unit suite uses a scripted `pi`, which cannot prove that real Pi accepts the models.json
 # this adapter writes, posts to the Gateway's `/chat/completions` path, or finishes a turn. This
 # nightly/manual job runs the opt-in test against the pinned Pi and a one-completion stub Gateway;
 # it needs no provider key. It is separate from ci.yml because it installs a tool the build does
@@ -20,7 +20,7 @@ env:
 
 jobs:
   real-pi:
-    name: Real Pi 1.8.0 through a stub Gateway
+    name: Real Pi through a stub Gateway
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -42,10 +42,13 @@ jobs:
 
       # Same pin as images/agent-pi/Dockerfile. The package is installed globally so the test finds
       # `pi` on PATH exactly as the image does.
-      - name: Install Pi 1.8.0
+      - name: Install the pinned Pi
         run: |
-          npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.8.0
-          test "$(pi --version)" = "1.8.0"
+          # The pin is read from the Dockerfile, so this workflow cannot drift from the image it guards:
+          # a version written twice is a version that will disagree with itself.
+          pin="$(grep -oE '^ARG PI_VERSION=[^ ]+' images/agent-pi/Dockerfile | cut -d= -f2)"
+          npm install -g --ignore-scripts "@earendil-works/pi-coding-agent@${pin}"
+          test "$(pi --version)" = "${pin}"
 
       - name: Restore
         run: dotnet restore Boundwright.sln
