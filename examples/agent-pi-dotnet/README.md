@@ -229,6 +229,26 @@ Nothing is written into the checkout, so `git status` after a session shows only
   unavailable, the SHA is not an ancestor, the base moved under it, or the requirements changed. A
   stale approval and a stale CI result are never reused.
 
+### Review threads: one paginated source, with honest coverage
+
+`fix` and `re-review` page GitHub's GraphQL `reviewThreads` rather than reading the REST comment list.
+GraphQL is the only view that carries resolution and outdated state, and one source means the open
+count the incremental decision uses and the list the session works cannot disagree.
+
+- Every page is fetched (`first: 100`, up to a page bound), so a pull request with more than 100
+  threads over several review rounds is prepared whole rather than from a first page.
+- Each rendered thread carries its id, location, author, the revision it is anchored to, the finding
+  body, and up to three replies. Unresolved threads are the list; resolved ones are summarised by
+  count, and their detail stays in `<state>/data/review-threads.jsonl` (outside the checkout) rather
+  than in the prompt.
+- An outdated thread is **labelled**, not dropped: the code moved, not the finding.
+- A GraphQL failure — including an HTTP 200 with an `errors` array — is reported as **incomplete
+  coverage** with a conservative instruction, never as "no findings". A successful empty query says
+  the list is genuinely empty. Hitting the page bound is reported as a **partial** list, and a partial
+  list cannot bound the open work list, so the incremental decision falls back to a full review.
+- The rendered list is bounded like every other section: beyond the bound, the omitted count is
+  stated and the missing threads are in the data file.
+
 ## Validating in the container
 
 ```bash
