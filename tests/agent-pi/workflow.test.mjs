@@ -1029,6 +1029,17 @@ test('a consented replacement deletes the other checkout and clones the task rep
     assert.equal(fs.existsSync(path.join(box.workspace, 'from-task-repo')), true, 'the task repository was not cloned');
 });
 
+test('the session helper help prints its comments, not its code', (t) => {
+    // The range is hand-maintained, and widening it once already carried the first code lines into the
+    // help text. A help that ends in `set -euo pipefail` is noise, not documentation.
+    const box = sandbox(t);
+    const result = run(box, script('task-session.sh'), ['--help']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /BOUNDWRIGHT_REPLACE_CHECKOUT/);
+    assert.doesNotMatch(result.stdout, /set -euo pipefail/);
+    assert.doesNotMatch(result.stdout, /^if \[\[/m);
+});
+
 test('a task reference that is not GitHub or not a number is refused', (t) => {
     const box = sandbox(t, { kubectl: 'cat >/dev/null 2>&1 || true; exit 0' });
     for (const reference of ['abc', 'https://gitlab.com/a/b/issues/1', 'other/proj#x', '#12x']) {
