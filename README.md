@@ -302,6 +302,11 @@ Python 3, on a non-root user, for amd64 and arm64. [images/agent-pi-dotnet](imag
 [images/agent-pi-java](images/agent-pi-java) add the .NET SDK and a Temurin 25 JDK. The flavours build
 `FROM` the base, so the Pi pin and the entrypoint exist once.
 
+[images/agent-codex](images/agent-codex) is an independent Codex CLI base with the same container
+conventions and shared development utilities. [images/agent-codex-dotnet](images/agent-codex-dotnet)
+and [images/agent-codex-java](images/agent-codex-java) add the .NET 11 SDK and Temurin 25 JDK;
+they do not add Pi, Pi RPC, or Supervisor code.
+
 Python is the scripting baseline, not a toolchain: an agent writes a program when a shell one-liner
 will not do, and a Python *project* still gets its own flavour image the way .NET and Java do.
 

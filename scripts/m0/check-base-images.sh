@@ -32,6 +32,9 @@ images=(
   "images/supervisor/Dockerfile|mcr.microsoft.com/dotnet/runtime-deps|11.0"
   "images/agent-pi-dotnet/Dockerfile|mcr.microsoft.com/dotnet/sdk|11.0"
   "images/agent-pi-java/Dockerfile|docker.io/library/eclipse-temurin|25-jdk-jammy"
+  "images/agent-codex/Dockerfile|node|24-bookworm-slim"
+  "images/agent-codex-dotnet/Dockerfile|mcr.microsoft.com/dotnet/sdk|11.0"
+  "images/agent-codex-java/Dockerfile|docker.io/library/eclipse-temurin|25-jdk-jammy"
   # The Worker image (#76). Same SDK and runtime digests as the gateway, listed per file so a drift is visible.
   "images/worker/Dockerfile|mcr.microsoft.com/dotnet/sdk|11.0"
   "images/worker/Dockerfile|mcr.microsoft.com/dotnet/aspnet|11.0"

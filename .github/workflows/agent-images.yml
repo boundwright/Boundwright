@@ -1,9 +1,10 @@
 name: Agent images
 
-# Build, verify, and publish the agent images: a shared base, and one flavour per language runtime.
-# Issue #95 and its .NET and Java variants.
+# Build, verify, and publish the agent images: a shared Pi base, its language flavours, and the
+# independent Codex runtime image. Issue #95 and #159.
 #
-# Where the images go: GitHub Container Registry, under `ghcr.io/<owner>/<repo>/agent-pi[-dotnet|-java]`.
+# Where the images go: GitHub Container Registry, under `ghcr.io/<owner>/<repo>/agent-pi[-dotnet|-java]`
+# and `agent-codex-base[-dotnet|-java]`.
 # Chosen over Docker Hub because public GHCR packages have no anonymous pull rate limit, the push
 # authenticates with the workflow's own `GITHUB_TOKEN` instead of a stored password, and build
 # provenance is a one-line addition. Docker Hub's free tier throttles anonymous pulls, which a cluster
@@ -18,6 +19,7 @@ name: Agent images
 #                                                           because both FROM it
 #   only images/agent-pi-dotnet/** changed               -> rebuild dotnet only
 #   only images/agent-pi-java/** changed                 -> rebuild java only
+#   images/agent-codex/** changed                        -> rebuild Codex base and its flavours
 #
 # An image that did not change is neither rebuilt nor republished, so a merge that touches Java does
 # not mint a new .NET digest. Publishing is automatic on `main` because a merge is the intent to
@@ -34,6 +36,9 @@ on:
       - images/agent-pi/**
       - images/agent-pi-dotnet/**
       - images/agent-pi-java/**
+      - images/agent-codex/**
+      - images/agent-codex-dotnet/**
+      - images/agent-codex-java/**
       - images/supervisor/**
       - images/worker/**
       - src/Boundwright.Supervisor/**
@@ -45,6 +50,8 @@ on:
       - Directory.Packages.props
       - global.json
       - scripts/m0/verify-agent-image.sh
+      - scripts/m0/verify-codex-image.sh
+      - scripts/m0/verify-multiarch.sh
       - .github/workflows/agent-images.yml
   push:
     branches: [main]
@@ -52,6 +59,9 @@ on:
       - images/agent-pi/**
       - images/agent-pi-dotnet/**
       - images/agent-pi-java/**
+      - images/agent-codex/**
+      - images/agent-codex-dotnet/**
+      - images/agent-codex-java/**
       - images/supervisor/**
       - images/worker/**
       - src/Boundwright.Supervisor/**
@@ -63,6 +73,8 @@ on:
       - Directory.Packages.props
       - global.json
       - scripts/m0/verify-agent-image.sh
+      - scripts/m0/verify-codex-image.sh
+      - scripts/m0/verify-multiarch.sh
       - .github/workflows/agent-images.yml
   workflow_dispatch:
     inputs:
@@ -85,6 +97,7 @@ permissions:
 env:
   REGISTRY: ghcr.io
   BASE_IMAGE_NAME: agent-pi-base
+  CODEX_BASE_IMAGE_NAME: agent-codex-base
   SUPERVISOR_IMAGE_NAME: supervisor
   WORKER_IMAGE_NAME: worker
 
@@ -102,6 +115,9 @@ jobs:
       base: ${{ steps.effective.outputs.base }}
       dotnet: ${{ steps.effective.outputs.dotnet }}
       java: ${{ steps.effective.outputs.java }}
+      codex_base: ${{ steps.effective.outputs.codex_base }}
+      codex_dotnet: ${{ steps.effective.outputs.codex_dotnet }}
+      codex_java: ${{ steps.effective.outputs.codex_java }}
       worker: ${{ steps.filter.outputs.worker }}
     steps:
       - name: Checkout
@@ -131,10 +147,19 @@ jobs:
               # list runs no verification at all: PR #103 fixed a SIGPIPE that made the gate exit
               # 141 after every check passed, and the job reported success having run nothing.
               - 'scripts/m0/verify-agent-image.sh'
+              - 'scripts/m0/verify-multiarch.sh'
             dotnet:
               - 'images/agent-pi-dotnet/**'
             java:
               - 'images/agent-pi-java/**'
+            codex_base:
+              - 'images/agent-codex/**'
+              - 'scripts/m0/verify-codex-image.sh'
+              - 'scripts/m0/verify-multiarch.sh'
+            codex_dotnet:
+              - 'images/agent-codex-dotnet/**'
+            codex_java:
+              - 'images/agent-codex-java/**'
             # The Worker is the image the cluster install runs (issue #76). Its Dockerfile names the repository as a
             # second build context, so a change to its own source is an input.
             worker:
@@ -149,6 +174,9 @@ jobs:
           BASE: ${{ steps.filter.outputs.base }}
           DOTNET: ${{ steps.filter.outputs.dotnet }}
           JAVA: ${{ steps.filter.outputs.java }}
+          CODEX_BASE: ${{ steps.filter.outputs.codex_base }}
+          CODEX_DOTNET: ${{ steps.filter.outputs.codex_dotnet }}
+          CODEX_JAVA: ${{ steps.filter.outputs.codex_java }}
         run: |
           # A base change invalidates every flavour, because each one FROMs it. The Supervisor image is
           # independent: it publishes on its own, and no agent image contains it.
@@ -161,12 +189,21 @@ jobs:
             echo "dotnet=$DOTNET" >> "$GITHUB_OUTPUT"
             echo "java=$JAVA"     >> "$GITHUB_OUTPUT"
           fi
+          if [ "$FORCE" = "true" ] || [ "$CODEX_BASE" = "true" ]; then
+            echo "codex_base=true" >> "$GITHUB_OUTPUT"
+            echo "codex_dotnet=true" >> "$GITHUB_OUTPUT"
+            echo "codex_java=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "codex_base=$CODEX_BASE"   >> "$GITHUB_OUTPUT"
+            echo "codex_dotnet=$CODEX_DOTNET" >> "$GITHUB_OUTPUT"
+            echo "codex_java=$CODEX_JAVA" >> "$GITHUB_OUTPUT"
+          fi
           echo "supervisor=$SUPERVISOR" >> "$GITHUB_OUTPUT"
 
-  verify:
-    name: Build and verify
+  verify-agent:
+    name: Verify Pi images
     needs: changes
-    if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.base == 'true' || needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.java == 'true' || needs.changes.outputs.worker == 'true'
+    if: needs.changes.outputs.base == 'true' || needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.java == 'true' || inputs.with-completion == true
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -176,15 +213,59 @@ jobs:
       - name: Set up buildx
         uses: docker/setup-buildx-action@v4
 
-      # Verifies every image, because the shared entrypoint and base are what most of the checks
-      # probe. Cheap enough, and a flavour verified alone would not prove the entrypoint still works.
-      - name: Verify the agent images
+      - name: Verify the Pi images
         run: ./scripts/m0/verify-agent-image.sh
+
+  verify-codex:
+    name: Verify Codex images
+    needs: changes
+    if: needs.changes.outputs.codex_base == 'true' || needs.changes.outputs.codex_dotnet == 'true' || needs.changes.outputs.codex_java == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Verify the Codex image
+        run: ./scripts/m0/verify-codex-image.sh
+
+      - name: Verify Codex base multi-architecture manifest
+        if: needs.changes.outputs.codex_base == 'true'
+        run: ./scripts/m0/verify-multiarch.sh --codex
+
+  verify-supervisor:
+    name: Verify Supervisor image
+    needs: changes
+    if: needs.changes.outputs.supervisor == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up buildx
+        uses: docker/setup-buildx-action@v4
 
       # The Supervisor image is independent of the agent images, so it has its own gate: it must run as
       # non-root and fail closed with no Control Plane configured (SPEC §19 LC-09, ADR-0029).
       - name: Verify the Supervisor image
         run: ./scripts/m0/verify-supervisor-image.sh
+
+  verify-worker:
+    name: Verify Worker image
+    needs: changes
+    if: needs.changes.outputs.worker == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up buildx
+        uses: docker/setup-buildx-action@v4
 
       # The Worker image is new in #76. It has no verify script of its own yet, so the gate is that it builds; the action
       # supplies the named `repo` context its Dockerfile copies from.
@@ -193,20 +274,31 @@ jobs:
         with:
           image: images/worker
 
+  verify-agent-completion:
+    name: Verify Pi completion
+    needs: [changes, verify-agent]
+    if: inputs.with-completion == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up buildx
+        uses: docker/setup-buildx-action@v4
+
       - name: Run one real completion
-        if: ${{ inputs.with-completion }}
         env:
           PI_API_KEY: ${{ secrets.PI_API_KEY }}
           PI_BASE_URL: ${{ vars.PI_BASE_URL }}
           PI_MODEL: ${{ vars.PI_MODEL }}
         run: ./scripts/m0/verify-agent-image.sh --with-completion
 
-  # The Supervisor is published before any agent image because every agent image installs its binary. Like the
-  # flavours, it always runs so a skipped job cannot skip its dependants; the first step is what decides.
+  # The Supervisor is published before any agent image because every agent image installs its binary.
   publish-supervisor:
     name: Publish supervisor
-    needs: [changes, verify]
-    if: always() && needs.verify.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: [changes, verify-supervisor]
+    if: always() && needs.verify-supervisor.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -218,10 +310,6 @@ jobs:
     outputs:
       digest: ${{ steps.build.outputs.digest }}
     steps:
-      - name: Skip when nothing changed
-        if: needs.changes.outputs.supervisor != 'true'
-        run: echo "::notice::supervisor inputs did not change; nothing is published."
-
       - name: Checkout
         if: needs.changes.outputs.supervisor == 'true'
         uses: actions/checkout@v7
@@ -277,8 +365,8 @@ jobs:
   # image, digest-attested, multi-arch, and no credential inside it.
   publish-worker:
     name: Publish worker
-    needs: [changes, verify]
-    if: always() && needs.verify.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: [changes, verify-worker]
+    if: always() && needs.verify-worker.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -289,10 +377,6 @@ jobs:
     outputs:
       digest: ${{ steps.build.outputs.digest }}
     steps:
-      - name: Skip when nothing changed
-        if: needs.changes.outputs.worker != 'true'
-        run: echo "::notice::worker inputs did not change; nothing is published."
-
       - name: Checkout
         if: needs.changes.outputs.worker == 'true'
         uses: actions/checkout@v7
@@ -344,8 +428,8 @@ jobs:
 
   publish-base:
     name: Publish base
-    needs: [changes, verify]
-    if: needs.changes.outputs.base == 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+    needs: [changes, verify-agent, verify-agent-completion]
+    if: always() && needs.verify-agent.result == 'success' && (needs.verify-agent-completion.result == 'success' || needs.verify-agent-completion.result == 'skipped') && needs.changes.outputs.base == 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -408,11 +492,11 @@ jobs:
 
   publish-flavours:
     name: Publish ${{ matrix.image }}
-    needs: [changes, verify, publish-base]
+    needs: [changes, verify-agent, verify-agent-completion, publish-base]
     # A flavour publishes when its own inputs changed, or when the base it is built on was just
     # published. `always()` keeps a base-less flavour from being skipped when publish-base did not
     # run; the condition below is what decides.
-    if: always() && needs.verify.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: always() && needs.verify-agent.result == 'success' && (needs.verify-agent-completion.result == 'success' || needs.verify-agent-completion.result == 'skipped') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -494,6 +578,154 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.licenses=Apache-2.0 AND MIT
             org.opencontainers.image.description=Boundwright agent image (${{ matrix.image }})
+
+      - name: Attest the image provenance
+        if: matrix.changed == 'true'
+        uses: actions/attest-build-provenance@v4.2.2
+        with:
+          subject-name: ${{ steps.namespace.outputs.prefix }}/${{ matrix.image }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+  publish-codex-base:
+    name: Publish Codex base
+    needs: [changes, verify-codex]
+    if: needs.changes.outputs.codex_base == 'true' && needs.verify-codex.result == 'success' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Compute the image namespace
+        id: namespace
+        run: echo "prefix=${REGISTRY}/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4.4.0
+
+      - name: Set up buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to ${{ env.REGISTRY }}
+        uses: docker/login-action@v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push Codex base
+        id: build
+        uses: ./.github/actions/build-boundwright-image
+        with:
+          image: images/agent-codex
+          push: "true"
+          tags: |
+            ${{ steps.namespace.outputs.prefix }}/${{ env.CODEX_BASE_IMAGE_NAME }}:${{ github.sha }}
+            ${{ steps.namespace.outputs.prefix }}/${{ env.CODEX_BASE_IMAGE_NAME }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=Apache-2.0
+            org.opencontainers.image.description=Boundwright Codex base agent image
+
+      - name: Attest the Codex base image provenance
+        uses: actions/attest-build-provenance@v4.2.2
+        with:
+          subject-name: ${{ steps.namespace.outputs.prefix }}/${{ env.CODEX_BASE_IMAGE_NAME }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+  publish-codex-flavours:
+    name: Publish ${{ matrix.image }}
+    needs: [changes, verify-codex, publish-codex-base]
+    if: always() && needs.verify-codex.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: agent-codex-dotnet
+            context: images/agent-codex-dotnet
+            changed: ${{ needs.changes.outputs.codex_dotnet }}
+          - image: agent-codex-java
+            context: images/agent-codex-java
+            changed: ${{ needs.changes.outputs.codex_java }}
+    steps:
+      - name: Skip when nothing changed
+        if: matrix.changed != 'true'
+        run: echo "::notice::${{ matrix.image }} inputs did not change; nothing is published."
+
+      - name: Checkout
+        if: matrix.changed == 'true'
+        uses: actions/checkout@v7
+
+      - name: Compute the image namespace
+        if: matrix.changed == 'true'
+        id: namespace
+        run: echo "prefix=${REGISTRY}/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Set up QEMU
+        if: matrix.changed == 'true'
+        uses: docker/setup-qemu-action@v4.4.0
+
+      - name: Set up buildx
+        if: matrix.changed == 'true'
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to ${{ env.REGISTRY }}
+        if: matrix.changed == 'true'
+        uses: docker/login-action@v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve the Codex base image reference
+        if: matrix.changed == 'true'
+        id: base
+        env:
+          DIGEST: ${{ needs.publish-codex-base.outputs.digest }}
+          PREFIX: ${{ steps.namespace.outputs.prefix }}
+        run: |
+          if [ -n "$DIGEST" ]; then
+            echo "reference=${PREFIX}/${CODEX_BASE_IMAGE_NAME}@${DIGEST}" >> "$GITHUB_OUTPUT"
+          else
+            echo "reference=${PREFIX}/${CODEX_BASE_IMAGE_NAME}:latest" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build and push ${{ matrix.image }}
+        if: matrix.changed == 'true'
+        id: build
+        uses: ./.github/actions/build-boundwright-image
+        with:
+          image: ${{ matrix.context }}
+          push: "true"
+          build-args: |
+            BASE_IMAGE=${{ steps.base.outputs.reference }}
+          tags: |
+            ${{ steps.namespace.outputs.prefix }}/${{ matrix.image }}:${{ github.sha }}
+            ${{ steps.namespace.outputs.prefix }}/${{ matrix.image }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=Apache-2.0
+            org.opencontainers.image.description=Boundwright Codex agent image (${{ matrix.image }})
 
       - name: Attest the image provenance
         if: matrix.changed == 'true'
