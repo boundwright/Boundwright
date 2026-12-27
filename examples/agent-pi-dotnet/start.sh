@@ -23,33 +23,16 @@ dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mode="${1:-debug}"
 shift || true
 
-# allocate_instance picks the next free id by looking at what already exists. `chat` and the other
-# interactive modes call this when INSTANCE is unset: sharing one Pod between terminals shares one
-# container, one /workspace, and one Pi session directory, so three terminals became three `pi`
-# processes editing the same checkout. An explicit INSTANCE still wins, for resuming a session.
-allocate_instance() {
-    local used max=0 name n
-    used="$(kubectl --context "$context" get pods -o name 2>/dev/null | sed 's|^pod/||' || true)"
-    for name in $used; do
-        case "$name" in
-            "$base_pod") n=0 ;;
-            "$base_pod"-*) n="${name#"$base_pod"-}"; [[ "$n" =~ ^[0-9]+$ ]] || continue ;;
-            *) continue ;;
-        esac
-        # `if`, not `(( … )) && …`: a false arithmetic test returns 1, and under `set -e` that
-        # can end the script instead of just skipping the assignment.
-        if (( n > max )); then
-            max="$n"
-        fi
-    done
-    echo $(( max + 1 ))
-}
-
-if [[ -z "$instance" ]]; then
-    case "$mode" in
-        debug|chat|rpc|developer|reviewer|fix|re-review) instance="$(allocate_instance)" ;;
-    esac
-fi
+# Allocation is a create, not a read of what exists. The id used to be `max + 1` over the Pod list,
+# and two launches reading that list at the same moment picked the same number: the second `apply`
+# found the first's Pod already Running and attached to it, so two `pi` processes shared one
+# /workspace and one session directory. A create is a compare-and-set on the name — the API server
+# admits exactly one — so the loser is refused `AlreadyExists` and takes the next id rather than
+# entering a Pod it does not own. An explicit INSTANCE still wins, for resuming a session.
+#
+# The bound keeps a cluster whose names are all taken from looping; running out is a refusal, never a
+# fallback to an existing Pod.
+allocation_attempts=20
 
 if [[ -n "$instance" ]]; then
     # No dot in a Pod name, and DNS-1123 caps it at 63 characters.
@@ -60,6 +43,16 @@ if [[ -n "$instance" ]]; then
     pod="$base_pod-$instance"
 else
     pod="$base_pod"
+fi
+
+# The interactive modes allocate. Deferred to `apply_interactive` because a task mode's repository is
+# written into the manifest, so the Pod must not be created before `TASK_REPO` is known. Every other
+# mode (`once`, `clean`, `list`, `delete`) keeps the base name it always used.
+allocate=0
+if [[ -z "$instance" ]]; then
+    case "$mode" in
+        debug|chat|rpc|developer|reviewer|fix|re-review) allocate=1 ;;
+    esac
 fi
 
 # The entrypoint creates the provider config in a 0700 temp directory and exports
@@ -318,8 +311,42 @@ render_pod() {
     fi
 }
 
+# create_allocated_pod: create the first Pod name the server accepts, setting `pod` to it.
+#
+# `kubectl create` of a named Pod either creates it or fails `AlreadyExists`; there is no window in
+# which two launches believe the same name is free. A name that is taken belongs to another launch's
+# Pod, so it is left alone — never deleted, relabelled, or entered — which is why the retry moves to
+# the next id instead of applying over the one it found.
+create_allocated_pod() {
+    local n=1 rendered output
+    while (( n <= allocation_attempts )); do
+        pod="$base_pod-$n"
+        rendered="$(mktemp)"
+        render_pod "$rendered"
+        if output="$(kube create -f "$rendered" 2>&1)"; then
+            rm -f "$rendered"
+            return 0
+        fi
+        rm -f "$rendered"
+        case "$output" in
+            *AlreadyExists*) n=$(( n + 1 )) ;;
+            *)
+                echo "allocating a pod failed; nothing was started: $output" >&2
+                return 1
+                ;;
+        esac
+    done
+    echo "no free pod id in $allocation_attempts attempts; nothing was started" >&2
+    return 1
+}
+
 apply_interactive() {
-    local phase
+    local phase rendered
+    if [[ "$allocate" == 1 ]]; then
+        create_allocated_pod || exit 1
+        kube wait --for=condition=Ready "pod/$pod" --timeout=180s >/dev/null
+        return
+    fi
     phase="$(kube get pod "$pod" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
     case "$phase" in
         Running|Pending)
@@ -327,7 +354,6 @@ apply_interactive() {
             ;;
         *)
             kube delete pod "$pod" --ignore-not-found >/dev/null
-            local rendered
             rendered="$(mktemp)"
             render_pod "$rendered"
             kube apply -f "$rendered" >/dev/null
@@ -518,7 +544,11 @@ case "$mode" in
         # manifest, while a *reused* Pod cannot (env is immutable after creation), so it is refused unless
         # the operator consents to replacing the checkout. Without this, a `Running` Pod silently reviewed
         # its own repository for a URL that named another.
-        if [[ -n "$task_repo" ]]; then
+        if [[ -n "$task_repo" && "$allocate" == 1 ]]; then
+            # A fresh Pod carries the repository in its manifest, and there is no existing checkout to
+            # compare it with.
+            TASK_REPO="$task_repo" apply_interactive
+        elif [[ -n "$task_repo" ]]; then
             existing_phase="$(kube get pod "$pod" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
             case "$existing_phase" in
                 Running|Pending)

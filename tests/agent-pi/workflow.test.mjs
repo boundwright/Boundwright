@@ -1213,3 +1213,101 @@ test('a task mode refuses a number-less invocation instead of opening a chat', (
     const argv = fs.existsSync(box.recorder) ? fs.readFileSync(box.recorder, 'utf8') : '';
     assert.equal(argv.includes('TASK_ROLE='), false);
 });
+
+// ── Pod allocation ─────────────────────────────────────────────────────────────────────────────
+
+// A kubectl whose `create -f` is a compare-and-set on the Pod's name, as the API server's is: the
+// first create of a name succeeds and records it, a second is refused `AlreadyExists`. Anything the
+// launch does to a Pod it did not create — delete, label, apply, exec — is recorded in argv like any
+// other call, so a fallback to somebody else's Pod is visible rather than inferred.
+const casKubectl = `
+printf '%s\\n' "$@" >> "@ARGV@"
+# kube always calls kubectl --context <name>, so the verb is the third word.
+shift 2
+verb="$1"
+case "$verb" in
+  create)
+    file=""
+    for a in "$@"; do
+      if [ "$prev" = "-f" ]; then file="$a"; fi
+      prev="$a"
+    done
+    name="$(sed -n 's/^  name: //p' "$file")"
+    mark="$(dirname "$0")/mark-$name"
+    if [ -e "$mark" ]; then
+      echo "Error from server (AlreadyExists): pods $name already exists" >&2
+      exit 1
+    fi
+    : > "$mark"
+    echo "$name" >> "$(dirname "$0")/created"
+    ;;
+  get) echo Running ;;
+esac
+exit 0
+`;
+
+test('two launches at the same moment get two Pods, because allocation is a create', (t) => {
+    // The race this replaces: both launches read the Pod list, both computed `max + 1`, and the second
+    // `apply` found the first's Pod Running and entered it — two `pi` processes in one /workspace. With a
+    // create, the loser is refused AlreadyExists and takes the next id, so the two sessions get distinct
+    // Pods and therefore distinct emptyDir workspaces.
+    const box = sandbox(t, { kubectl: casKubectl });
+
+    const first = run(box, script('start.sh'), ['chat'], { TERM: 'xterm' });
+    const second = run(box, script('start.sh'), ['chat'], { TERM: 'xterm' });
+    assert.equal(first.status, 0, first.stderr);
+    assert.equal(second.status, 0, second.stderr);
+
+    // One line per name the server admitted: the first launch got 1, the second lost the race for 1 and
+    // created 2. A shared name would make this list a single entry.
+    const created = fs.readFileSync(path.join(box.bin, 'created'), 'utf8').trim().split('\n');
+    assert.deepEqual(created, ['agent-pi-dotnet-1', 'agent-pi-dotnet-2']);
+
+    // Each launch entered its own Pod. The workspace is a per-Pod emptyDir, so two Pods is two workspaces.
+    const argv = fs.readFileSync(box.recorder, 'utf8');
+    const entered = [...new Set([...argv.matchAll(/^agent-pi-dotnet-\d+$/gm)].map((m) => m[0]))];
+    assert.deepEqual(entered, ['agent-pi-dotnet-1', 'agent-pi-dotnet-2']);
+
+    // And the Pod it lost is left exactly as it was: no delete, no relabel, no apply over it.
+    assert.doesNotMatch(argv, /^delete$/m, 'a launch deleted a Pod it did not create');
+    assert.doesNotMatch(argv, /^apply$/m, 'a launch applied over a Pod it lost the race for');
+    assert.doesNotMatch(argv, /^label$/m, 'a launch relabelled a Pod it lost the race for');
+});
+
+test('an explicit INSTANCE reuses its Pod and performs no allocation', (t) => {
+    // Resume depends on this: the named Pod is entered verbatim, so a session that already exists keeps it.
+    const box = sandbox(t, { kubectl: casKubectl });
+    const result = run(box, script('start.sh'), ['chat'], { TERM: 'xterm', INSTANCE: '2' });
+    assert.equal(result.status, 0, result.stderr);
+
+    const argv = fs.readFileSync(box.recorder, 'utf8');
+    assert.match(argv, /^agent-pi-dotnet-2$/m);
+    assert.doesNotMatch(argv, /^create$/m, 'INSTANCE allocated instead of reusing');
+    assert.doesNotMatch(argv, /^apply$/m, 'INSTANCE created a Pod instead of reusing');
+    assert.doesNotMatch(argv, /^delete$/m, 'INSTANCE deleted the Pod it was told to use');
+    assert.equal(fs.existsSync(path.join(box.bin, 'created')), false, 'INSTANCE performed an allocation');
+});
+
+test('running out of Pod names is a refusal, never a fallback to an existing Pod', (t) => {
+    // Every name this example would use is taken by another session. The launch must start nothing, not
+    // attach to a Pod it did not create and not reuse one it lost the race for.
+    const box = sandbox(t, {
+        kubectl: `
+printf '%s\\n' "$@" >> "@ARGV@"
+shift 2
+case "$1" in
+  create) echo "Error from server (AlreadyExists): pods agent-pi-dotnet already exists" >&2; exit 1 ;;
+esac
+exit 0
+`,
+    });
+    const result = run(box, script('start.sh'), ['chat'], { TERM: 'xterm' });
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /no free pod id/);
+
+    // Nothing was entered: no exec, and no delete or relabel of the Pods that hold the names.
+    const argv = fs.existsSync(box.recorder) ? fs.readFileSync(box.recorder, 'utf8') : '';
+    assert.doesNotMatch(argv, /^exec$/m);
+    assert.doesNotMatch(argv, /^delete$/m);
+    assert.doesNotMatch(argv, /^label$/m);
+});

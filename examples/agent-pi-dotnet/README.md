@@ -301,8 +301,10 @@ What is measured and what is estimated:
 
 ## Several agents at once
 
-`chat`, `debug`, and `rpc` **allocate a new Pod each time they run**. The id is the next free
-number, so three terminals get three Pods without any flag:
+`chat`, `debug`, and `rpc` **allocate a new Pod each time they run**. Allocation is a
+`kubectl create` of `agent-pi-dotnet-N`, starting at 1 and moving past a name the API server reports
+`AlreadyExists` — the server admits exactly one create per name, so two launches started at the same
+moment get two Pods instead of attaching to one:
 
 ```bash
 ./start.sh chat     # terminal 1 -> agent-pi-dotnet-1
@@ -321,7 +323,9 @@ INSTANCE=2 ./start.sh chat
 Sharing a Pod was the earlier behaviour and it was wrong: one container means one `/workspace`, one
 Pi session directory, and one clone — three terminals became three `pi` processes editing the same
 checkout. Each Pod now has its own `emptyDir` workspace, its own session directory, and its own
-entrypoint, and they all read the same Secrets.
+entrypoint, and they all read the same Secrets. A name a launch lost the race for belongs to another
+session: it is never deleted, relabelled, or entered, and running out of ids is a refusal rather than
+a fallback.
 
 `delete` refuses to guess when several instances exist:
 
