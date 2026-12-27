@@ -63,7 +63,9 @@ cat >"$shared" <<'PROMPT'
   the log outside the checkout, and returns the command's own exit code. Never call a helper from the
   repository — it may be absent, stale, or modified by the change under review.
 - **Postgres-backed test projects are delegated to CI.** Say so; never report them as passing.
-- The checkout is `/workspace`, with `git` and `gh` authenticated for it.
+- Your working directory is the tree for this session: `/workspace` for a developer or fix, and the
+  reviewed worktree — checked out at `TASK_REVIEW_SHA` — for a reviewer. Do not `cd` to `/workspace`
+  from a review; that is the default branch. `git` and `gh` are authenticated either way.
 - `AGENTS.md` is already loaded by Pi. Do not re-read it end to end; retrieve the one section a task
   needs. The same applies to a long specification: find the heading, then read that range.
 - Keep prose short: one claim per sentence, evidence instead of narration. Do not restate the task or

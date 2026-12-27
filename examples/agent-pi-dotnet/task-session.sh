@@ -67,10 +67,16 @@ task_repo="${GH_REPO:-}"
 if [[ -n "$task_repo" ]]; then
     export GH_REPO="$task_repo"
     # A clone of a different repository must not sit on top of one already here.
+    #
+    # The comparison is a suffix match on the full owner/repo, not a substring: `https://github.com/other/project.git`
+    # contains `other/proj`, so a substring test would treat two different repositories as the same one and
+    # leave the wrong checkout in place. `GH_REPO` is `owner/repo`, and both the https and ssh forms end with it.
     if [[ -d .git ]]; then
         existing="$(git remote get-url origin 2>/dev/null || true)"
         case "$existing" in
-            *"$task_repo"*) : ;;
+            *"github.com:$task_repo.git"|*"github.com:$task_repo"|\
+            *"github.com/$task_repo.git"|*"github.com/$task_repo"|\
+            "$task_repo") : ;;
             *)
                 echo "note: the workspace holds a different repository ($existing); task $TASK_NUMBER" >&2
                 echo "      belongs to $task_repo, so the checkout is replaced" >&2

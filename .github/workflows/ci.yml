@@ -70,6 +70,11 @@ jobs:
               - '**/appsettings*.json'
               - '**/*.resx'
               - 'nuget.config'
+              # `.editorconfig` sets analyzer severities, so it changes what `-warnaserror` and `dotnet
+              # format` enforce: a PR that edits only it can turn a rule off, or on, without touching a .cs.
+              - '**/*.editorconfig'
+              # The local-tool manifest decides which `dotnet format` runs.
+              - '.config/dotnet-tools.json'
             console:
               - 'src/Boundwright.Console/**'
             # The agent-side Node app and the interactive workflow's tests: `node --test` needs Node, and

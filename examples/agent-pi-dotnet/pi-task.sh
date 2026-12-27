@@ -211,37 +211,36 @@ unresolved_findings() {
 review_scope_problem() {
     local pr_json="$1" prev_sha="$2" base_sha="$3"
 
-    # 1. The target branch may have changed since the review. Compare the base the review targeted with the
-    #    base GitHub reports now; a different branch is a different change.
-    local previous_base current_base
+    # 1. The target branch may have changed since the review. REST's review objects carry no base field,
+    #    so the branch a review targeted is not directly readable; the timeline is where a retarget is
+    #    recorded, as a `base_ref_changed` event. A retarget after the review means a different change.
+    local current_base retargeted
     current_base="$(jq -r '.baseRefName // empty' "$pr_json" 2>/dev/null || true)"
-    # Each review names the base it was submitted against. A review on a different branch was a review of a
-    # different change, whatever the commits say.
-    previous_base="$(gh api "repos/{owner}/{repo}/pulls/$number/reviews?per_page=100" 2>/dev/null |
-        jq -r --arg sha "$prev_sha" '
-            [ .[] | select(.commit_id == $sha) ][0] // empty | .base.ref // .base_ref // empty
-        ' 2>/dev/null || true)"
-    if [[ -n "$previous_base" && -n "$current_base" && "$previous_base" != "$current_base" ]]; then
-        echo "the review targeted \`$previous_base\`; the pull request targets \`$current_base\` now"
+    retargeted="$(gh api "repos/{owner}/{repo}/issues/$number/timeline?per_page=100" 2>/dev/null |
+        jq -r '[ .[] | select(.event == "base_ref_changed") | .created_at ] | last // empty' 2>/dev/null || true)"
+    if [[ -n "$retargeted" && -n "$current_base" ]]; then
+        echo "the pull request was retargeted to \`$current_base\` at $retargeted, after the previous review"
         return 0
     fi
 
     # 2. The base branch may have gained changes in files this pull request touches. That is the case where a
-    #    fix and an upstream change interact, so the review has to see both.
-    local touched
-    touched="$(jq -r '[(.files // [])[].path] | .[:5][]' "$files" 2>/dev/null || true)"
-    if [[ -n "$touched" ]] && git cat-file -e "$prev_sha^{commit}" 2>/dev/null; then
-        local path changed=0
-        while IFS= read -r path; do
-            [[ -z "$path" ]] && continue
-            if ! git diff --quiet "$prev_sha...$base_sha" -- "$path" 2>/dev/null; then
-                changed=1
-                break
+    #    fix and an upstream change interact, so the review has to see both. Every touched file is compared,
+    #    not the first few: a bound here would silently stop looking.
+    if git cat-file -e "$prev_sha^{commit}" 2>/dev/null; then
+        local changed_files count i path
+        changed_files="$(jq -r '[(.files // [])[].path][]' "$files" 2>/dev/null || true)"
+        count="$(grep -c . <<<"$changed_files" || true)"
+        # `git diff --quiet <prev>...<base> -- path…` compares the base's movement against the reviewed
+        # commit's merge base, so it answers "did upstream move under the files this change touches".
+        if [[ -n "$changed_files" ]] && [[ "$count" -gt 0 ]]; then
+            local args=()
+            while IFS= read -r path; do
+                [[ -n "$path" ]] && args+=("$path")
+            done <<<"$changed_files"
+            if ! git diff --quiet "$prev_sha...$base_sha" -- "${args[@]}" 2>/dev/null; then
+                echo "the base branch changed files this pull request touches since the review"
+                return 0
             fi
-        done <<<"$touched"
-        if (( changed == 1 )); then
-            echo "the base branch changed files this pull request touches since the review"
-            return 0
         fi
     fi
 

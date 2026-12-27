@@ -144,10 +144,14 @@ parse_task_reference() {
             number="${ref#\#}"
             ;;
         https://github.com/*/*/issues/*|https://github.com/*/*/pull/*)
-            # Trailing fragments, query strings, and a /files suffix are common in a pasted URL.
+            # Trailing fragments, query strings, a final `/`, and a /files suffix are all common in a pasted
+            # URL. The trailing slashes are stripped first and last, because `/pull/42/` and
+            # `/pull/42/files/` both otherwise leave an empty last segment.
             local trimmed="${ref%%[?#]*}"
+            while [[ "$trimmed" == */ ]]; do trimmed="${trimmed%/}"; done
             trimmed="${trimmed%/files}"
             trimmed="${trimmed%/commits}"
+            while [[ "$trimmed" == */ ]]; do trimmed="${trimmed%/}"; done
             local path_part="${trimmed#https://github.com/}"
             # The first two path segments are owner/repo; the rest is the kind and the number.
             repo="$(cut -d/ -f1,2 <<<"$path_part")"
@@ -177,6 +181,22 @@ parse_task_reference() {
     fi
 
     printf 'number=%s\nrepo=%s\n' "$number" "$repo"
+}
+
+# remote_is_repo REMOTE OWNER_REPO: whether a clone's origin URL names exactly owner/repo.
+#
+# A substring test is wrong here: `https://github.com/other/project.git` contains `other/proj`, so it would
+# treat two different repositories as the same and leave the wrong checkout in place. The URL forms GitHub
+# hands out all end with owner/repo, with or without `.git`, so a suffix match on those is exact.
+remote_is_repo() {
+    local remote="$1" repo="$2"
+    case "$remote" in
+        "github.com:$repo"|"github.com:$repo.git"|\
+        *"github.com:$repo"|*"github.com:$repo.git"|\
+        *"github.com/$repo"|*"github.com/$repo.git"|\
+        "$repo") return 0 ;;
+        *) return 1 ;;
+    esac
 }
 
 # usage prints every call this script accepts, with the one thing each is for. One place, so `help`, a
@@ -472,8 +492,35 @@ case "$mode" in
         # A reference that names a repository must reach the container, because the Pod is created from
         # pod.yaml whose workspace is an emptyDir. Without this, `#42` in another project would review this
         # one's #42 — the worst possible silent substitution.
+        #
+        # Two paths, and the second is the one that used to leak: a *new* Pod gets the values in its
+        # manifest, while a *reused* Pod cannot (env is immutable after creation), so it is refused unless
+        # the operator consents to replacing the checkout. Without this, a `Running` Pod silently reviewed
+        # its own repository for a URL that named another.
         if [[ -n "$task_repo" ]]; then
-            TASK_REPO="$task_repo" apply_interactive
+            existing_phase="$(kube get pod "$pod" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
+            case "$existing_phase" in
+                Running|Pending)
+                    held_repo="$(kube exec "$pod" -- bash -lc '
+                        git -C "${WORKSPACE_DIR:-/workspace}" remote get-url origin 2>/dev/null || true
+                    ' 2>/dev/null || true)"
+                    if [[ -z "$held_repo" ]] || remote_is_repo "$held_repo" "$task_repo"; then
+                        : # the same repository, or an empty checkout the clone will fill
+                    else
+                        if [[ "${BOUNDWRIGHT_REPLACE_CHECKOUT:-0}" != "1" ]]; then
+                            echo "$pod holds $held_repo, and the task names $task_repo." >&2
+                            echo "A Pod's environment is fixed at creation, so the reference cannot be applied here." >&2
+                            echo "Start a fresh instance (omit INSTANCE), or pass BOUNDWRIGHT_REPLACE_CHECKOUT=1" >&2
+                            echo "to replace the checkout and lose any uncommitted work in it." >&2
+                            exit 5
+                        fi
+                    fi
+                    apply_interactive
+                    ;;
+                *)
+                    TASK_REPO="$task_repo" apply_interactive
+                    ;;
+            esac
         else
             apply_interactive
         fi
@@ -502,6 +549,7 @@ case "$mode" in
         exec kubectl --context "$context" exec -it "$pod" -- \
             env "TERM=$term" "FORGE_FLEET_PREAMBLE=$prepare_agent_env" \
                 "TASK_ROLE=$role" "TASK_INTENT=$intent" "TASK_NUMBER=$number" \
+                "GH_REPO=$task_repo" "TASK_REPO=$task_repo" \
                 "TASK_FULL=$full" "TASK_RESUME=${RESUMED:-0}" "PI_EXTRA_ARGS=$extra_args" \
             bash -lc '
                 eval "$FORGE_FLEET_PREAMBLE"

@@ -773,6 +773,39 @@ test('a task reference accepts a number, a cross-repository reference, and a Git
     assert.doesNotMatch(fs.readFileSync(box.env.MANIFEST, 'utf8'), /REPOSITORY_URL, value:/);
 });
 
+test('a pasted URL with a trailing slash or /files suffix still parses', (t) => {
+    // The shapes a browser's address bar and GitHub's own links produce. `trimmed` must strip the final
+    // separator before splitting the last segment, or the number comes out empty.
+    const box = sandbox(t, { kubectl: 'cat >/dev/null 2>&1 || true; printf "%s\\n" "$@" >> "@ARGV@"; exit 0' });
+    for (const reference of [
+        'https://github.com/other/proj/pull/42/',
+        'https://github.com/other/proj/pull/42/files/',
+        'https://github.com/other/proj/issues/42/',
+    ]) {
+        const result = run(box, script('start.sh'), ['reviewer', reference]);
+        assert.equal(result.status, 0, `${reference}: ${result.stderr}`);
+    }
+    assert.match(fs.readFileSync(box.recorder, 'utf8'), /^TASK_NUMBER=42$/m);
+});
+
+test('a named repository on a reused Pod is refused rather than silently replaced', (t) => {
+    // A Pod's env is fixed at creation, so the reference cannot be applied to a `Running` Pod. Reviewing the
+    // repository it already holds would be the silent substitution the URL support exists to prevent.
+    const box = sandbox(t, {
+        kubectl: 'cat >/dev/null 2>&1 || true\n'
+            + 'case " $* " in\n'
+            + '  *" get pod "*) echo "Running" ;;\n'
+            + '  *" exec "*"git -C "*) echo "https://github.com/other/project.git" ;;\n'
+            + '  *) : ;;\n'
+            + 'esac\nexit 0',
+    });
+    // `other/project` must not be mistaken for `other/proj`: the checkout guard is anchored on owner/repo.
+    const result = run(box, script('start.sh'), ['reviewer', 'other/proj#42'], { INSTANCE: '3' });
+    assert.equal(result.status, 5, result.stderr);
+    assert.match(result.stderr, /holds .* and the task names other\/proj/);
+    assert.match(result.stderr, /BOUNDWRIGHT_REPLACE_CHECKOUT=1/);
+});
+
 test('a task reference that is not GitHub or not a number is refused', (t) => {
     const box = sandbox(t, { kubectl: 'cat >/dev/null 2>&1 || true; exit 0' });
     for (const reference of ['abc', 'https://gitlab.com/a/b/issues/1', 'other/proj#x', '#12x']) {
