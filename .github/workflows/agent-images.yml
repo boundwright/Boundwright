@@ -26,33 +26,12 @@ name: Agent images
 # publish; a manual run is the escape hatch, not the normal path. A pull request builds and verifies
 # whatever changed and pushes nothing, so a fork cannot write to the registry.
 #
-# This workflow is deliberately filtered by `paths`, so it reports no status on unrelated changes.
-# That is only safe because it is NOT a required check in the main ruleset. If it ever becomes
-# required, remove the filter or add an always-running aggregator, or every unrelated PR blocks.
+# Pull requests intentionally have no workflow-level path filter: the aggregate verification job is
+# a stable branch-protection check. The change detector keeps unrelated PRs cheap by skipping every
+# Docker job while still producing a passing aggregate result.
 
 on:
   pull_request:
-    paths:
-      - images/agent-pi/**
-      - images/agent-pi-dotnet/**
-      - images/agent-pi-java/**
-      - images/agent-codex/**
-      - images/agent-codex-dotnet/**
-      - images/agent-codex-java/**
-      - images/supervisor/**
-      - images/worker/**
-      - src/Boundwright.Supervisor/**
-      - src/Boundwright.Worker/**
-      - src/Boundwright.ControlPlaneClients/**
-      - src/Boundwright.Contracts/**
-      - src/Shared/**
-      - Directory.Build.props
-      - Directory.Packages.props
-      - global.json
-      - scripts/m0/verify-agent-image.sh
-      - scripts/m0/verify-codex-image.sh
-      - scripts/m0/verify-multiarch.sh
-      - .github/workflows/agent-images.yml
   push:
     branches: [main]
     paths:
@@ -75,6 +54,9 @@ on:
       - scripts/m0/verify-agent-image.sh
       - scripts/m0/verify-codex-image.sh
       - scripts/m0/verify-multiarch.sh
+      - scripts/m0/verify-agent-image-publication.sh
+      - scripts/m0/test-agent-image-publication.sh
+      - .github/actions/build-boundwright-image/**
       - .github/workflows/agent-images.yml
   workflow_dispatch:
     inputs:
@@ -118,7 +100,8 @@ jobs:
       codex_base: ${{ steps.effective.outputs.codex_base }}
       codex_dotnet: ${{ steps.effective.outputs.codex_dotnet }}
       codex_java: ${{ steps.effective.outputs.codex_java }}
-      worker: ${{ steps.filter.outputs.worker }}
+      worker: ${{ steps.effective.outputs.worker }}
+      workflow: ${{ steps.effective.outputs.workflow }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -165,6 +148,11 @@ jobs:
             worker:
               - 'images/worker/**'
               - 'src/Boundwright.Worker/**'
+            workflow:
+              - '.github/workflows/agent-images.yml'
+              - '.github/actions/build-boundwright-image/**'
+              - 'scripts/m0/verify-agent-image-publication.sh'
+              - 'scripts/m0/test-agent-image-publication.sh'
 
       - name: Resolve the effective filter
         id: effective
@@ -177,10 +165,11 @@ jobs:
           CODEX_BASE: ${{ steps.filter.outputs.codex_base }}
           CODEX_DOTNET: ${{ steps.filter.outputs.codex_dotnet }}
           CODEX_JAVA: ${{ steps.filter.outputs.codex_java }}
+          WORKFLOW: ${{ steps.filter.outputs.workflow }}
         run: |
           # A base change invalidates every flavour, because each one FROMs it. The Supervisor image is
           # independent: it publishes on its own, and no agent image contains it.
-          if [ "$FORCE" = "true" ] || [ "$BASE" = "true" ]; then
+          if [ "$FORCE" = "true" ] || [ "$WORKFLOW" = "true" ] || [ "$BASE" = "true" ]; then
             echo "base=true"   >> "$GITHUB_OUTPUT"
             echo "dotnet=true" >> "$GITHUB_OUTPUT"
             echo "java=true"   >> "$GITHUB_OUTPUT"
@@ -189,7 +178,7 @@ jobs:
             echo "dotnet=$DOTNET" >> "$GITHUB_OUTPUT"
             echo "java=$JAVA"     >> "$GITHUB_OUTPUT"
           fi
-          if [ "$FORCE" = "true" ] || [ "$CODEX_BASE" = "true" ]; then
+          if [ "$FORCE" = "true" ] || [ "$WORKFLOW" = "true" ] || [ "$CODEX_BASE" = "true" ]; then
             echo "codex_base=true" >> "$GITHUB_OUTPUT"
             echo "codex_dotnet=true" >> "$GITHUB_OUTPUT"
             echo "codex_java=true" >> "$GITHUB_OUTPUT"
@@ -198,7 +187,15 @@ jobs:
             echo "codex_dotnet=$CODEX_DOTNET" >> "$GITHUB_OUTPUT"
             echo "codex_java=$CODEX_JAVA" >> "$GITHUB_OUTPUT"
           fi
-          echo "supervisor=$SUPERVISOR" >> "$GITHUB_OUTPUT"
+          if [ "$FORCE" = "true" ] || [ "$WORKFLOW" = "true" ]; then
+            echo "supervisor=true" >> "$GITHUB_OUTPUT"
+            echo "worker=true" >> "$GITHUB_OUTPUT"
+            echo "workflow=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "supervisor=$SUPERVISOR" >> "$GITHUB_OUTPUT"
+            echo "worker=${{ steps.filter.outputs.worker }}" >> "$GITHUB_OUTPUT"
+            echo "workflow=$WORKFLOW" >> "$GITHUB_OUTPUT"
+          fi
 
   verify-agent:
     name: Verify Pi images
@@ -274,6 +271,53 @@ jobs:
         with:
           image: images/worker
 
+  agent-image-verification:
+    name: Agent image verification
+    needs: [changes, verify-agent, verify-codex, verify-supervisor, verify-worker, verify-agent-completion]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Verify publication decision regressions
+        run: ./scripts/m0/test-agent-image-publication.sh
+
+      - name: Aggregate applicable image checks
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          PI_RESULT: ${{ needs.verify-agent.result }}
+          CODEX_RESULT: ${{ needs.verify-codex.result }}
+          SUPERVISOR_RESULT: ${{ needs.verify-supervisor.result }}
+          WORKER_RESULT: ${{ needs.verify-worker.result }}
+          COMPLETION_RESULT: ${{ needs.verify-agent-completion.result }}
+          PI_EXPECTED: ${{ needs.changes.outputs.base == 'true' || needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.java == 'true' || inputs.with-completion == true }}
+          CODEX_EXPECTED: ${{ needs.changes.outputs.codex_base == 'true' || needs.changes.outputs.codex_dotnet == 'true' || needs.changes.outputs.codex_java == 'true' }}
+          SUPERVISOR_EXPECTED: ${{ needs.changes.outputs.supervisor == 'true' }}
+          WORKER_EXPECTED: ${{ needs.changes.outputs.worker == 'true' }}
+          COMPLETION_EXPECTED: ${{ inputs.with-completion == true }}
+        run: |
+          set -euo pipefail
+          [[ "$CHANGES_RESULT" == success ]] || { echo "change detection result: $CHANGES_RESULT" >&2; exit 1; }
+          check() {
+            local name="$1" expected="$2" result="$3"
+            if [[ "$expected" == true && "$result" != success ]]; then
+              echo "$name was required but ended as $result" >&2
+              return 1
+            fi
+            if [[ "$expected" != true && "$result" != skipped ]]; then
+              echo "$name was not expected but ended as $result" >&2
+              return 1
+            fi
+          }
+          check verify-agent "$PI_EXPECTED" "$PI_RESULT"
+          check verify-codex "$CODEX_EXPECTED" "$CODEX_RESULT"
+          check verify-supervisor "$SUPERVISOR_EXPECTED" "$SUPERVISOR_RESULT"
+          check verify-worker "$WORKER_EXPECTED" "$WORKER_RESULT"
+          check verify-agent-completion "$COMPLETION_EXPECTED" "$COMPLETION_RESULT"
+          echo "all applicable agent image checks completed successfully"
+
   verify-agent-completion:
     name: Verify Pi completion
     needs: [changes, verify-agent]
@@ -298,7 +342,7 @@ jobs:
   publish-supervisor:
     name: Publish supervisor
     needs: [changes, verify-supervisor]
-    if: always() && needs.verify-supervisor.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: always() && needs.changes.result == 'success' && needs.verify-supervisor.result == 'success' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -366,7 +410,7 @@ jobs:
   publish-worker:
     name: Publish worker
     needs: [changes, verify-worker]
-    if: always() && needs.verify-worker.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: always() && needs.changes.result == 'success' && needs.verify-worker.result == 'success' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -429,7 +473,7 @@ jobs:
   publish-base:
     name: Publish base
     needs: [changes, verify-agent, verify-agent-completion]
-    if: always() && needs.verify-agent.result == 'success' && (needs.verify-agent-completion.result == 'success' || needs.verify-agent-completion.result == 'skipped') && needs.changes.outputs.base == 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+    if: always() && needs.changes.result == 'success' && needs.verify-agent.result == 'success' && (needs.verify-agent-completion.result == 'success' || needs.verify-agent-completion.result == 'skipped') && needs.changes.outputs.base == 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -483,6 +527,15 @@ jobs:
             org.opencontainers.image.licenses=Apache-2.0 AND MIT
             org.opencontainers.image.description=Boundwright agent base image (Pi, gh, git, shell)
 
+      - name: Validate the published base digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || {
+            echo "base publication returned an invalid digest: '$DIGEST'" >&2
+            exit 1
+          }
+
       - name: Attest the base image provenance
         uses: actions/attest-build-provenance@v4.2.2
         with:
@@ -496,7 +549,7 @@ jobs:
     # A flavour publishes when its own inputs changed, or when the base it is built on was just
     # published. `always()` keeps a base-less flavour from being skipped when publish-base did not
     # run; the condition below is what decides.
-    if: always() && needs.verify-agent.result == 'success' && (needs.verify-agent-completion.result == 'success' || needs.verify-agent-completion.result == 'skipped') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: always() && needs.changes.result == 'success' && needs.verify-agent.result == 'success' && (needs.verify-agent-completion.result == 'success' || needs.verify-agent-completion.result == 'skipped') && ((needs.changes.outputs.base == 'true' && needs.publish-base.result == 'success' && needs.publish-base.outputs.digest != '') || (needs.changes.outputs.base != 'true' && needs.publish-base.result == 'skipped')) && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -558,8 +611,20 @@ jobs:
           if [ -n "$DIGEST" ]; then
             echo "reference=${PREFIX}/${BASE_IMAGE_NAME}@${DIGEST}" >> "$GITHUB_OUTPUT"
           else
-            echo "reference=${PREFIX}/${BASE_IMAGE_NAME}:latest" >> "$GITHUB_OUTPUT"
+            base_digest="$(docker buildx imagetools inspect "${PREFIX}/${BASE_IMAGE_NAME}:latest" --format '{{.Manifest.Digest}}')"
+            [[ "$base_digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "published base digest is invalid: '$base_digest'" >&2; exit 1; }
+            echo "reference=${PREFIX}/${BASE_IMAGE_NAME}@${base_digest}" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Guard the base publication decision
+        if: matrix.changed == 'true'
+        env:
+          BASE_CHANGED: ${{ needs.changes.outputs.base }}
+          PUBLISH_BASE_RESULT: ${{ needs.publish-base.result }}
+          BASE_REFERENCE: ${{ steps.base.outputs.reference }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: ./scripts/m0/verify-agent-image-publication.sh
 
       - name: Build and push ${{ matrix.image }}
         if: matrix.changed == 'true'
@@ -590,7 +655,7 @@ jobs:
   publish-codex-base:
     name: Publish Codex base
     needs: [changes, verify-codex]
-    if: needs.changes.outputs.codex_base == 'true' && needs.verify-codex.result == 'success' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+    if: needs.changes.result == 'success' && needs.changes.outputs.codex_base == 'true' && needs.verify-codex.result == 'success' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -637,6 +702,15 @@ jobs:
             org.opencontainers.image.licenses=Apache-2.0
             org.opencontainers.image.description=Boundwright Codex base agent image
 
+      - name: Validate the published Codex base digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || {
+            echo "Codex base publication returned an invalid digest: '$DIGEST'" >&2
+            exit 1
+          }
+
       - name: Attest the Codex base image provenance
         uses: actions/attest-build-provenance@v4.2.2
         with:
@@ -647,7 +721,7 @@ jobs:
   publish-codex-flavours:
     name: Publish ${{ matrix.image }}
     needs: [changes, verify-codex, publish-codex-base]
-    if: always() && needs.verify-codex.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: always() && needs.changes.result == 'success' && needs.verify-codex.result == 'success' && ((needs.changes.outputs.codex_base == 'true' && needs.publish-codex-base.result == 'success' && needs.publish-codex-base.outputs.digest != '') || (needs.changes.outputs.codex_base != 'true' && needs.publish-codex-base.result == 'skipped')) && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -709,9 +783,19 @@ jobs:
             # A flavour-only change still needs to build FROM an immutable base reference. Resolve
             # the already-published multi-arch manifest instead of silently falling back to :latest.
             base_digest="$(docker buildx imagetools inspect "${PREFIX}/${CODEX_BASE_IMAGE_NAME}:latest" --format '{{.Manifest.Digest}}')"
-            test -n "$base_digest"
+            [[ "$base_digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "published Codex base digest is invalid: '$base_digest'" >&2; exit 1; }
             echo "reference=${PREFIX}/${CODEX_BASE_IMAGE_NAME}@${base_digest}" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Guard the Codex base publication decision
+        if: matrix.changed == 'true'
+        env:
+          BASE_CHANGED: ${{ needs.changes.outputs.codex_base }}
+          PUBLISH_BASE_RESULT: ${{ needs.publish-codex-base.result }}
+          BASE_REFERENCE: ${{ steps.base.outputs.reference }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: ./scripts/m0/verify-agent-image-publication.sh
 
       - name: Build and push ${{ matrix.image }}
         if: matrix.changed == 'true'

@@ -29,24 +29,26 @@ echo "== non-root user and pinned Codex version"
 uid="$(docker run --rm --entrypoint id "$image_base" -u)"
 [ "$uid" = 10001 ] || fail "image runs as uid ${uid}, expected 10001"
 pass "image runs as uid 10001"
-installed="$(docker run --rm --entrypoint codex "$image_base" --version)"
+installed="$(docker run --rm --network none --entrypoint codex "$image_base" --version)"
 expected="codex-cli ${pin}"
 [ "$installed" = "$expected" ] || fail "codex --version reports '${installed}', Dockerfile pins '${expected}'"
 pass "codex --version reports ${expected}"
 
 echo "== shared development utilities"
-docker run --rm --entrypoint bash "$image_base" -c '
+docker run --rm --network none --entrypoint bash "$image_base" -c '
     set -eu
     for tool in bash git gh helm python3 rg tini unzip jq; do command -v "$tool" >/dev/null || exit 1; done
 ' || fail "one or more shared development utilities are missing"
 pass "git, gh, helm, shell, Python 3, ripgrep, tini, unzip, and jq are available"
 
 echo "== no Pi dependency and no embedded credentials"
-docker run --rm --entrypoint bash "$image_base" -c '
+docker run --rm --network none --entrypoint bash "$image_base" -c '
     set -eu
     ! command -v pi >/dev/null
     ! command -v docker >/dev/null
     ! command -v psql >/dev/null
+    ! test -S /var/run/docker.sock
+    ! test -S /run/docker.sock
     ! test -e /opt/boundwright/agent
     ! find /home /root /opt /workspace \( -name auth.json -o -name models.json \) -print -quit | grep -q .
     ! env | grep -qE "^(CODEX_API_KEY|OPENAI_API_KEY|PI_API_KEY)="
@@ -55,23 +57,31 @@ pass "no Pi executable, Pi bridge, auth file, or API key is embedded"
 
 echo "== runtime directories support read-only rootfs mounts"
 docker run --rm --read-only \
+    --network none \
     --tmpfs /tmp:rw,noexec,nosuid,nodev \
     --tmpfs /home/agent/.codex:rw,noexec,nosuid,nodev,uid=10001,gid=10001,mode=700 \
     --tmpfs /tmp/boundwright-codex:rw,noexec,nosuid,nodev,uid=10001,gid=10001,mode=700 \
     --entrypoint bash "$image_base" -c '
         set -eu
         test "$(id -u)" = 10001
+        test "$CODEX_HOME" = /home/agent/.codex
+        test "$TMPDIR" = /tmp/boundwright-codex
         test -w "$CODEX_HOME" && touch "$CODEX_HOME/probe"
         test -w "$TMPDIR" && touch "$TMPDIR/probe"
+        test -w /tmp && touch /tmp/probe
     ' || fail "Codex runtime directories are not writable under read-only rootfs mounts"
 pass "CODEX_HOME and TMPDIR are writable mount points under read-only rootfs"
 
 echo "== capability probes"
-docker run --rm --entrypoint verify-codex-capabilities "$image_base" | sed 's/^/    /'
+docker run --rm --read-only --network none \
+    --tmpfs /tmp:rw,noexec,nosuid,nodev \
+    --tmpfs /home/agent/.codex:rw,noexec,nosuid,nodev,uid=10001,gid=10001,mode=700 \
+    --tmpfs /tmp/boundwright-codex:rw,noexec,nosuid,nodev,uid=10001,gid=10001,mode=700 \
+    --entrypoint verify-codex-capabilities "$image_base" | sed 's/^/    /'
 pass "codex exec --json and codex app-server --listen stdio:// parse successfully"
 
 echo "== immutable image-owned files"
-docker run --rm --entrypoint bash "$image_base" -c '
+docker run --rm --network none --entrypoint bash "$image_base" -c '
     set -eu
     test ! -w /usr/local/bin/codex
     test ! -w /usr/local/bin/verify-runtime
@@ -83,20 +93,20 @@ pass "runtime binary, probes, and container notes are not writable by the agent"
 
 echo "== language flavour runtimes"
 for image in "$image_dotnet" "$image_java"; do
-    uid="$(docker run --rm --entrypoint id "$image" -u)"
+    uid="$(docker run --rm --network none --entrypoint id "$image" -u)"
     [ "$uid" = 10001 ] || fail "${image##*/} runs as uid ${uid}, expected 10001"
     pass "${image##*/} runs as uid 10001"
-    docker run --rm --entrypoint bash "$image" -c '
+    docker run --rm --network none --entrypoint bash "$image" -c '
         set -eu
         for tool in git gh; do command -v "$tool" >/dev/null || exit 1; done
     ' || fail "git or gh is missing from ${image##*/}"
     pass "${image##*/} includes git and gh"
 done
 
-dotnet_version="$(docker run --rm --entrypoint dotnet "$image_dotnet" --version)"
+dotnet_version="$(docker run --rm --network none --entrypoint dotnet "$image_dotnet" --version)"
 [[ "$dotnet_version" == 11.* ]] || fail "Codex .NET flavour reports '${dotnet_version}'"
 pass "Codex .NET flavour reports ${dotnet_version}"
-dotnet_probe="$(docker run --rm --entrypoint bash "$image_dotnet" -c '
+dotnet_probe="$(docker run --rm --network none --entrypoint bash "$image_dotnet" -c '
     set -eu
     work="$(mktemp -d)"
     trap "rm -rf \"$work\"" EXIT
@@ -108,11 +118,11 @@ dotnet_probe="$(docker run --rm --entrypoint bash "$image_dotnet" -c '
 grep -qx 'built=yes' <<<"$dotnet_probe" || fail "Codex .NET flavour could not build a representative project"
 pass "Codex .NET flavour builds a representative project as uid 10001"
 
-java_all="$(docker run --rm --entrypoint java "$image_java" --version 2>&1)"
+java_all="$(docker run --rm --network none --entrypoint java "$image_java" --version 2>&1)"
 java_version="${java_all%%$'\n'*}"
 [[ "$java_version" == *'openjdk 25.'* || "$java_version" == *'openjdk version "25.'* ]] || fail "Codex Java flavour reports '${java_version}'"
 pass "Codex Java flavour reports ${java_version}"
-java_probe="$(docker run --rm --entrypoint bash "$image_java" -c '
+java_probe="$(docker run --rm --network none --entrypoint bash "$image_java" -c '
     set -eu
     work="$(mktemp -d)"
     trap "rm -rf \"$work\"" EXIT
@@ -126,9 +136,9 @@ grep -qx 'built=yes' <<<"$java_probe" || fail "Codex Java flavour could not buil
 pass "Codex Java flavour builds a representative project as uid 10001"
 
 echo "== documented flavour limitations"
-dotnet_notes="$(docker run --rm --entrypoint cat "$image_dotnet" /opt/boundwright/container-notes.md)"
+dotnet_notes="$(docker run --rm --network none --entrypoint cat "$image_dotnet" /opt/boundwright/container-notes.md)"
 grep -q 'SDK 11.x' <<<"$dotnet_notes" || fail "Codex .NET flavour does not document its SDK boundary"
-java_notes="$(docker run --rm --entrypoint cat "$image_java" /opt/boundwright/container-notes.md)"
+java_notes="$(docker run --rm --network none --entrypoint cat "$image_java" /opt/boundwright/container-notes.md)"
 grep -q 'OpenJDK 25' <<<"$java_notes" || fail "Codex Java flavour does not document its JDK boundary"
 pass "language version boundaries are documented in each flavour"
 
