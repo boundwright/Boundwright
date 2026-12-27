@@ -10,8 +10,9 @@ namespace Boundwright.ControlPlane.Telegram;
 public interface ITelegramIntakeAuthorization
 {
     /// <summary>
-    /// Runs the four checks in order and returns the first refusal, or the trusted coordinates when all
-    /// four pass. No task is created and no durable refusal is written here.
+    /// Runs the four checks in order and returns the first refusal, the trusted coordinates when all
+    /// four pass, or <see cref="TelegramAuthorizationDecision.Unavailable"/> when the feature is off.
+    /// No task is created and no durable refusal is written here.
     /// </summary>
     Task<TelegramAuthorizationDecision> AuthorizeAsync(
         long senderNumericId,

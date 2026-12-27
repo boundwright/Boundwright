@@ -750,12 +750,20 @@ Put the block in `src/Boundwright.ControlPlane/appsettings.local.json`:
 }
 ```
 
-`Enabled: true` makes the bot id and at least one sender required. A duplicate numeric id, a duplicate
-project alias, a duplicate `(chat, project)` pair, or a binding without a repository URL or branch
-refuses to **start**, naming the value, rather than failing the first update. One chat may hold several
-bindings, one per project, and one actor may own several projects. A chat with no binding for a
-project the sender owns is a runtime `ChatProjectUnbound` refusal, not a startup error. The
-repository URL and branch are read only from the binding; no message supplies either.
+`Enabled: true` requires the bot id, at least one sender, at least one valid project alias, and at
+least one usable `(chat, project)` binding. Every binding's project id must match a configured alias.
+A duplicate numeric id, a duplicate alias after trimming, a duplicate `(chat, project)` pair, an alias
+that is not one command token, or a binding without a repository URL or branch refuses to **start**,
+naming the value, rather than failing the first update.
+
+An alias is a single token of ASCII letters, digits, `.`, `_`, and `-`, starting with a letter or
+digit. Aliases are compared case-sensitively. One chat may hold several bindings, one per project,
+and one actor may own several projects. A chat with no binding for a project the sender owns is a
+runtime `ChatProjectUnbound` refusal, not a startup error. The repository URL and branch are read only
+from the binding; no message supplies either.
+
+`Enabled: false` is the default and ignores the whole block, including invalid leftovers, so a
+deployment that turns Telegram off does not read or validate any of these values.
 
 ## M0 PoC checks
 

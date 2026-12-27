@@ -72,6 +72,10 @@ public sealed class TelegramAuthorizationPostgresTests(PostgresFixture fixture)
         [
             new TelegramSenderOptions { NumericId = Sender, ActorId = Actor },
         ],
+        Projects =
+        [
+            new TelegramProjectOptions { Alias = "project-a", ProjectId = projectId },
+        ],
         Bindings =
         [
             new TelegramChatBindingOptions

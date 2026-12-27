@@ -9,10 +9,19 @@ namespace Boundwright.ControlPlane.Telegram;
 /// </summary>
 public interface ITelegramDirectory
 {
+    /// <summary>
+    /// Whether the Telegram integration is enabled. A disabled directory resolves nothing, so feature
+    /// availability is kept separate from the four attribution refusal reasons.
+    /// </summary>
+    bool Enabled { get; }
+
     /// <summary>The platform actor a numeric sender id resolves to, or <see langword="false"/> when it is not allowlisted.</summary>
     bool TryResolveActor(long senderNumericId, out string actorId);
 
-    /// <summary>The project a server-configured alias names, or <see langword="false"/> for an unknown alias.</summary>
+    /// <summary>
+    /// The project a server-configured alias names, or <see langword="false"/> for an unknown alias.
+    /// Aliases are normalized and compared case-sensitively.
+    /// </summary>
     bool TryResolveProject(string alias, out long projectId);
 
     /// <summary>The trusted repository URL and branch for this <c>(chat, project)</c> pair.</summary>

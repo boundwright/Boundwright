@@ -43,6 +43,8 @@ public sealed class PostgresProjectStore(ControlPlaneDbContext db) : IProjectSto
     }
 
     public Task<bool> OwnsAnyAsync(string ownerActorId, CancellationToken cancellationToken) =>
+        // The existing OwnerActorId index (ControlPlaneDbContext) serves this lookup; no migration is
+        // needed for the second Telegram check.
         db.Projects
             .AsNoTracking()
             .AnyAsync(p => p.OwnerActorId == ownerActorId, cancellationToken);

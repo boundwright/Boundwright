@@ -26,4 +26,11 @@ public abstract record TelegramAuthorizationDecision
     /// <see cref="TelegramRefusalReason.All"/>; no other value is a valid refusal.
     /// </summary>
     public sealed record Refused(string Reason) : TelegramAuthorizationDecision;
+
+    /// <summary>
+    /// The Telegram feature is disabled on this host. This is feature availability, not sender
+    /// attribution, so it deliberately carries no <see cref="TelegramRefusalReason"/>: a caller must
+    /// not record a sender refusal for a request that was never evaluated.
+    /// </summary>
+    public sealed record Unavailable : TelegramAuthorizationDecision;
 }

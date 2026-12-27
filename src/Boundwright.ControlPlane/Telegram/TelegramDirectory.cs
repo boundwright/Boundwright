@@ -20,10 +20,33 @@ public sealed class TelegramDirectory : ITelegramDirectory
         ArgumentNullException.ThrowIfNull(options);
 
         var value = options.Value;
+        Enabled = value.Enabled;
+
+        // A disabled integration reads no configuration at all. This is deliberately not a refusal
+        // reason: the sender was never evaluated because the feature is off.
+        if (!Enabled)
+        {
+            _senders = [];
+            _projects = [];
+            _bindings = [];
+            return;
+        }
+
+        // Build from the same validation the host runs, so an enabled-but-invalid configuration cannot
+        // be half-read and the directory can never silently drop an entry validation accepted.
+        var problems = value.Validate();
+        if (problems.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"Invalid Telegram configuration: {string.Join(" ", problems)}");
+        }
+
         _senders = BuildSenders(value.Senders);
         _projects = BuildProjects(value.Projects);
         _bindings = BuildBindings(value.Bindings);
     }
+
+    public bool Enabled { get; }
 
     public bool TryResolveActor(long senderNumericId, out string actorId)
     {
@@ -40,7 +63,7 @@ public sealed class TelegramDirectory : ITelegramDirectory
     public bool TryResolveProject(string alias, out long projectId)
     {
         projectId = 0;
-        return IdentifierRules.Normalize(alias, out _) is { } normalized
+        return TelegramConfigurationRules.NormalizeAlias(alias, out _) is { } normalized
             && _projects.TryGetValue(normalized, out projectId);
     }
 
@@ -64,10 +87,9 @@ public sealed class TelegramDirectory : ITelegramDirectory
         var result = new Dictionary<long, string>();
         foreach (var sender in senders ?? [])
         {
-            if (sender.NumericId > 0
-                && IdentifierRules.Normalize(sender.ActorId, out _) is { } actorId)
+            if (TelegramConfigurationRules.NormalizeActor(sender.ActorId, out _) is { } actorId)
             {
-                result.TryAdd(sender.NumericId, actorId);
+                result.Add(sender.NumericId, actorId);
             }
         }
 
@@ -79,9 +101,9 @@ public sealed class TelegramDirectory : ITelegramDirectory
         var result = new Dictionary<string, long>(StringComparer.Ordinal);
         foreach (var project in projects ?? [])
         {
-            if (IdentifierRules.Normalize(project.Alias, out _) is { } alias && project.ProjectId > 0)
+            if (TelegramConfigurationRules.NormalizeAlias(project.Alias, out _) is { } alias)
             {
-                result.TryAdd(alias, project.ProjectId);
+                result.Add(alias, project.ProjectId);
             }
         }
 
@@ -102,7 +124,7 @@ public sealed class TelegramDirectory : ITelegramDirectory
                 continue;
             }
 
-            result.TryAdd(
+            result.Add(
                 (binding.ChatId, binding.ProjectId),
                 new TelegramProjectBinding(binding.ChatId, binding.ProjectId, repositoryUrl, branch));
         }

@@ -562,8 +562,10 @@ those remain gates.
 | Claim | The test that proves it |
 | --- | --- |
 | Numeric id → actor, ordered checks, closed reasons | [`TelegramIntakeAuthorizationTests`](../../tests/unit/Boundwright.ControlPlane.Tests/TelegramIntakeAuthorizationTests.cs) covers overlapping failures, an unbound chat, multiple projects per actor in one chat, and an ownership change |
-| The ownership predicate is the REST one | The same test resolves `ProjectIdentity` and the Telegram authorizer against one store before and after an owner change |
-| Enabled configuration refuses startup when incomplete; disabled needs nothing | [`TelegramOptionsTests`](../../tests/unit/Boundwright.ControlPlane.Tests/TelegramOptionsTests.cs) |
+| Alias resolution never authorizes | The same test resolves real aliases, proves case-sensitive normalization, and then applies the ownership checks to the resolved id |
+| Disabled Telegram resolves nothing, even with valid or invalid leftovers | The same test constructs a real `TelegramDirectory` for both cases and receives `Unavailable`, not a sender refusal |
+| The ownership predicate is the REST one, while the tasks-capability gate is the named exception | The same test compares ownership with `ProjectIdentity` and separately drives the existing `CapabilityAuthorizationHandler` for an owner with and without `tasks` |
+| Enabled configuration refuses startup when incomplete or unusable; absent/disabled configuration starts | [`TelegramOptionsTests`](../../tests/unit/Boundwright.ControlPlane.Tests/TelegramOptionsTests.cs) starts a real generic host, so removing `ValidateOnStart` fails the invalid case |
 | The durable ownership reads honour the database | [`TelegramAuthorizationPostgresTests`](../../tests/unit/Boundwright.ControlPlane.Tests/TelegramAuthorizationPostgresTests.cs) (CI's PostgreSQL fixture) |
 
 The remaining gates, each still owned by the issue that will prove it:
@@ -591,3 +593,8 @@ consumes this slice's decision to create the task, the idempotency row, and the 
 [#80](https://github.com/boundwright/Boundwright/issues/80) supplies the long-poll transport and the
 reply. The confirmation row is a later follow-up that depends on #97's update row. This slice
 implements none of those four.
+
+The attribution decision in this slice is read-only. Because the owner is read before the later task
+insert, #97's intake write must re-run the ownership and binding checks in the transaction that
+inserts the task, so an ownership change cannot land between the decision and the write. This slice
+deliberately adds no locks or intake transaction.

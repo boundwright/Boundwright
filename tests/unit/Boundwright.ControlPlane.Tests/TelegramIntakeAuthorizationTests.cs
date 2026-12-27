@@ -1,8 +1,10 @@
 using System.Security.Claims;
 using Boundwright.Contracts.Lifecycle;
 using Boundwright.Contracts.Telegram;
+using Boundwright.ControlPlane.Authorization;
 using Boundwright.ControlPlane.Projects;
 using Boundwright.ControlPlane.Telegram;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Options;
 
 namespace Boundwright.ControlPlane.Tests;
@@ -56,13 +58,11 @@ public sealed class TelegramIntakeAuthorizationTests
         var store = new FakeProjectStore();
         store.Add(ProjectA, "somebody-else");
         store.Add(ProjectB, Actor);
-        var options = ValidOptions();
-        options.Bindings.Clear();
-        var authorizer = Authorizer(options, store);
+        var authorizer = Authorizer(ValidOptions(), store);
 
         // The actor owns ProjectB, so check 2 passes. Both ownership of ProjectA and the binding fail;
         // ownership is the stronger claim and is the reason the record must name.
-        var decision = await authorizer.AuthorizeAsync(Sender, Chat, ProjectA, CancellationToken.None);
+        var decision = await authorizer.AuthorizeAsync(Sender, Chat + 1, ProjectA, CancellationToken.None);
 
         Assert.Equal(
             TelegramRefusalReason.SenderDoesNotOwnProject,
@@ -74,11 +74,9 @@ public sealed class TelegramIntakeAuthorizationTests
     {
         var store = new FakeProjectStore();
         store.Add(ProjectA, Actor);
-        var options = ValidOptions();
-        options.Bindings.Clear();
-        var authorizer = Authorizer(options, store);
+        var authorizer = Authorizer(ValidOptions(), store);
 
-        var decision = await authorizer.AuthorizeAsync(Sender, Chat, ProjectA, CancellationToken.None);
+        var decision = await authorizer.AuthorizeAsync(Sender, Chat + 1, ProjectA, CancellationToken.None);
 
         Assert.Equal(
             TelegramRefusalReason.ChatProjectUnbound,
@@ -115,6 +113,151 @@ public sealed class TelegramIntakeAuthorizationTests
     }
 
     [Fact]
+    public void Configured_aliases_resolve_to_their_exact_project_ids()
+    {
+        var directory = Directory(ValidOptions());
+
+        Assert.True(directory.TryResolveProject("project-a", out var a));
+        Assert.True(directory.TryResolveProject("project-b", out var b));
+        Assert.Equal(ProjectA, a);
+        Assert.Equal(ProjectB, b);
+    }
+
+    [Fact]
+    public void Unknown_empty_and_whitespace_aliases_do_not_resolve()
+    {
+        var directory = Directory(ValidOptions());
+
+        Assert.False(directory.TryResolveProject("unknown", out _));
+        Assert.False(directory.TryResolveProject(string.Empty, out _));
+        Assert.False(directory.TryResolveProject("   ", out _));
+    }
+
+    [Fact]
+    public void Alias_lookup_and_configuration_validation_share_normalization()
+    {
+        var options = ValidOptions();
+        options.Projects[0].Alias = "  project-a  ";
+
+        Assert.Empty(options.Validate());
+
+        var directory = Directory(options);
+        Assert.True(directory.TryResolveProject("project-a", out var exact));
+        Assert.True(directory.TryResolveProject("  project-a  ", out var padded));
+        Assert.Equal(ProjectA, exact);
+        Assert.Equal(ProjectA, padded);
+    }
+
+    [Fact]
+    public void Aliases_are_case_sensitive()
+    {
+        var directory = Directory(ValidOptions());
+
+        Assert.True(directory.TryResolveProject("project-a", out _));
+        Assert.False(directory.TryResolveProject("PROJECT-A", out _));
+    }
+
+    [Fact]
+    public async Task A_valid_alias_never_grants_ownership()
+    {
+        var store = new FakeProjectStore();
+        store.Add(ProjectA, "somebody-else");
+        store.Add(ProjectB, Actor);
+        var options = ValidOptions();
+        var directory = Directory(options);
+
+        Assert.True(directory.TryResolveProject("project-a", out var projectId));
+
+        var decision = await Authorizer(options, store)
+            .AuthorizeAsync(Sender, Chat, projectId, CancellationToken.None);
+
+        Assert.Equal(
+            TelegramRefusalReason.SenderDoesNotOwnProject,
+            Assert.IsType<TelegramAuthorizationDecision.Refused>(decision).Reason);
+    }
+
+    [Fact]
+    public async Task Resolving_an_alias_then_authorizing_returns_the_binding_for_that_project()
+    {
+        var store = new FakeProjectStore();
+        store.Add(ProjectB, Actor);
+        var options = ValidOptions();
+        options.Bindings.Add(new TelegramChatBindingOptions
+        {
+            ChatId = Chat,
+            ProjectId = ProjectB,
+            RepositoryUrl = "https://example.test/repo-b",
+            Branch = "release",
+        });
+        var directory = Directory(options);
+
+        Assert.True(directory.TryResolveProject("project-b", out var projectId));
+        var decision = await Authorizer(options, store)
+            .AuthorizeAsync(Sender, Chat, projectId, CancellationToken.None);
+
+        var authorized = Assert.IsType<TelegramAuthorizationDecision.Authorized>(decision);
+        Assert.Equal(ProjectB, authorized.ProjectId);
+        Assert.Equal("https://example.test/repo-b", authorized.RepositoryUrl);
+        Assert.Equal("release", authorized.Branch);
+    }
+
+    [Fact]
+    public async Task Disabled_Telegram_cannot_authorize_even_with_complete_valid_configuration()
+    {
+        var options = ValidOptions();
+        options.Enabled = false;
+        var store = new FakeProjectStore();
+        store.Add(ProjectA, Actor);
+        var directory = Directory(options);
+        var authorizer = new TelegramIntakeAuthorization(directory, store);
+
+        Assert.False(directory.Enabled);
+        Assert.False(directory.TryResolveActor(Sender, out _));
+        Assert.False(directory.TryResolveProject("project-a", out _));
+        Assert.False(directory.TryGetBinding(Chat, ProjectA, out _));
+        Assert.IsType<TelegramAuthorizationDecision.Unavailable>(
+            await authorizer.AuthorizeAsync(Sender, Chat, ProjectA, CancellationToken.None));
+    }
+
+    [Fact]
+    public void Disabled_Telegram_with_leftover_invalid_configuration_has_no_active_directory()
+    {
+        var options = new TelegramOptions
+        {
+            Enabled = false,
+            BotId = 0,
+            Senders =
+            [
+                new TelegramSenderOptions { NumericId = Sender, ActorId = "<actor-id>" },
+                new TelegramSenderOptions { NumericId = Sender, ActorId = "<actor-id>" },
+            ],
+            Projects =
+            [
+                new TelegramProjectOptions { Alias = "project alias", ProjectId = 0 },
+            ],
+            Bindings =
+            [
+                new TelegramChatBindingOptions
+                {
+                    ChatId = 0,
+                    ProjectId = 0,
+                    RepositoryUrl = null,
+                    Branch = null,
+                },
+            ],
+        };
+
+        // Disabled configuration is not validated or read, so neither a duplicate nor an incomplete
+        // entry can become an active mapping behind the disabled flag.
+        var directory = Directory(options);
+
+        Assert.False(directory.Enabled);
+        Assert.False(directory.TryResolveActor(Sender, out _));
+        Assert.False(directory.TryResolveProject("project-a", out _));
+        Assert.False(directory.TryGetBinding(Chat, ProjectA, out _));
+    }
+
+    [Fact]
     public async Task An_ownership_change_applies_on_the_next_authorization()
     {
         var store = new FakeProjectStore();
@@ -134,7 +277,7 @@ public sealed class TelegramIntakeAuthorizationTests
     }
 
     [Fact]
-    public async Task Telegram_and_the_rest_task_surface_share_the_ownership_predicate()
+    public async Task Telegram_and_REST_share_the_ownership_predicate()
     {
         var store = new FakeProjectStore();
         store.Add(ProjectA, Actor);
@@ -149,8 +292,8 @@ public sealed class TelegramIntakeAuthorizationTests
 
         Assert.Equal(telegram.ProjectId, rest.ProjectId);
 
-        // The same owner change refuses both surfaces on the next evaluation. Telegram still passes
-        // check 2 because the actor owns ProjectB, so the reason is specifically the target's ownership.
+        // This compares ownership only. The REST endpoint's capability policy and audit write are
+        // separate decisions, and the intentional tasks-capability difference is the next test.
         store.ChangeOwner(ProjectA, "somebody-else");
 
         Assert.Equal(
@@ -159,6 +302,33 @@ public sealed class TelegramIntakeAuthorizationTests
                 await authorizer.AuthorizeAsync(Sender, Chat, ProjectA, CancellationToken.None)).Reason);
         Assert.IsType<ProjectResolution.Refused>(
             await ProjectIdentity.ResolveAsync(user, store, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task An_owner_without_tasks_is_allowed_by_Telegram_and_refused_by_the_REST_capability_gate()
+    {
+        var store = new FakeProjectStore();
+        store.Add(ProjectA, Actor);
+        var authorizer = Authorizer(ValidOptions(), store);
+        var requirement = new CapabilityRequirement(ControlPlaneCapabilities.Tasks);
+
+        var withoutTasks = new AuthorizationHandlerContext(
+            [requirement],
+            Principal(Actor, ProjectA),
+            resource: null);
+        await new CapabilityAuthorizationHandler().HandleAsync(withoutTasks);
+
+        Assert.IsType<TelegramAuthorizationDecision.Authorized>(
+            await authorizer.AuthorizeAsync(Sender, Chat, ProjectA, CancellationToken.None));
+        Assert.False(withoutTasks.HasSucceeded);
+
+        var withTasks = new AuthorizationHandlerContext(
+            [requirement],
+            Principal(Actor, ProjectA, ControlPlaneCapabilities.Tasks),
+            resource: null);
+        await new CapabilityAuthorizationHandler().HandleAsync(withTasks);
+
+        Assert.True(withTasks.HasSucceeded);
     }
 
     [Fact]
@@ -174,8 +344,11 @@ public sealed class TelegramIntakeAuthorizationTests
             TelegramRefusalReason.All);
     }
 
+    private static TelegramDirectory Directory(TelegramOptions options) =>
+        new(Options.Create(options));
+
     private static TelegramIntakeAuthorization Authorizer(TelegramOptions options, FakeProjectStore store) =>
-        new(new TelegramDirectory(Options.Create(options)), store);
+        new(Directory(options), store);
 
     private static TelegramOptions ValidOptions() => new()
     {
@@ -202,13 +375,17 @@ public sealed class TelegramIntakeAuthorizationTests
         ],
     };
 
-    private static ClaimsPrincipal Principal(string actorId, long projectId) =>
-        new(new ClaimsIdentity(
-            [
-                new Claim(ClaimTypes.NameIdentifier, actorId),
-                new Claim(ProjectIdentity.ClaimType, projectId.ToString(System.Globalization.CultureInfo.InvariantCulture)),
-            ],
-            "test"));
+    private static ClaimsPrincipal Principal(string actorId, long projectId, params string[] capabilities)
+    {
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.NameIdentifier, actorId),
+            new(ProjectIdentity.ClaimType, projectId.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+        };
+        claims.AddRange(capabilities.Select(capability => new Claim("capabilities", capability)));
+
+        return new ClaimsPrincipal(new ClaimsIdentity(claims, "test"));
+    }
 
     /// <summary>
     /// A project store whose ownership can change between calls. It has no persistence, so these are

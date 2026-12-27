@@ -12,6 +12,11 @@ namespace Boundwright.ControlPlane.Telegram;
 /// The ownership predicate is the same <see cref="IProjectStore.FindOwnedAsync"/> ordinary task
 /// creation uses through <c>ProjectIdentity</c>. There is no second ownership rule for Telegram, and
 /// the repository URL and branch come from the configured binding, never from the message.
+/// <para>
+/// This decision is read-only. The future intake write must run the ownership reads and the task
+/// insert in one transaction, so an owner change cannot land between the check and the write; this
+/// slice deliberately adds no locks.
+/// </para>
 /// </remarks>
 public sealed class TelegramIntakeAuthorization(
     ITelegramDirectory directory,
@@ -25,6 +30,13 @@ public sealed class TelegramIntakeAuthorization(
     {
         ArgumentNullException.ThrowIfNull(directory);
         ArgumentNullException.ThrowIfNull(projects);
+
+        // Feature availability precedes attribution. A disabled host resolves nothing, and no sender
+        // refusal is invented for a request that was never evaluated.
+        if (!directory.Enabled)
+        {
+            return new TelegramAuthorizationDecision.Unavailable();
+        }
 
         // 1. Identity: the numeric id is in the allowlist.
         if (!directory.TryResolveActor(senderNumericId, out var actorId))
