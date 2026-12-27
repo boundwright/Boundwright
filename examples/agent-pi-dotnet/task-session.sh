@@ -249,7 +249,13 @@ fi
 echo "──────────────────────────────────────────────────────────────────────────────"
 echo " Role: $TASK_ROLE   Task: $TASK_NUMBER   Intent: $TASK_INTENT"
 echo " Workspace: $workspace   State: $state   Session: $([[ "${TASK_RESUME:-0}" == 1 ]] && echo resumed || echo fresh)"
-echo " Reviewed tree: ${TASK_REVIEW_TREE:-none (the workspace checkout is the tree)}"
+# Named per role: a developer has no reviewed tree, and "none" beside a workspace checkout invites the
+# question this line exists to answer.
+if [[ "$TASK_ROLE" == "reviewer" ]]; then
+    echo " Reviewed tree: ${TASK_REVIEW_TREE:-none — the workspace checkout is the tree}"
+else
+    echo " Editing tree:  $workspace"
+fi
 echo " Container limits: $([[ "$has_image_notes" == 1 ]] \
     && echo "from the image's AGENTS.md, loaded by Pi for every repository" \
     || echo "none in the image; the fallback paragraph is appended")"
