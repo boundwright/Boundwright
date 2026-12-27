@@ -111,7 +111,18 @@ Codex is launched with `--sandbox workspace-write --ask-for-approval on-request`
 enables danger-full-access or bypasses approvals. Codex discovers repository `AGENTS.md` files itself;
 the task runner passes only the shared role and bounded task context, so repository instructions are
 not copied into the initial prompt twice. Codex `rpc` is intentionally refused because Pi RPC is not
-a Codex protocol.
+a Codex protocol. `RESUMED=1` is intentionally refused for Codex task modes: the pinned CLI can resume
+by session id or most-recent session, but cannot prove that a saved session belongs to the requested
+repository, role, task, and intent. Codex starts a fresh task session with refreshed context instead;
+authentication remains in `CODEX_HOME` and is independent of task state.
+
+Plain Codex chat receives the image's container limits through `$CODEX_HOME/AGENTS.md`, the supported
+global instruction location. An existing operator file is preserved and the bounded note block is
+appended once; repository `AGENTS.md` files are never modified. The note states that Docker,
+PostgreSQL, and Testcontainers are unavailable.
+
+`once` remains the Pi/.NET smoke path. Other runtime/toolchain combinations are refused before any
+Kubernetes mutation because the one-shot probe is intentionally not a paid Codex or Java call.
 
 For interactive authentication, mount only a dedicated writable `CODEX_HOME` (the image sets it to
 `/home/agent/.codex`) rather than the operator's complete home directory. Use the Codex-supported

@@ -22,7 +22,7 @@ const example = path.resolve(
 
 // A sandbox per test: a PATH of stubs, a workspace, and a session root, all under one temp directory
 // that is removed afterwards.
-function sandbox(t, { gh, kubectl, pi } = {}) {
+function sandbox(t, { gh, kubectl, pi, codex } = {}) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bw-workflow-'));
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
@@ -47,6 +47,7 @@ function sandbox(t, { gh, kubectl, pi } = {}) {
     if (gh !== undefined) stub('gh', substitute(gh));
     if (kubectl !== undefined) stub('kubectl', substitute(kubectl));
     if (pi !== undefined) stub('pi', substitute(pi));
+    if (codex !== undefined) stub('codex', substitute(codex));
 
     // Every sandbox gets a real pull-request ref, because a reviewer session refuses to run without one: it
     // will not substitute another revision. `prHead` is that commit's SHA, so a fixture names a revision the
@@ -1788,4 +1789,83 @@ exit 0
     assert.doesNotMatch(argv, /^exec$/m);
     assert.doesNotMatch(argv, /^delete$/m);
     assert.doesNotMatch(argv, /^label$/m);
+});
+
+test('Codex task state is isolated by task and never resumes the most recent unrelated session', (t) => {
+    const box = sandbox(t, { codex: 'printf "%s\\n" "$@" >> "@ARGV@"' });
+    const sessionRoot = path.join(box.root, 'sessions');
+    const common = {
+        WORKSPACE_DIR: box.workspace,
+        SESSION_ROOT: sessionRoot,
+        TASK_ROLE: 'developer',
+        TASK_INTENT: 'review',
+        BOUNDWRIGHT_AGENT: 'codex',
+        CODEX_HOME: path.join(box.root, 'codex-home'),
+    };
+    for (const number of ['81', '82']) {
+        const result = run(box, script('task-session.sh'), [], { ...common, TASK_NUMBER: number });
+        assert.equal(result.status, 0, result.stderr);
+    }
+    assert.ok(fs.existsSync(path.join(sessionRoot, 'developer-81-review', 'prompt', 'codex.md')));
+    assert.ok(fs.existsSync(path.join(sessionRoot, 'developer-82-review', 'prompt', 'codex.md')));
+    const argv = fs.readFileSync(box.recorder, 'utf8');
+    assert.doesNotMatch(argv, /(^|\n)resume(\n|$)/, 'Codex reused a session selected by recency');
+});
+
+test('Codex task prompts do not duplicate notes already discovered from CODEX_HOME', (t) => {
+    const box = sandbox(t, { codex: 'printf "%s\\n" "$@" > "@ARGV@"' });
+    const codexHome = path.join(box.root, 'codex-home');
+    fs.mkdirSync(codexHome);
+    fs.writeFileSync(path.join(codexHome, 'AGENTS.md'), '<!-- boundwright-container-notes -->\nNo Docker daemon.\n');
+    const result = run(box, script('task-session.sh'), [], {
+        WORKSPACE_DIR: box.workspace,
+        SESSION_ROOT: path.join(box.root, 'sessions'),
+        TASK_ROLE: 'developer',
+        TASK_INTENT: 'review',
+        TASK_NUMBER: '81',
+        BOUNDWRIGHT_AGENT: 'codex',
+        CODEX_HOME: codexHome,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const prompt = fs.readFileSync(path.join(box.root, 'sessions', 'developer-81-review', 'prompt', 'codex.md'), 'utf8');
+    assert.doesNotMatch(prompt, /No Docker daemon/);
+});
+
+test('Codex RESUMED review is rejected after a push instead of resuming an unbound session', (t) => {
+    const box = sandbox(t, { codex: 'printf "%s\\n" "$@" > "@ARGV@"' });
+    const result = run(box, script('task-session.sh'), [], {
+        WORKSPACE_DIR: box.workspace,
+        SESSION_ROOT: path.join(box.root, 'sessions'),
+        TASK_ROLE: 'reviewer',
+        TASK_INTENT: 'review',
+        TASK_NUMBER: '136',
+        TASK_RESUME: '1',
+        BOUNDWRIGHT_AGENT: 'codex',
+    });
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, /Codex task resumption is refused/);
+    assert.equal(fs.existsSync(box.recorder), false, 'Codex started after unsafe resume was rejected');
+});
+
+test('Pi TASK_RESUME still reaches Pi with its existing continue behavior', (t) => {
+    const box = sandbox(t, { pi: 'printf "%s\\n" "$@" > "@ARGV@"' });
+    const result = run(box, script('task-session.sh'), [], {
+        WORKSPACE_DIR: box.workspace,
+        SESSION_ROOT: path.join(box.root, 'sessions'),
+        TASK_ROLE: 'developer',
+        TASK_INTENT: 'review',
+        TASK_NUMBER: '81',
+        TASK_RESUME: '1',
+        BOUNDWRIGHT_AGENT: 'pi',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(fs.readFileSync(box.recorder, 'utf8'), /(^|\n)--continue(\n|$)/);
+});
+
+test('unsupported once runtime is rejected before any Kubernetes command', (t) => {
+    const box = sandbox(t, { kubectl: 'printf "%s\\n" "$@" >> "@ARGV@"; exit 0' });
+    const result = run(box, script('start.sh'), ['once', '--agent', 'codex', '--stack', 'dotnet']);
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, /once supports only the existing pi\/dotnet smoke path/);
+    assert.equal(fs.existsSync(box.recorder), false, 'unsupported once mode touched Kubernetes');
 });

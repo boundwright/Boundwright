@@ -13,16 +13,6 @@ bw_runtime_validate() {
     esac
 }
 
-bw_runtime_command() {
-    if [[ "$BOUNDWRIGHT_AGENT" == codex ]]; then
-        # These are Codex's explicit interactive safety settings. Never silently switch to a
-        # danger-full-access or bypass mode inside the launcher.
-        printf '%s\n' codex --sandbox workspace-write --ask-for-approval on-request
-    else
-        printf '%s\n' pi --no-approve
-    fi
-}
-
 bw_runtime_image() {
     local agent_key stack_key key
     agent_key="$(printf '%s' "$BOUNDWRIGHT_AGENT" | tr '[:lower:]' '[:upper:]')"

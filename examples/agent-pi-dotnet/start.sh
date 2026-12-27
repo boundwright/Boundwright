@@ -12,7 +12,8 @@
 # is what a bad mode prints, so the two cannot drift.
 #
 # Every interactive mode allocates its own Pod and its own workspace, so concurrent agents cannot share
-# a checkout. A fresh session is the default; RESUMED=1 resumes this task's previous one.
+# a checkout. A fresh session is the default; RESUMED=1 resumes a Pi task session. Codex task resumption
+# is refused because the pinned CLI has no safe task-binding mechanism.
 set -euo pipefail
 
 dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -116,44 +117,15 @@ root, names = sys.argv[1], sys.argv[2:]
 with tarfile.open(fileobj=sys.stdout.buffer, mode="w|") as archive:
     for name in names:
         archive.add(root + "/" + name, arcname=name)
-    ' "$dir" start.sh runtime.sh check.sh pi-context.sh pi-task.sh task-session.sh prompts
+    ' "$dir" start.sh runtime.sh container-notes.sh check.sh pi-context.sh pi-task.sh task-session.sh prompts
 }
 
-# ensure_container_notes: make sure Pi will see the container's limits in this pod.
-#
-# The image writes them as <agent-dir>/AGENTS.md, which Pi loads as a context file for every working
-# directory. An image pinned before that shipped has none, and `chat` — which does not go through a task
-# mode's fallback — would then start with no warning that Docker and PostgreSQL are absent. So the check runs
-# in the pod, and only a missing file is written; an image that carries them is never overwritten.
+# ensure_container_notes: install the container boundary notes through the selected runtime's supported
+# global instruction location. The helper preserves operator-owned Codex instructions and never writes
+# into /workspace, so repository AGENTS.md files remain untouched.
 ensure_container_notes() {
-    kube exec "$pod" -- env "FORGE_FLEET_PREAMBLE=$prepare_agent_env" bash -lc '
-        eval "$FORGE_FLEET_PREAMBLE"
-        dir="${PI_CODING_AGENT_DIR:-}"
-        if [ -z "$dir" ] || [ ! -d "$dir" ]; then
-            echo "note: no generated agent directory; container limits are not installed" >&2
-            exit 0
-        fi
-        if [ -f "$dir/AGENTS.md" ]; then
-            exit 0
-        fi
-        if [ -f /opt/boundwright/container-notes.md ]; then
-            cp /opt/boundwright/container-notes.md "$dir/AGENTS.md"
-        else
-            # The image predates the notes file entirely: write the same facts from this script, so the
-            # session is warned either way. It is written into the disposable agent directory, never into
-            # the checkout, and never over a repository AGENTS.md.
-            cat >"$dir/AGENTS.md" <<NOTES
-# This container
-
-- **No Docker daemon and no container runtime.** \`docker\` fails. Testcontainers cannot start.
-- **No PostgreSQL server.** Tests backed by Postgres cannot run here.
-- **You are not root:** \`apt-get\` exists but fails with a permission error. Do not try to install them.
-- **Delegate to CI:** anything needing a daemon or a database runs there. Report it as delegated, never as
-  passing, and never as a defect in the change.
-NOTES
-        fi
-        echo "installed container limits in $dir/AGENTS.md" >&2
-    '
+    kube exec -i "$pod" -- bash -lc 'cat > /tmp/container-notes.sh && chmod 700 /tmp/container-notes.sh' <"$dir/container-notes.sh"
+    kube exec "$pod" -- env "BOUNDWRIGHT_AGENT=$BOUNDWRIGHT_AGENT" bash /tmp/container-notes.sh
 }
 
 # parse_task_reference REF: split a task reference into TASK_NUMBER and TASK_REPO.
@@ -271,7 +243,7 @@ Environment:
   BOUNDWRIGHT_STACK  default toolchain (dotnet or java; CLI --stack wins)
   BOUNDWRIGHT_<AGENT>_<STACK>_IMAGE  immutable image override for a selected pair
   INSTANCE=<id>     reuse a named Pod instead of allocating one
-  RESUMED=1         resume this task's previous Pi session instead of starting a fresh one
+  RESUMED=1         resume this task's previous Pi session; Codex refuses task resumption safely
   KEEP=1            with `once`, keep the Pod so the filesystem can be inspected
   CONTEXT=<name>    kubectl context (default docker-desktop)
 
@@ -466,6 +438,10 @@ case "$mode" in
             '
         ;;
     once)
+        if [[ "$BOUNDWRIGHT_AGENT" != pi || "$BOUNDWRIGHT_STACK" != dotnet ]]; then
+            echo "once supports only the existing pi/dotnet smoke path; refusing before creating a Pod" >&2
+            exit 2
+        fi
         rendered="$(mktemp)"
         render_pod "$rendered" \
             's|^      args: .*$|      args: ["bash", "-lc", "id; dotnet --version; pi --print '"'"'Reply only: ONCE-OK'"'"'"]|'

@@ -139,6 +139,7 @@ jobs:
         run: |
           node --test tests/agent-pi/*.test.mjs
           ./examples/agent-pi-dotnet/test-runtime.sh
+          ./examples/agent-pi-dotnet/test-container-notes.sh
 
       # The agent and skill frontmatter is YAML that nothing else reads at build time. An
       # unquoted `: ` in a `description` turns the file into a parse error that the editor and

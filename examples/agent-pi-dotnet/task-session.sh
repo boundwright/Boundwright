@@ -18,7 +18,8 @@
 #   TASK_INTENT    review | fix | re-review        (developer role uses `review` for an issue)
 #   TASK_NUMBER    the issue or pull request number
 #   TASK_FULL      1 forces a full review instead of an incremental one
-#   TASK_RESUME    1 resumes this task's previous session instead of starting a new one
+#   TASK_RESUME    1 resumes this task's previous Pi session; Codex refuses it because the CLI cannot
+#                  prove that a saved session belongs to this task's repository, role, number, and intent
 #   SESSION_ROOT   where this task's state lives (default /tmp/boundwright-sessions)
 #   WORKSPACE_DIR  the checkout (default /workspace, the image's value)
 #   BOUNDWRIGHT_REPLACE_CHECKOUT  1 replaces a checkout that holds another repository, losing it
@@ -28,6 +29,11 @@ set -euo pipefail
 
 agent="${BOUNDWRIGHT_AGENT:-pi}"
 case "$agent" in pi|codex) ;; *) echo "unsupported agent runtime: $agent" >&2; exit 2 ;; esac
+if [[ "$agent" == codex && "${TASK_RESUME:-0}" == 1 ]]; then
+    echo "Codex task resumption is refused: this launcher cannot bind a Codex session to the requested repository, role, task, and intent." >&2
+    echo "Start a fresh Codex task session; authentication remains in CODEX_HOME, while task context is refreshed." >&2
+    exit 2
+fi
 
 if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
     # The comment block, derived rather than a hand-maintained line range: a range that was widened once
@@ -255,12 +261,17 @@ if [[ -x "$here/check.sh" ]]; then
     export BOUNDWRIGHT_CHECK="$here/check.sh"
 fi
 
-# Does the image already carry the container notes? Pi loads <agent-dir>/AGENTS.md as a context file for every
-# repository, and the entrypoint installs it there. Checked, not assumed: an image pinned before the notes shipped,
-# or a supplied agent directory, has none — and there the fallback must be added instead of silently omitted.
+# Does the selected runtime already carry the container notes in its supported global instruction location?
+# Codex uses CODEX_HOME/AGENTS.md; Pi uses its generated agent directory. This prevents a Codex task prompt
+# from duplicating notes that native AGENTS.md discovery already loaded.
 agent_dir="${PI_CODING_AGENT_DIR:-}"
 has_image_notes=0
-if [[ -n "$agent_dir" && -f "$agent_dir/AGENTS.md" ]]; then
+if [[ "$agent" == codex ]]; then
+    codex_global="${CODEX_HOME:-${HOME:-/home/agent}/.codex}/AGENTS.md"
+    if [[ -f "$codex_global" ]] && grep -Fq '<!-- boundwright-container-notes -->' "$codex_global"; then
+        has_image_notes=1
+    fi
+elif [[ -n "$agent_dir" && -f "$agent_dir/AGENTS.md" ]]; then
     has_image_notes=1
 fi
 
@@ -365,14 +376,13 @@ if [[ "$agent" == pi ]]; then
 fi
 
 # Codex discovers repository AGENTS.md files itself. The prepared files contain only the shared, role,
-# and bounded task context, so repository instructions are not copied into the initial prompt twice.
+# and bounded task context, so repository instructions are not copied into the initial prompt twice. The
+# container notes are likewise omitted when the entrypoint installed them in CODEX_HOME/AGENTS.md.
 codex_prompt="$state/prompt/codex.md"
 {
     cat "$state/prompt/shared.md"
     cat "$state/prompt/role.md"
-    # Pi loads the image-owned notes through its generated agent directory. Codex does not have that
-    # Pi context mechanism, so its initial prompt always carries the same container boundary facts.
-    if [[ "$agent" == codex || $has_image_notes -eq 0 ]]; then cat "$state/prompt/limits.md"; fi
+    if (( has_image_notes == 0 )); then cat "$state/prompt/limits.md"; fi
     if [[ -n "$task_file" && -f "$task_file" ]]; then cat "$task_file"; fi
 } >"$codex_prompt"
 chmod 600 "$codex_prompt"
@@ -382,8 +392,5 @@ if [[ -n "${PI_EXTRA_ARGS:-}" ]]; then
     while IFS= read -r extra; do
         [[ -n "$extra" ]] && codex_args+=("$extra")
     done <<<"$PI_EXTRA_ARGS"
-fi
-if [[ "${TASK_RESUME:-0}" == 1 ]]; then
-    exec codex resume --last "${codex_args[@]}"
 fi
 exec codex "${codex_args[@]}" "$(cat "$codex_prompt")"
