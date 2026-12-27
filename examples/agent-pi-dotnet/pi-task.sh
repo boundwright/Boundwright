@@ -33,6 +33,8 @@ max_body_chars=6000
 max_review_chars=1500
 max_findings=40
 
+
+
 role=""
 number=""
 out=""
@@ -164,13 +166,98 @@ EOF
 # re-review to a revision.
 previous_review() {
     local pr_json="$1" login
+    # The account whose earlier review a re-review resumes. Without an authenticated user there is no
+    # "previous review by us", so the caller falls back to a full review rather than guessing.
     login="$(gh api user --jq .login 2>/dev/null || true)"
     [[ -n "$login" ]] || return 0
+
+    # Only a completed, decisive review by this account can support an incremental pass. A `PENDING` review
+    # is a draft nobody submitted; a minimized one was collapsed as noise; `DISMISSED` is not returned by the
+    # REST view and would appear in the state list if it ever were. Anything else is context, not evidence.
     jq -r --arg login "$login" '
-        [.reviews[]? | select(.author.login == $login) | {sha: .commit.oid, state: .state, at: .submittedAt}]
+        [ .reviews[]?
+          | select(.author.login == $login)
+          | select(.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "COMMENTED")
+          | select((.state | ascii_upcase) != "PENDING")
+          | select(.commit.oid != null and .commit.oid != "")
+          | {sha: .commit.oid, state: .state, at: .submittedAt} ]
         | sort_by(.at) | last // empty
         | "\(.sha)\t\(.state)\t\(.at)"
     ' "$pr_json"
+}
+
+# unresolved_findings prints the number of open review threads, or nothing when GitHub will not say. Resolved
+# state exists only in GraphQL — the REST comment view does not carry it — and the count is asked for rather
+# than the bodies, so the eligibility check costs one small query.
+unresolved_findings() {
+    local slug owner repo
+    slug="${GH_REPO:-$(gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null || true)}"
+    [[ -n "$slug" ]] || return 0
+    owner="${slug%%/*}"
+    repo="${slug##*/}"
+    gh api graphql \
+        -f query='query($owner: String!, $repo: String!, $number: Int!) {
+            repository(owner: $owner, name: $repo) {
+              pullRequest(number: $number) { reviewThreads(first: 100) { nodes { isResolved } } }
+            }
+          }' \
+        -F owner="$owner" -F repo="$repo" -F number="$number" 2>/dev/null |
+        jq -r '[.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)] | length' 2>/dev/null || true
+}
+
+# review_scope_problem PR_JSON PREVIOUS_SHA BASE_SHA prints one line explaining why an incremental pass is
+# not applicable, and nothing when it is. Ancestry is necessary but not sufficient: the review must still
+# describe the same change.
+review_scope_problem() {
+    local pr_json="$1" prev_sha="$2" base_sha="$3"
+
+    # 1. The target branch may have changed since the review. Compare the base the review targeted with the
+    #    base GitHub reports now; a different branch is a different change.
+    local previous_base current_base
+    current_base="$(jq -r '.baseRefName // empty' "$pr_json" 2>/dev/null || true)"
+    # Each review names the base it was submitted against. A review on a different branch was a review of a
+    # different change, whatever the commits say.
+    previous_base="$(gh api "repos/{owner}/{repo}/pulls/$number/reviews?per_page=100" 2>/dev/null |
+        jq -r --arg sha "$prev_sha" '
+            [ .[] | select(.commit_id == $sha) ][0] // empty | .base.ref // .base_ref // empty
+        ' 2>/dev/null || true)"
+    if [[ -n "$previous_base" && -n "$current_base" && "$previous_base" != "$current_base" ]]; then
+        echo "the review targeted \`$previous_base\`; the pull request targets \`$current_base\` now"
+        return 0
+    fi
+
+    # 2. The base branch may have gained changes in files this pull request touches. That is the case where a
+    #    fix and an upstream change interact, so the review has to see both.
+    local touched
+    touched="$(jq -r '[(.files // [])[].path] | .[:5][]' "$files" 2>/dev/null || true)"
+    if [[ -n "$touched" ]] && git cat-file -e "$prev_sha^{commit}" 2>/dev/null; then
+        local path changed=0
+        while IFS= read -r path; do
+            [[ -z "$path" ]] && continue
+            if ! git diff --quiet "$prev_sha...$base_sha" -- "$path" 2>/dev/null; then
+                changed=1
+                break
+            fi
+        done <<<"$touched"
+        if (( changed == 1 )); then
+            echo "the base branch changed files this pull request touches since the review"
+            return 0
+        fi
+    fi
+
+    # 3. An unresolved finding is only reliably visible as an open thread. Pagination or a bound that dropped
+    #    threads would silently shrink the work list, so the count is taken from GitHub rather than from what
+    #    was rendered, and a gap is reported as a reason to review fully.
+    local unresolved
+    unresolved="$(unresolved_findings)"
+    if [[ -n "$unresolved" ]] && (( unresolved > max_findings )); then
+        # An unresolved finding is expected after a review, so a nonzero count is not by itself a reason to
+        # fall back — but more than the prepared context can carry would silently truncate the work list.
+        echo "$unresolved unresolved findings, more than the $max_findings this context carries"
+        return 0
+    fi
+
+    return 1
 }
 
 fix_section() {
@@ -335,14 +422,19 @@ EOF
     else
         prev_sha="$(cut -f1 <<<"$previous")"
         prev_state="$(cut -f2 <<<"$previous")"
+        local scope_problem=""
         if [[ "$prev_sha" == "$head_sha" ]]; then
             mode="re-review at the reviewed SHA (previous $prev_state covered \`$head_sha\`)"
-        elif git cat-file -e "$prev_sha^{commit}" 2>/dev/null &&
-            git merge-base --is-ancestor "$prev_sha" "$head_sha" 2>/dev/null; then
-            incremental=1
-            mode="incremental re-review (previous $prev_state on \`$prev_sha\`, an ancestor of the head)"
+        elif ! git cat-file -e "$prev_sha^{commit}" 2>/dev/null; then
+            mode="full review (the reviewed commit \`$prev_sha\` is not in this checkout: a shallow clone, a rewritten history, or another fork)"
+        elif ! git merge-base --is-ancestor "$prev_sha" "$head_sha" 2>/dev/null; then
+            mode="full review (previous \`$prev_sha\` is not an ancestor of the head, so history was rewritten)"
+        elif scope_problem="$(review_scope_problem "$pr" "$prev_sha" "$base_sha")" && [[ -n "$scope_problem" ]]; then
+            # Ancestry is necessary and not sufficient: the review must still describe the same change.
+            mode="full review ($scope_problem)"
         else
-            mode="full review (previous \`$prev_sha\` is not an ancestor of the head: history was rewritten, or this checkout does not have it)"
+            incremental=1
+            mode="incremental re-review (previous $prev_state on \`$prev_sha\`, an ancestor of the head, same scope)"
         fi
     fi
 

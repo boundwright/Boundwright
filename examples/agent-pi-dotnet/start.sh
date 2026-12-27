@@ -85,6 +85,100 @@ remove_task_state() {
     [ "$found" = 1 ] || echo "no prepared state for #$number"
 }
 
+# ensure_container_notes: make sure Pi will see the container's limits in this pod.
+#
+# The image writes them as <agent-dir>/AGENTS.md, which Pi loads as a context file for every working
+# directory. An image pinned before that shipped has none, and `chat` — which does not go through a task
+# mode's fallback — would then start with no warning that Docker and PostgreSQL are absent. So the check runs
+# in the pod, and only a missing file is written; an image that carries them is never overwritten.
+ensure_container_notes() {
+    kube exec "$pod" -- env "FORGE_FLEET_PREAMBLE=$prepare_agent_env" bash -lc '
+        eval "$FORGE_FLEET_PREAMBLE"
+        dir="${PI_CODING_AGENT_DIR:-}"
+        if [ -z "$dir" ] || [ ! -d "$dir" ]; then
+            echo "note: no generated agent directory; container limits are not installed" >&2
+            exit 0
+        fi
+        if [ -f "$dir/AGENTS.md" ]; then
+            exit 0
+        fi
+        if [ -f /opt/boundwright/container-notes.md ]; then
+            cp /opt/boundwright/container-notes.md "$dir/AGENTS.md"
+        else
+            # The image predates the notes file entirely: write the same facts from this script, so the
+            # session is warned either way. It is written into the disposable agent directory, never into
+            # the checkout, and never over a repository AGENTS.md.
+            cat >"$dir/AGENTS.md" <<NOTES
+# This container
+
+- **No Docker daemon and no container runtime.** \`docker\` fails. Testcontainers cannot start.
+- **No PostgreSQL server.** Tests backed by Postgres cannot run here.
+- **You are not root:** \`apt-get\` exists but fails with a permission error. Do not try to install them.
+- **Delegate to CI:** anything needing a daemon or a database runs there. Report it as delegated, never as
+  passing, and never as a defect in the change.
+NOTES
+        fi
+        echo "installed container limits in $dir/AGENTS.md" >&2
+    '
+}
+
+# parse_task_reference REF: split a task reference into TASK_NUMBER and TASK_REPO.
+#
+# `#n` alone only works in the repository the pod happens to hold. A URL is how a task is named anywhere
+# else — another project, a fork, a PR someone pasted into a chat — so every form below is accepted:
+#
+#   136                                        a number, in this pod's repository
+#   #136                                       the same
+#   https://github.com/owner/repo/issues/136   an issue, in owner/repo whatever this pod holds
+#   https://github.com/owner/repo/pull/136     a pull request
+#   owner/repo#136                             a cross-repository reference
+#
+# Prints two lines, `number=…` and `repo=…`, with repo empty when the reference did not name one. Returns 1
+# on anything it does not recognize — refused rather than guessed, because a wrong repository reviews the
+# wrong code.
+parse_task_reference() {
+    local ref="$1" number="" repo=""
+
+    case "$ref" in
+        \#*)
+            number="${ref#\#}"
+            ;;
+        https://github.com/*/*/issues/*|https://github.com/*/*/pull/*)
+            # Trailing fragments, query strings, and a /files suffix are common in a pasted URL.
+            local trimmed="${ref%%[?#]*}"
+            trimmed="${trimmed%/files}"
+            trimmed="${trimmed%/commits}"
+            local path_part="${trimmed#https://github.com/}"
+            # The first two path segments are owner/repo; the rest is the kind and the number.
+            repo="$(cut -d/ -f1,2 <<<"$path_part")"
+            number="${path_part##*/}"
+            ;;
+        http://*|https://*)
+            # A non-GitHub host: the shape is not known, so refuse rather than strip the wrong segments.
+            return 1
+            ;;
+        */*\#*)
+            repo="${ref%%\#*}"
+            number="${ref#*\#}"
+            ;;
+        *[!0-9]*)
+            return 1
+            ;;
+        *)
+            number="$ref"
+            ;;
+    esac
+
+    # A number is the one part that must survive every form.
+    [[ "$number" =~ ^[0-9]+$ ]] || return 1
+    # A slug must look like owner/repo; anything else is a malformed reference, not a repository.
+    if [[ -n "$repo" && ! "$repo" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
+        return 1
+    fi
+
+    printf 'number=%s\nrepo=%s\n' "$number" "$repo"
+}
+
 # usage prints every call this script accepts, with the one thing each is for. One place, so `help`, a
 # bad mode, and a missing task number cannot describe the script differently.
 usage() {
@@ -98,11 +192,17 @@ Session modes (each allocates its own Pod and its own /workspace):
   ./start.sh once                one-shot run, print the logs, delete the Pod (KEEP=1 keeps it)
 
 Task modes (prepare the task, write the role prompt, start Pi with both):
-  ./start.sh developer <n>       issue #n     -> branch, change, tests, pull request
-  ./start.sh reviewer <n>        PR #n        -> one review with inline findings
-  ./start.sh fix <n>             PR #n        -> apply the previous review's findings, push
-  ./start.sh re-review <n>       PR #n        -> verify the fixes since the previous review
-  ./start.sh re-review <n> --full            -> force a full review instead of an incremental one
+  ./start.sh developer <task>    issue        -> branch, change, tests, pull request
+  ./start.sh reviewer <task>     PR           -> one review with inline findings
+  ./start.sh fix <task>          PR           -> apply the previous review's findings, push
+  ./start.sh re-review <task>    PR           -> verify the fixes since the previous review
+  ./start.sh re-review <task> --full         -> force a full review instead of an incremental one
+
+<task> is a number, a #number, owner/repo#number, or a GitHub URL. A URL is how a task in another
+repository is named — the pod clones that repository instead of the one pod.yaml defaults to:
+  ./start.sh reviewer 136
+  ./start.sh developer https://github.com/other/project/issues/42
+  ./start.sh re-review other/project/pull/42
 
 Task state:
   ./start.sh clean <n>           remove prepared task text and session files for #n
@@ -156,6 +256,23 @@ prepare_agent_env='
 render_pod() {
     local out="$1" extra="${2:-}"
     sed -e "s|^  name: $base_pod\$|  name: $pod|" "$dir/pod.yaml" >"$out"
+    # A reference that named a repository overrides whatever pod.yaml holds. Three values, because the clone,
+    # `gh`, and `git push` each resolve the repository independently.
+    if [[ -n "${TASK_REPO:-}" ]]; then
+        # Rewritten with awk, not `sed -i … a\`: the append form differs between BSD and GNU sed, and a
+        # rendered manifest that silently lacks the repository would review the wrong project.
+        local repo_url="https://github.com/${TASK_REPO}.git"
+        awk -v url="$repo_url" -v repo="$TASK_REPO" '
+            /^      env:[[:space:]]*$/ { print; print "        - { name: REPOSITORY_URL, value: \"" url "\" }";
+                                          print "        - { name: GH_REPO, value: \"" repo "\" }"; next }
+            { print }
+        ' "$out" >"$out.tmp" && mv "$out.tmp" "$out"
+        if ! grep -q "REPOSITORY_URL, value: \"$repo_url\"" "$out"; then
+            echo "render failed: REPOSITORY_URL not injected for $TASK_REPO" >&2
+            exit 1
+        fi
+    fi
+
     if [[ -n "$extra" ]]; then
         sed -i.bak -e "$extra" "$out" && rm -f "$out.bak"
     fi
@@ -213,6 +330,9 @@ case "$mode" in
         # Pi's TUI needs a TTY and a TERM it can render under. `-it` supplies the TTY; kubectl sets
         # TERM=dumb when it has no local terminal to copy from, so a dumb value is replaced here.
         apply_interactive
+        # `chat` has no task preparation to carry the fallback, so the limits are installed here. Without
+        # this, a pod on an older image runs with no warning that Docker and PostgreSQL are absent.
+        ensure_container_notes
         term="${TERM:-xterm-256color}"
         case "$term" in dumb) term=xterm-256color ;; esac
         exec kubectl --context "$context" exec -it "$pod" -- \
@@ -315,18 +435,20 @@ case "$mode" in
     developer|reviewer|fix|re-review)
         # The number is the task. A mode without one has nothing to prepare, so it is refused rather
         # than started as a chat with no context.
-        number="${1:-}"
+        reference="${1:-}"
         shift || true
-        if [[ ! "$number" =~ ^[0-9]+$ ]]; then
-            echo "usage: $0 $mode <issue-or-pr-number>" >&2
-            case "$mode" in
-                developer) echo "  for example: $0 developer 123   (an issue)" >&2 ;;
-                reviewer)  echo "  for example: $0 reviewer 136    (a pull request)" >&2 ;;
-                fix)       echo "  for example: $0 fix 136         (a pull request with review findings)" >&2 ;;
-                re-review) echo "  for example: $0 re-review 136   (a pull request with fixes to verify)" >&2 ;;
-            esac
+        parsed=""
+        if ! parsed="$(parse_task_reference "$reference")"; then
+            echo "usage: $0 $mode <issue-or-pr>" >&2
+            echo "  where <issue-or-pr> is 123, #123, owner/repo#123, or a GitHub URL:" >&2
+            echo "    https://github.com/owner/repo/issues/123     (an issue)" >&2
+            echo "    https://github.com/owner/repo/pull/123       (a pull request)" >&2
+            echo "  the URL form is how a task in another repository is named; a bare number uses" >&2
+            echo "  whatever repository this pod holds." >&2
             exit 2
         fi
+        number="$(sed -n 's/^number=//p' <<<"$parsed")"
+        task_repo="$(sed -n 's/^repo=//p' <<<"$parsed")"
         case "$mode" in
             developer) role=developer; intent=review ;;
             fix)       role=developer; intent=fix ;;
@@ -347,13 +469,25 @@ case "$mode" in
 
         # The helpers are copied into the pod on every start, so a host edit takes effect without a
         # rebuild. They land in /tmp, not /workspace: the checkout stays exactly the code under work.
-        apply_interactive
+        # A reference that names a repository must reach the container, because the Pod is created from
+        # pod.yaml whose workspace is an emptyDir. Without this, `#42` in another project would review this
+        # one's #42 — the worst possible silent substitution.
+        if [[ -n "$task_repo" ]]; then
+            TASK_REPO="$task_repo" apply_interactive
+        else
+            apply_interactive
+        fi
+        ensure_container_notes
         tar -C "$dir" -cf - start.sh check.sh pi-context.sh pi-task.sh task-session.sh \
             | kube exec -i "$pod" -- tar -C /tmp -xf - || {
                 echo "copying the task helpers into the pod failed" >&2
                 exit 1
             }
         kube exec "$pod" -- chmod 700 /tmp/start.sh /tmp/check.sh /tmp/pi-context.sh /tmp/pi-task.sh /tmp/task-session.sh
+        # One stable name for the container's validation, available in every mode — `chat` included. It is a
+        # link, so a helper edit on the host takes effect on the next start without an image rebuild.
+        kube exec "$pod" -- sh -c 'mkdir -p /usr/local/bin 2>/dev/null; ln -sf /tmp/check.sh /usr/local/bin/bw-check 2>/dev/null ||
+            { mkdir -p /tmp/bin && ln -sf /tmp/check.sh /tmp/bin/bw-check; }'
 
         term="${TERM:-xterm-256color}"
         case "$term" in dumb) term=xterm-256color ;; esac

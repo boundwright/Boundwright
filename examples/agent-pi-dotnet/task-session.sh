@@ -59,6 +59,34 @@ clone_args=(clone --depth 1)
 if [[ -n "${REPOSITORY_BRANCH:-}" ]]; then
     clone_args+=(--branch "$REPOSITORY_BRANCH" --single-branch)
 fi
+
+# A task reference that named a repository wins over the pod's default. The launcher passes both GH_REPO
+# and REPOSITORY_URL; deriving the URL from GH_REPO here as well makes a direct invocation work, and keeps the
+# clone, `gh`, and `git push` pointed at one repository.
+task_repo="${GH_REPO:-}"
+if [[ -n "$task_repo" ]]; then
+    export GH_REPO="$task_repo"
+    # A clone of a different repository must not sit on top of one already here.
+    if [[ -d .git ]]; then
+        existing="$(git remote get-url origin 2>/dev/null || true)"
+        case "$existing" in
+            *"$task_repo"*) : ;;
+            *)
+                echo "note: the workspace holds a different repository ($existing); task $TASK_NUMBER" >&2
+                echo "      belongs to $task_repo, so the checkout is replaced" >&2
+                if [[ "${BOUNDWRIGHT_REPLACE_CHECKOUT:-0}" == 1 ]]; then
+                    cd / && rm -rf "$workspace" && mkdir -p "$workspace" && cd "$workspace"
+                else
+                    echo "ERROR: refusing to delete a checkout with possible uncommitted work; pass" >&2
+                    echo "       BOUNDWRIGHT_REPLACE_CHECKOUT=1 on a fresh pod, or start a new one for this task" >&2
+                    exit 5
+                fi
+                ;;
+        esac
+    fi
+    REPOSITORY_URL="https://github.com/${task_repo}.git"
+fi
+
 if [[ ! -d .git ]] && [[ -n "${REPOSITORY_URL:-}" ]]; then
     git "${clone_args[@]}" "$REPOSITORY_URL" "$workspace" >&2
 elif [[ ! -d .git ]]; then
@@ -81,64 +109,127 @@ if [[ -d .git ]] && [[ -z "${GH_REPO:-}" ]]; then
     esac
 fi
 
-# A pull-request task needs the reviewed tree, not the default branch. `clone --depth 1` fetches one
-# branch, so without this the PR-head objects are absent: the ancestry check in `pi-task.sh` cannot see
-# the previous reviewed SHA, `git diff base...head` has nothing to read, and the reviewer's mandated
-# gate would run the wrong tree while claiming to have checked the change.
+# A pull-request task needs the reviewed tree, not the default branch. Three sources must agree on one
+# revision before a reviewer may call its gate evidence about the change:
 #
-# A detached worktree, not a switch: the main checkout keeps whatever the previous round left in it,
-# and a fix session can still push its branch from here. Failure is reported and not fatal — the session
-# is useful with a warning, but it must not silently pretend to have the right tree.
-review_sha=""
-review_sha_is_pr=0
-if [[ -d .git ]] && [[ "$TASK_ROLE" == "reviewer" || "$TASK_INTENT" == "fix" ]]; then
-    # The pull-request ref is fetched directly into a remote ref. `--quiet` hides the only clue a failure
-    # leaves, so the exit status is what decides — and a failed fetch must not be mistaken for "no PR":
-    # the fallback branch below says so in the log.
-    if git fetch --quiet --depth 50 origin "pull/$TASK_NUMBER/head:refs/remotes/origin/pr-$TASK_NUMBER" 2>/dev/null; then
-        review_sha="$(git rev-parse --verify --quiet "refs/remotes/origin/pr-$TASK_NUMBER" || true)"
-        [[ -n "$review_sha" ]] && review_sha_is_pr=1
-    fi
-    if [[ -z "$review_sha" ]] && git rev-parse --git-dir >/dev/null 2>&1; then
-        # No pull request on GitHub (an already-merged branch, a fork, an offline container): fall back to
-        # the fetched origin HEAD so a diff at least has something to compare, and say which happened.
-        git fetch --quiet --depth 50 origin 2>/dev/null || true
-        review_sha="$(git rev-parse FETCH_HEAD 2>/dev/null || git rev-parse HEAD 2>/dev/null || true)"
-        echo "note: could not fetch pull/$TASK_NUMBER/head (is this a GitHub remote in a shallow clone?);" >&2
-        echo "      reviewing $review_sha instead, which may not be the pull request's head" >&2
+#   1. GitHub's `headRefOid` — the revision CI ran on, and the one a review is bound to;
+#   2. the object fetched from `pull/<n>/head`;
+#   3. the worktree the gate builds.
+#
+# A previous version fell back to `FETCH_HEAD` or the workspace `HEAD` when the fetch failed. That produced
+# a session claiming to review one commit while the task context named another, and the gate ran a third —
+# the exact misreport this block exists to prevent. There is now no fallback revision: a reviewer either has
+# the agreed SHA or is explicitly degraded.
+#
+# The worktree's git metadata is kept under the session's state directory, not the checkout's `.git`, so a
+# session that must not write into the repository can still check out its own tree.
+canonical_sha=""
+canonical_source=""
+github_head=""
+if [[ "$TASK_ROLE" == "reviewer" || "$TASK_INTENT" == "fix" ]]; then
+    git_dir="$(git rev-parse --git-dir 2>/dev/null || true)"
+    top_level="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+
+    # GitHub first: this is the SHA a review is bound to and the one CI reports on. A failure here is not
+    # fatal — the session is degraded, not misdirected.
+    github_head="$(gh pr view "$TASK_NUMBER" --json headRefOid --jq .headRefOid 2>/dev/null || true)"
+
+    fetched_sha=""
+    if [[ -n "$git_dir" ]] &&
+        git fetch --quiet --depth 50 origin "pull/$TASK_NUMBER/head:refs/remotes/origin/pr-$TASK_NUMBER" 2>/dev/null; then
+        fetched_sha="$(git rev-parse --verify --quiet "refs/remotes/origin/pr-$TASK_NUMBER" || true)"
     fi
 
-    if [[ -n "$review_sha" ]]; then
-        export TASK_REVIEW_SHA="$review_sha"
+    case "${github_head:+gh}:${fetched_sha:+fetched}" in
+        gh:fetched)
+            if [[ "$github_head" == "$fetched_sha" ]]; then
+                canonical_sha="$github_head"
+                canonical_source="GitHub head and the fetched pull request ref"
+            else
+                # The head moved between the two reads. Re-read GitHub once, since a push during preparation
+                # is ordinary; a second disagreement means the branch is moving faster than a review can
+                # start, and reviewing it would be reviewing a revision nobody agreed on.
+                sleep 2
+                recheck="$(gh pr view "$TASK_NUMBER" --json headRefOid --jq .headRefOid 2>/dev/null || true)"
+                if [[ "$recheck" != "$fetched_sha" ]]; then
+                    echo "ERROR: pull request #$TASK_NUMBER head moved during preparation:" >&2
+                    echo "       GitHub $recheck, fetched $fetched_sha. Wait for the push to settle, or pass" >&2
+                    echo "       --full after it does. Refusing to review a revision nobody agreed on." >&2
+                    exit 4
+                fi
+                # GitHub caught up to the object we already have; that is now the agreed revision.
+                canonical_sha="$fetched_sha"
+                canonical_source="the fetched pull request ref, after GitHub's head caught up to it"
+                echo "note: the head moved during preparation; reviewing the ref GitHub now reports" >&2
+            fi
+            ;;
+        :fetched)
+            # No authenticated gh (offline, or a token without read): the object is still the pull
+            # request's own ref, so it is a defensible revision — but CI evidence and the PR metadata are
+            # unavailable, and the session says so rather than implying it checked them.
+            canonical_sha="$fetched_sha"
+            canonical_source="the fetched pull request ref only (GitHub metadata unavailable)"
+            echo "note: GitHub's head could not be read; using the fetched ref $fetched_sha" >&2
+            echo "      CI evidence and pull request metadata are unavailable in this session" >&2
+            ;;
+        gh:)
+            # GitHub names a head we do not have. We must not substitute anything: a worktree at some other
+            # commit would be reviewed evidence about the wrong code.
+            echo "ERROR: could not fetch pull/$TASK_NUMBER/head, but GitHub reports head $github_head." >&2
+            echo "       Refusing to review a substitute revision; local validation is unavailable for this" >&2
+            echo "       session. Check the network and the remote, or review it where the clone reaches GitHub." >&2
+            exit 4
+            ;;
+        *:*)
+            echo "note: neither GitHub's head nor the pull request ref is available; the review will run" >&2
+            echo "      without a verified revision and must report local validation as unavailable" >&2
+            ;;
+    esac
+
+    if [[ -n "$canonical_sha" ]]; then
+        export TASK_REVIEW_SHA="$canonical_sha"
+        echo "canonical review revision: $canonical_sha (from $canonical_source)" >&2
+
         review_tree="$state/tree"
-        # Registered worktrees live in .git/worktrees, which survives `rm -rf` of the directory: `clean`, or
-        # a reused Pod, leaves the registration behind and `worktree add` then refuses with "already
-        # registered". Remove it properly, then prune, so a second session on the same Pod still works.
+        # A plain worktree, as the pr-review skill tells a reviewer to create one: it adds `.git/worktrees`
+        # metadata beside the checkout, which is not a tracked file, and leaves `git status` empty.
         git worktree remove --force "$review_tree" 2>/dev/null || true
         rm -rf "$review_tree"
         git worktree prune 2>/dev/null || true
 
-        if git worktree add --quiet --detach "$review_tree" "$review_sha" 2>/dev/null; then
+        if git worktree add --quiet --detach "$review_tree" "$canonical_sha" 2>/dev/null; then
             echo "checked out the reviewed revision in $review_tree" >&2
-            # Exported for the reviewer only. A fix session starts at the same head but edits and pushes
-            # from the workspace, so a gate run in this read-only tree would build the *unfixed* head —
-            # evidence about the wrong code, which is worse than no evidence.
+            # Exported for the reviewer only. A fix session starts at the same head but edits and pushes from
+            # the workspace, so a gate run in this read-only tree would build the *unfixed* head.
             if [[ "$TASK_INTENT" != "fix" ]]; then
                 export TASK_REVIEW_TREE="$review_tree"
             fi
         else
-            if [[ "$TASK_ROLE" == "reviewer" && "$review_sha_is_pr" == 1 ]]; then
-                # We had the pull request's own head and lost it. A reviewer without that tree would report
-                # a gate over the default branch, which is the defect this checkout exists to prevent, so
-                # this is a refusal rather than a warning.
-                echo "ERROR: could not create a worktree at $review_sha; refusing to review the wrong tree" >&2
-                exit 4
-            fi
-            # Otherwise the SHA was never the pull request's head — the fallback above already said so —
-            # and the session is degraded rather than misreported.
-            echo "warning: could not create a worktree at $review_sha; the workspace checkout is the tree" >&2
+            echo "ERROR: could not check out $canonical_sha into a worktree." >&2
+            echo "       A review without that tree would report a gate over different code, so this" >&2
+            echo "       session refuses rather than degrade. The revision is verified; the checkout is not." >&2
+            exit 4
         fi
     fi
+fi
+
+# One stable command for the container's validation, so the prompt never points at a repository-relative
+# path: /workspace may be any repository, an old branch may have no helper at all, and a pull request that
+# edits this example would otherwise change how its own validation runs. `start.sh` puts this file on PATH
+# as `bw-check`; the link below makes it work for a host invocation too, when the directory is writable.
+if [[ -x "$here/check.sh" ]]; then
+    bw_bin="/usr/local/bin/bw-check"
+    if [[ -w "$(dirname "$bw_bin")" ]] || [[ -w "$bw_bin" ]]; then
+        ln -sf "$here/check.sh" "$bw_bin" 2>/dev/null || true
+    fi
+    if [[ ! -x "$bw_bin" ]]; then
+        bw_bin="$state/bin/bw-check"
+        mkdir -p "$state/bin"
+        ln -sf "$here/check.sh" "$bw_bin" 2>/dev/null || true
+        PATH="$state/bin:$PATH"
+        export PATH
+    fi
+    export BOUNDWRIGHT_CHECK="$here/check.sh"
 fi
 
 # Does the image already carry the container notes? Pi loads <agent-dir>/AGENTS.md as a context file for every
@@ -211,6 +302,20 @@ if [[ -n "$task_file" && -f "$task_file" ]]; then
     # `@path` includes the file in the first prompt. The path is ours and is derived from a validated
     # number, so it cannot be an injection point.
     pi_args+=("@$task_file")
+fi
+
+# Pi's own tools — read, grep, git — resolve from its working directory. Telling a reviewer about a tree
+# while launching elsewhere made every ordinary read, search, and `git diff` operate on the default branch:
+# the validation helper understood `TASK_REVIEW_TREE`, but the model's other tools had no such guidance, and
+# a reviewer that greps the wrong tree can "find" a fix that is not there. So a reviewer runs *in* the
+# reviewed tree. `-na` (already in pi_args) is unchanged: a worktree checked out from a PR is still a
+# project directory, and its `.pi` resources stay untrusted.
+if [[ "${TASK_INTENT}" == "fix" ]]; then
+    # The fix session edits and pushes from the workspace; its tree is the editable one.
+    :
+elif [[ -n "${TASK_REVIEW_TREE:-}" && -d "$TASK_REVIEW_TREE" ]]; then
+    cd "$TASK_REVIEW_TREE"
+    echo "starting pi in the reviewed tree: $(pwd)" >&2
 fi
 
 exec pi "${pi_args[@]}"

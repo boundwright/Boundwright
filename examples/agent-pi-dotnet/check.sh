@@ -109,7 +109,7 @@ step() {
         printf '✗ %-10s %3ss  exit %s — first errors below; full log: %s\n' \
             "$name" "$seconds" "$status" "$log"
         err_lines "$log" | sed 's/^/    /'
-        printf '    inspect: %s log %s\n' "$self" "$name"
+        printf '    inspect: bw-check log %s\n' "$name"
     fi
     return "$status"
 }
@@ -164,7 +164,7 @@ Constrained validation — what this container can and cannot prove.
             echo "unavailable — no daemon; do not try to start one"
         fi
     )
-  logs:        $log_dir  (outside the checkout; \`check.sh log <step>\`)
+  logs:        $log_dir  (outside the checkout; \`bw-check log <step>\`)
 
 CI's "Build, test, format" check for the exact revision is the evidence for the delegated half.
 Say so; never report it as passing locally.

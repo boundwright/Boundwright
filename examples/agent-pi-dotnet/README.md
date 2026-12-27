@@ -140,6 +140,31 @@ session is the default** — continuing a conversation about different code carr
 conclusions into the new task. `RESUMED=1 ./start.sh developer 123` resumes that task's previous
 session, which is what you want when a terminal died, not when the task changed.
 
+### Naming a task in any repository
+
+A bare number means "in the repository this pod holds". Every other form names a task **anywhere**,
+which is what makes the workflow usable on a project other than this one:
+
+```bash
+./start.sh reviewer 136                                         # this pod's repository
+./start.sh reviewer '#136'                                      # the same
+./start.sh developer https://github.com/other/project/issues/42  # that project's issue
+./start.sh re-review https://github.com/other/project/pull/42    # that project's pull request
+./start.sh fix other/project#42                                  # the same, short form
+```
+
+A URL or an `owner/repo#n` reference reaches the Pod as `REPOSITORY_URL` and `GH_REPO`, so the pod
+clones **that** repository and `gh` reads it — not whatever `pod.yaml` defaulted to. A reference that is
+neither a number nor GitHub (`https://gitlab.com/…`, `owner/repo#x`) is refused rather than guessed at,
+because reviewing the wrong repository is the one substitution worth refusing outright.
+
+Two consequences worth knowing before using the URL form:
+
+- A checkout of a *different* repository is replaced only with `BOUNDWRIGHT_REPLACE_CHECKOUT=1`. Without
+  it the session exits `5` and says so, because deleting a checkout may discard uncommitted work. A fresh
+  Pod per task makes this a non-issue; it matters when reusing an instance.
+- The instance is still allocated per run, so a URL task and a bare-number task never share a workspace.
+
 ### What a task mode does before the model starts
 
 Three things, deterministically, so the first model turn is already about the work:

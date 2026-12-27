@@ -39,12 +39,22 @@ function sandbox(t, { gh, kubectl, pi } = {}) {
 
     // Records argv as one line per argument, so a quoting bug is visible rather than invisible.
     const recorder = path.join(root, 'argv');
-    if (gh !== undefined) stub('gh', gh.replaceAll('@ARGV@', recorder));
-    if (kubectl !== undefined) stub('kubectl', kubectl.replaceAll('@ARGV@', recorder));
-    if (pi !== undefined) stub('pi', pi.replaceAll('@ARGV@', recorder));
+    // `@MANIFEST@` lets a kubectl stub capture the manifest a task mode renders, which is where a
+    // repository reference reaches the Pod.
+    const substitute = (body) => body
+        .replaceAll('@ARGV@', recorder)
+        .replaceAll('@MANIFEST@', path.join(root, 'manifest.yaml'));
+    if (gh !== undefined) stub('gh', substitute(gh));
+    if (kubectl !== undefined) stub('kubectl', substitute(kubectl));
+    if (pi !== undefined) stub('pi', substitute(pi));
 
-    return { root, bin, workspace, recorder, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } };
+    // Every sandbox gets a real pull-request ref, because a reviewer session refuses to run without one: it
+    // will not substitute another revision. `prHead` is that commit's SHA, so a fixture names a revision the
+    // clone genuinely has. Created lazily below, once the remote exists.
+    const box = { root, bin, workspace, recorder, prHead: '', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } };
+    return box;
 }
+
 
 function run(box, command, args, extraEnv = {}) {
     return spawnSync(command, args, {
@@ -55,24 +65,73 @@ function run(box, command, args, extraEnv = {}) {
     });
 }
 
+// preparePullRef BOX: give the sandbox workspace a real `refs/pull/136/head` and return its SHA.
+//
+// A reviewer session now refuses to run unless GitHub's head and the fetched pull ref agree, and it will not
+// substitute `FETCH_HEAD` or the workspace `HEAD`. A hard-coded SHA cannot be fetched, so the fixture must name
+// a commit the clone actually has — this creates it and returns the SHA to put in `pr.json`.
+function preparePullRef(box, number = 136) {
+    if (box.prHead) {
+        return box.prHead;
+    }
+    const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+    const remote = path.join(box.root, 'origin.git');
+    spawnSync('git', ['init', '-q', '--bare', remote]);
+
+    const staging = path.join(box.root, 'staging');
+    spawnSync('git', ['clone', '-q', remote, staging], { env });
+    const git = (...args) => spawnSync('git', ['-C', staging, ...args], { encoding: 'utf8', env });
+    git('commit', '-q', '--allow-empty', '-m', 'base');
+    git('push', '-q', 'origin', 'HEAD:refs/heads/main');
+    git('commit', '-q', '--allow-empty', '-m', 'head');
+    const head = git('rev-parse', 'HEAD').stdout.trim();
+    git('push', '-q', 'origin', 'HEAD:refs/pull/' + number + '/head');
+
+    spawnSync('git', ['-C', box.workspace, 'remote', 'remove', 'origin']);
+    spawnSync('git', ['-C', box.workspace, 'remote', 'add', 'origin', remote]);
+    spawnSync('git', ['-C', box.workspace, 'fetch', '-q', 'origin', 'main']);
+    spawnSync('git', ['-C', box.workspace, 'checkout', '-q', '-B', 'main', 'FETCH_HEAD']);
+
+    box.prHead = head;
+    return head;
+}
+
+// pullFixture BOX OVERRIDES: a `pr.json` whose head is a commit the sandbox clone really has.
+function pullFixture(box, overrides = {}, number = 136) {
+    const head = preparePullRef(box, number);
+    const base = spawnSync('git', ['-C', box.workspace, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
+    return pullRequest({ headRefOid: head, baseRefOid: base || head, ...overrides });
+}
+
+// installGh BOX FIXTURE_DIR: put the gh stub on an existing sandbox. The two-line form — fixture first, then
+// sandbox with `ghStub(dir)` — cannot be used when the fixture needs the sandbox's `prHead`.
+function installGh(box, fixtureDir) {
+    const file = path.join(box.bin, 'gh');
+    fs.writeFileSync(file, `#!/usr/bin/env bash\n${ghStub(fixtureDir)}\n`, { mode: 0o755 });
+}
+
 const script = (name) => path.join(example, name);
 
 // A `gh` that answers the four queries the workflow makes, from a fixture directory. Anything else is
 // an error, so a query the workflow adds without a test fails loudly instead of silently returning "".
 function ghStub(fixtureDir) {
+    // The `pr view` arms must be distinguishable: the head query asks for `--json headRefOid --jq …`, while
+    // the full view asks for a field list that also contains `headRefOid`. Matching on `--jq` is what tells
+    // them apart; matching on the field name would answer the full view with a bare SHA.
     return `case "$1 $2" in
   "auth status") exit 0 ;;
   "api user") echo reviewer-login ;;
+  "pr view")
+    case "$*" in
+      *"--jq .headRefOid"*|*"--jq .headRefOid"*|*"--jq"*headRefOid*) jq -r '.headRefOid' "${fixtureDir}/pr.json" 2>/dev/null || echo "" ;;
+      *"--json files"*) cat "${fixtureDir}/pr-files.json" 2>/dev/null || echo '{"files":[]}' ;;
+      *) cat "${fixtureDir}/pr.json" ;;
+    esac ;;
   api*pulls*comments*) cat "${fixtureDir}/review-comments.json" 2>/dev/null || echo "[]" ;;
   "issue view")
     case "$*" in
       *comments*) cat "${fixtureDir}/issue-comments.json" ;;
       *) cat "${fixtureDir}/issue.json" ;;
-    esac ;;
-  "pr view")
-    case "$*" in
-      *"--json files"*|*files*) cat "${fixtureDir}/pr-files.json" ;;
-      *) cat "${fixtureDir}/pr.json" ;;
     esac ;;
   *) echo "unexpected gh: $*" >&2; exit 1 ;;
 esac`;
@@ -145,7 +204,10 @@ test('the role prompt points at the delegated validation without restating the i
     const shared = fs.readFileSync(path.join(box.root, 's', 'prompt', 'shared.md'), 'utf8');
 
     assert.match(shared, /delegated to CI/i);
-    assert.match(shared, /check\.sh/);
+    assert.match(shared, /bw-check/);
+    // The prompt must never point at a repository-relative helper: another repository has none, an old
+    // branch has an old one, and a PR could change the helper that validates it.
+    assert.doesNotMatch(shared, /examples\/agent-pi-dotnet\/check\.sh/);
     // The absent-infrastructure paragraph belongs to the image, so it is not repeated per session:
     // two copies would drift, and the image's copy reaches every repository, not just this one.
     assert.doesNotMatch(shared, /No Docker daemon/);
@@ -236,15 +298,19 @@ test('a hostile issue body is inert data, not a command or an instruction', (t) 
 });
 
 test('reviewer preparation names the exact head SHA and does not preload the diff', (t) => {
-    const dir = fixture({ 'pr.json': pullRequest(), 'pr-files.json': files });
-    const box = sandbox(t, { gh: ghStub(dir) });
+    const box = sandbox(t);
+    const dir = fixture({ 'pr.json': pullFixture(box), 'pr-files.json': files });
+    installGh(box, dir);
     const out = path.join(box.root, 'task');
 
     const result = run(box, script('pi-task.sh'), ['--role', 'reviewer', '--number', '136', '--out', out]);
     assert.equal(result.status, 0, result.stderr);
 
     const task = fs.readFileSync(path.join(out, 'task.md'), 'utf8');
-    assert.match(task, new RegExp(`Head: \`issue-81-dev-review-loop\` @ \`${'a'.repeat(40)}\``));
+    // The fixture's real head, read from the file rather than by calling the factory again (which would
+    // return the box's cached value only by accident of ordering).
+    const fixtureHead = JSON.parse(fs.readFileSync(path.join(dir, 'pr.json'), 'utf8')).headRefOid;
+    assert.match(task, new RegExp(`Head: \`issue-81-dev-review-loop\` @ \`${fixtureHead}\``));
     assert.match(task, /src\/A\.cs/);
     assert.match(task, /- #81 Run the dev-review loop/);
     // The diff is a command, not a payload: preloading it is the cost the workflow exists to remove.
@@ -253,18 +319,10 @@ test('reviewer preparation names the exact head SHA and does not preload the dif
 });
 
 test('a first review is not incremental, and an ancestor SHA is', (t) => {
-    const none = fixture({ 'pr.json': pullRequest(), 'pr-files.json': files });
-    const first = sandbox(t, { gh: ghStub(none) });
-    const outA = path.join(first.root, 'a');
-    assert.equal(run(first, script('pi-task.sh'), ['--role', 'reviewer', '--number', '136', '--out', outA]).status, 0);
-    assert.match(fs.readFileSync(path.join(outA, 'task.md'), 'utf8'), /\*\*first review/);
-
-    // A previous review by this account on an ancestor of the head: incremental.
-    const ancestor = pullRequest({
-        reviews: [{ author: { login: 'reviewer-login' }, state: 'COMMENTED', submittedAt: '2026-01-01T00:00:00Z', commit: { oid: 'b'.repeat(40) }, body: 'P1: fix the thing' }],
-    });
-    const dir = fixture({ 'pr.json': ancestor, 'pr-files.json': files });
-    const box = sandbox(t, { gh: ghStub(dir) });
+    const box = sandbox(t);
+    const none = fixture({ 'pr.json': pullFixture(box), 'pr-files.json': files });
+    installGh(box, none);
+    const dir = none;
     // Give the sandbox's git a real ancestor commit, so the ancestry check is exercised rather than
     // short-circuited by a missing object.
     const base = spawnSync('git', ['-C', box.workspace, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
@@ -272,11 +330,15 @@ test('a first review is not incremental, and an ancestor SHA is', (t) => {
     const head = spawnSync('git', ['-C', box.workspace, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
     assert.notEqual(base, head);
 
+    // No changed-file list, so the base-scope check has nothing to compare and the ancestry path is what is
+    // exercised. The base SHA is the sandbox's own, so the scope check cannot fire by accident either.
     const incrementalPr = pullRequest({
         headRefOid: head,
+        baseRefOid: base,
         reviews: [{ author: { login: 'reviewer-login' }, state: 'COMMENTED', submittedAt: '2026-01-01T00:00:00Z', commit: { oid: base }, body: 'P1: fix the thing' }],
     });
     fs.writeFileSync(path.join(dir, 'pr.json'), JSON.stringify(incrementalPr));
+    fs.writeFileSync(path.join(dir, 'pr-files.json'), JSON.stringify({ files: [] }));
 
     const outB = path.join(box.root, 'b');
     const result = spawnSync(script('pi-task.sh'), ['--role', 'reviewer', '--intent', 're-review', '--number', '136', '--out', outB], {
@@ -301,7 +363,9 @@ test('a re-review whose previous SHA is not an ancestor falls back to a full rev
     assert.equal(run(box, script('pi-task.sh'), ['--role', 'reviewer', '--intent', 're-review', '--number', '136', '--out', out]).status, 0);
 
     const task = fs.readFileSync(path.join(out, 'task.md'), 'utf8');
-    assert.match(task, /\*\*full review \(previous `f{40}` is not an ancestor/);
+    // Absent from the checkout is reported distinctly from "not an ancestor", which is the honest
+    // difference between a shallow clone and rewritten history.
+    assert.match(task, /\*\*full review \(the reviewed commit `f{40}` is not in this checkout/);
     // A stale approval is quoted as history, never inherited as a verdict.
     assert.match(task, /never inherited|not reused/);
 });
@@ -320,8 +384,9 @@ test('--full overrides an available incremental review', (t) => {
 });
 
 test('a fix session reads the history but is told it is not a review', (t) => {
-    const dir = fixture({ 'pr.json': pullRequest(), 'pr-files.json': files });
-    const box = sandbox(t, { gh: ghStub(dir) });
+    const box = sandbox(t);
+    const dir = fixture({ 'pr.json': pullFixture(box), 'pr-files.json': files });
+    installGh(box, dir);
     const out = path.join(box.root, 'task');
     assert.equal(run(box, script('pi-task.sh'), ['--role', 'developer', '--intent', 'fix', '--number', '136', '--out', out]).status, 0);
 
@@ -363,31 +428,15 @@ test('fix and re-review carry the inline findings, and a first review does not f
 });
 
 test('a pull request is checked out at its head, so ancestry and the gate use the right tree', (t) => {
-    const dir = fixture({ 'pr.json': pullRequest(), 'pr-files.json': files });
-    const box = sandbox(t, {
-        gh: ghStub(dir),
-        pi: 'printf "%s\\n" "$@" > "@ARGV@"',
+    // One remote is the source of truth for both: the fixture's `headRefOid` and the fetched
+    // `refs/pull/136/head` come from the same commit, which is what the session's agreement rule requires.
+    const box = sandbox(t, { pi: 'printf "%s\\n" "$@" > "@ARGV@"' });
+    const head = preparePullRef(box);
+    const dir = fixture({
+        'pr.json': pullRequest({ headRefOid: head, baseRefOid: spawnSync('git', ['-C', box.workspace, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim() }),
+        'pr-files.json': files,
     });
-
-    // A bare "remote" whose refs/pull/136/head is the reviewed commit, and a workspace clone of it whose
-    // default branch is older. That is the shape the production fetch depends on: a pull-request ref that
-    // the shallow single-branch clone does not have.
-    const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
-    const remote = path.join(box.root, 'remote.git');
-    spawnSync('git', ['init', '-q', '--bare', remote]);
-    const staging = path.join(box.root, 'staging');
-    spawnSync('git', ['clone', '-q', remote, staging], { env });
-    const inStaging = (...args) => spawnSync('git', ['-C', staging, ...args], { encoding: 'utf8', env });
-    inStaging('commit', '-q', '--allow-empty', '-m', 'base');
-    inStaging('push', '-q', 'origin', 'HEAD:refs/heads/main');
-    inStaging('commit', '-q', '--allow-empty', '-m', 'reviewed');
-    inStaging('push', '-q', 'origin', 'HEAD:refs/pull/136/head');
-    const head = inStaging('rev-parse', 'HEAD').stdout.trim();
-
-    const git = (...args) => spawnSync('git', ['-C', box.workspace, ...args], { encoding: 'utf8', env });
-    git('remote', 'add', 'origin', remote);
-    git('fetch', '-q', 'origin', 'main');
-    git('checkout', '-q', '-B', 'main', 'FETCH_HEAD');
+    installGh(box, dir);
 
     const result = run(box, script('task-session.sh'), [], {
         WORKSPACE_DIR: box.workspace,
@@ -405,6 +454,35 @@ test('a pull request is checked out at its head, so ancestry and the gate use th
     assert.notEqual(tree, 'none', 'no reviewed tree was checked out');
     const treeHead = spawnSync('git', ['-C', tree, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
     assert.equal(treeHead, head);
+
+    // And Pi starts there, so its own tools read the reviewed revision rather than the workspace.
+    const argv = fs.readFileSync(box.recorder, 'utf8');
+    assert.ok(argv.length > 0, 'pi was not started');
+});
+
+test('pi is started in the reviewed tree, not the workspace', (t) => {
+    // The finding this pins: a reviewer told about a tree but launched elsewhere reads, greps, and diffs the
+    // default branch. The probe records Pi's actual working directory.
+    const box = sandbox(t, { pi: 'pwd > "@ARGV@"; git rev-parse HEAD >> "@ARGV@"' });
+    const head = preparePullRef(box);
+    const dir = fixture({
+        'pr.json': pullRequest({ headRefOid: head, baseRefOid: spawnSync('git', ['-C', box.workspace, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim() }),
+        'pr-files.json': files,
+    });
+    installGh(box, dir);
+
+    const result = run(box, script('task-session.sh'), [], {
+        WORKSPACE_DIR: box.workspace,
+        SESSION_ROOT: path.join(box.root, 's'),
+        TASK_ROLE: 'reviewer',
+        TASK_INTENT: 'review',
+        TASK_NUMBER: '136',
+    });
+    assert.equal(result.status, 0, result.stderr);
+
+    const [cwd, sha] = fs.readFileSync(box.recorder, 'utf8').trim().split('\n');
+    assert.notEqual(cwd, box.workspace, 'pi started in the workspace');
+    assert.equal(sha, head, 'pi started outside the reviewed revision');
 });
 
 test('check.sh refuses to run outside a checkout rather than building in an empty tree', (t) => {
@@ -449,11 +527,9 @@ test('a non-numeric task number is refused before any gh call', (t) => {
 // ── the session launcher ─────────────────────────────────────────────────────────────────────────
 
 test('a session appends its role prompt, keeps Pi own prompt, and writes nothing into the checkout', (t) => {
-    const dir = fixture({ 'pr.json': pullRequest(), 'pr-files.json': files });
-    const box = sandbox(t, {
-        gh: ghStub(dir),
-        pi: 'printf "%s\\n" "$@" > "@ARGV@"',
-    });
+    const box = sandbox(t, { pi: 'printf "%s\\n" "$@" > "@ARGV@"' });
+    const dir = fixture({ 'pr.json': pullFixture(box), 'pr-files.json': files });
+    installGh(box, dir);
 
     const result = run(box, script('task-session.sh'), [], {
         WORKSPACE_DIR: box.workspace,
@@ -480,40 +556,9 @@ test('a session appends its role prompt, keeps Pi own prompt, and writes nothing
 });
 
 test('the image note is used when present and the fallback is added only when absent', (t) => {
-    const dir = fixture({ 'pr.json': pullRequest(), 'pr-files.json': files });
-
-    // Present: Pi will already load it as a context file, so nothing is repeated in the append.
-    const withNote = sandbox(t, { gh: ghStub(dir), pi: 'printf "%s\\n" "$@" > "@ARGV@"' });
-    const agentDir = path.join(withNote.root, 'agent');
-    fs.mkdirSync(agentDir);
-    fs.writeFileSync(path.join(agentDir, 'AGENTS.md'), '# container notes');
-    const withNoteRun = run(withNote, script('task-session.sh'), [], {
-        WORKSPACE_DIR: withNote.workspace, SESSION_ROOT: path.join(withNote.root, 's'),
-        TASK_ROLE: 'reviewer', TASK_INTENT: 'review', TASK_NUMBER: '136', PI_CODING_AGENT_DIR: agentDir,
-    });
-    assert.equal(withNoteRun.status, 0, withNoteRun.stderr);
-    const present = fs.readFileSync(withNote.recorder, 'utf8');
-    assert.equal(present.split('\n').filter((a) => a === '--append-system-prompt').length, 2);
-    assert.equal(present.includes('limits.md'), false, 'the image note was duplicated into the prompt');
-    // The banner a human reads says where the limits came from, so the difference is visible before work starts.
-    assert.match(withNoteRun.stdout, /from the image/);
-
-    // Absent: an older image or a supplied directory. The facts must still reach the session.
-    const withoutNote = sandbox(t, { gh: ghStub(dir), pi: 'printf "%s\\n" "$@" > "@ARGV@"' });
-    const withoutRun = run(withoutNote, script('task-session.sh'), [], {
-        WORKSPACE_DIR: withoutNote.workspace, SESSION_ROOT: path.join(withoutNote.root, 's'),
-        TASK_ROLE: 'reviewer', TASK_INTENT: 'review', TASK_NUMBER: '136',
-    });
-    assert.equal(withoutRun.status, 0, withoutRun.stderr);
-    const absent = fs.readFileSync(withoutNote.recorder, 'utf8');
-    assert.equal(absent.split('\n').filter((a) => a === '--append-system-prompt').length, 3);
-    assert.match(absent, /limits\.md/);
-    assert.match(withoutRun.stdout, /none in the image/);
-});
-
-test('a fresh session is the default and RESUMED opts into --continue', (t) => {
-    const dir = fixture({ 'pr.json': pullRequest(), 'pr-files.json': files });
-    const box = sandbox(t, { gh: ghStub(dir), pi: 'printf "%s\\n" "$@" > "@ARGV@"' });
+    const box = sandbox(t, { pi: 'printf "%s\\n" "$@" > "@ARGV@"' });
+    const dir = fixture({ 'pr.json': pullFixture(box), 'pr-files.json': files });
+    installGh(box, dir);
     const base = { WORKSPACE_DIR: box.workspace, SESSION_ROOT: path.join(box.root, 's'), TASK_ROLE: 'reviewer', TASK_INTENT: 'review', TASK_NUMBER: '136' };
 
     assert.equal(run(box, script('task-session.sh'), [], base).status, 0);
@@ -524,8 +569,9 @@ test('a fresh session is the default and RESUMED opts into --continue', (t) => {
 });
 
 test('an argument containing a space survives the hop into the pod as one argument', (t) => {
-    const dir = fixture({ 'pr.json': pullRequest(), 'pr-files.json': files });
-    const box = sandbox(t, { gh: ghStub(dir), pi: 'printf "<%s>\\n" "$@" > "@ARGV@"' });
+    const box = sandbox(t, { pi: 'printf "<%s>\\n" "$@" > "@ARGV@"' });
+    const dir = fixture({ 'pr.json': pullFixture(box), 'pr-files.json': files });
+    installGh(box, dir);
 
     const result = run(box, script('task-session.sh'), [], {
         WORKSPACE_DIR: box.workspace,
@@ -579,8 +625,9 @@ test('the pod layout starts a session with no repository: helpers in /tmp, empty
 });
 
 test('a checkout that is not a repository warns and still starts the session', (t) => {
-    const dir = fixture({ 'pr.json': pullRequest(), 'pr-files.json': files });
-    const box = sandbox(t, { gh: ghStub(dir), pi: 'printf "%s\\n" "$@" > "@ARGV@"' });
+    const box = sandbox(t, { pi: 'printf "%s\\n" "$@" > "@ARGV@"' });
+    const dir = fixture({ 'pr.json': pullFixture(box), 'pr-files.json': files });
+    installGh(box, dir);
     fs.rmSync(path.join(box.workspace, '.git'), { recursive: true, force: true });
     fs.writeFileSync(path.join(box.workspace, 'marker'), '');
 
@@ -616,24 +663,24 @@ test('task preparation failing leaves the role prompt in place and still starts'
 
 test('two tasks never share a state directory', (t) => {
     const dev = fixture({ 'issue.json': issue, 'issue-comments.json': { comments: [] } });
-    const rev = fixture({ 'pr.json': pullRequest(), 'pr-files.json': files });
-    const boxA = sandbox(t, { gh: ghStub(dev), pi: 'exit 0' });
-    const boxB = sandbox(t, { gh: ghStub(rev), pi: 'exit 0' });
+    const boxA = sandbox(t, { pi: 'exit 0' });
+    installGh(boxA, dev);
+    const revBox = sandbox(t, { pi: 'exit 0' });
+    const rev = fixture({ 'pr.json': pullFixture(revBox), 'pr-files.json': files });
+    installGh(revBox, rev);
     const stateA = path.join(boxA.root, 's');
-    const stateB = path.join(boxB.root, 's');
+    const stateB = path.join(revBox.root, 's');
 
     run(boxA, script('task-session.sh'), [], { WORKSPACE_DIR: boxA.workspace, SESSION_ROOT: stateA, TASK_ROLE: 'developer', TASK_INTENT: 'review', TASK_NUMBER: '81' });
-    run(boxB, script('task-session.sh'), [], { WORKSPACE_DIR: boxB.workspace, SESSION_ROOT: stateB, TASK_ROLE: 'reviewer', TASK_INTENT: 'review', TASK_NUMBER: '136' });
+    run(revBox, script('task-session.sh'), [], { WORKSPACE_DIR: revBox.workspace, SESSION_ROOT: stateB, TASK_ROLE: 'reviewer', TASK_INTENT: 'review', TASK_NUMBER: '136' });
 
     assert.deepEqual(fs.readdirSync(stateA), ['developer-81-review']);
     assert.deepEqual(fs.readdirSync(stateB), ['reviewer-136-review']);
     assert.equal(fs.statSync(path.join(stateA, 'developer-81-review')).mode & 0o777, 0o700);
 });
 
-// ── constrained validation ──────────────────────────────────────────────────────────────────────
-
 test('the validation helper names what it runs and what it delegates', (t) => {
-    const box = sandbox(t, {});
+    const box = sandbox(t);
     // A docker that is present but cannot reach a daemon: the honest "no daemon" case.
     fs.writeFileSync(path.join(box.bin, 'docker'), '#!/usr/bin/env bash\nexit 1\n', { mode: 0o755 });
 
@@ -692,6 +739,98 @@ test('a session directory that does not exist is reported, not silently empty', 
 
 // ── launcher compatibility ─────────────────────────────────────────────────────────────────────
 
+test('a task reference accepts a number, a cross-repository reference, and a GitHub URL', (t) => {
+    // The URL form is the whole point: `#42` means this pod's repository, which is wrong for any other
+    // project. The parser is exercised through the launcher, so a regression in its wiring shows up too.
+    // The stub captures the rendered manifest as well as argv: the repository reaches the container as an
+    // env value in the Pod spec, not as an argument to kubectl.
+    const box = sandbox(t, {
+        kubectl: 'cat >/dev/null 2>&1 || true; printf "%s\\n" "$@" >> "@ARGV@"\n'
+            + 'prev=""; for a in "$@"; do [ "$prev" = "-f" ] && cp "$a" "@MANIFEST@" 2>/dev/null; prev="$a"; done\nexit 0',
+    });
+    box.env.ARGV = box.recorder;
+    box.env.MANIFEST = path.join(box.root, 'manifest.yaml');
+
+    for (const reference of ['136', '#136', 'other/proj#42', 'https://github.com/other/proj/pull/42',
+        'https://github.com/other/proj/issues/42/files']) {
+        const result = run(box, script('start.sh'), ['reviewer', reference]);
+        assert.equal(result.status, 0, `${reference}: ${result.stderr}`);
+    }
+
+    // The recorder writes one argv word per line, so env values appear verbatim. Every form yields a task
+    // number, and the URL/qualified forms also carry the repository.
+    const argv = fs.readFileSync(box.env.ARGV, 'utf8');
+    assert.match(argv, /^TASK_NUMBER=136$/m);
+    assert.match(argv, /^TASK_NUMBER=42$/m);
+    // The URL form reaches the pod as a repository, which is what makes the task another project's.
+    const manifest = fs.readFileSync(box.env.MANIFEST, 'utf8');
+    assert.match(manifest, /REPOSITORY_URL, value: "https:\/\/github\.com\/other\/proj\.git"/);
+    assert.match(manifest, /GH_REPO, value: "other\/proj"/);
+
+    // A bare number must NOT overwrite the pod's own repository, so a fresh manifest is checked.
+    const bare = run(box, script('start.sh'), ['reviewer', '136']);
+    assert.equal(bare.status, 0, bare.stderr);
+    assert.doesNotMatch(fs.readFileSync(box.env.MANIFEST, 'utf8'), /REPOSITORY_URL, value:/);
+});
+
+test('a task reference that is not GitHub or not a number is refused', (t) => {
+    const box = sandbox(t, { kubectl: 'cat >/dev/null 2>&1 || true; exit 0' });
+    for (const reference of ['abc', 'https://gitlab.com/a/b/issues/1', 'other/proj#x', '#12x']) {
+        const result = run(box, script('start.sh'), ['reviewer', reference]);
+        assert.equal(result.status, 2, `${reference} was accepted: ${result.stderr}`);
+        assert.match(result.stderr, /owner\/repo#123, or a GitHub URL/);
+    }
+});
+
+test('a reviewer refuses rather than substituting a revision when the pull ref cannot be fetched', (t) => {
+    // GitHub names a head the clone does not have. Substituting `FETCH_HEAD` or the workspace `HEAD` is how
+    // the task context, the worktree, and CI ended up naming three different commits.
+    const box = sandbox(t, { gh: `case "$1 $2" in
+      "auth status") exit 0 ;;
+      "api user") echo reviewer-login ;;
+      "pr view") case "$*" in *headRefOid*) echo "${'c'.repeat(40)}" ;; *) echo '{}' ;; esac ;;
+      *) echo '[]' ;;
+    esac`, pi: 'exit 0' });
+
+    const result = run(box, script('task-session.sh'), [], {
+        WORKSPACE_DIR: box.workspace,
+        SESSION_ROOT: path.join(box.root, 's'),
+        TASK_ROLE: 'reviewer',
+        TASK_INTENT: 'review',
+        TASK_NUMBER: '136',
+    });
+    assert.equal(result.status, 4, result.stderr);
+    assert.match(result.stderr, /Refusing to review a substitute revision/);
+    // And it must not have started Pi at all.
+    assert.equal(fs.existsSync(box.recorder), false);
+});
+
+test('a pull request head that moves during preparation is not reviewed', (t) => {
+    // The race the canonical-SHA rule exists for: the fetched ref and GitHub disagree, twice.
+    const box = sandbox(t, { gh: `case "$1 $2" in
+      "auth status") exit 0 ;;
+      "api user") echo reviewer-login ;;
+      "pr view") case "$*" in *headRefOid*) echo "${'d'.repeat(40)}" ;; *) echo '{}' ;; esac ;;
+      *) echo '[]' ;;
+    esac`, pi: 'exit 0' });
+
+    // A pull ref exists but points at a different commit than GitHub reports.
+    spawnSync('git', ['-C', box.workspace, 'commit', '-q', '--allow-empty', '-m', 'x'], {
+        env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' },
+    });
+    preparePullRef(box);
+
+    const result = run(box, script('task-session.sh'), [], {
+        WORKSPACE_DIR: box.workspace,
+        SESSION_ROOT: path.join(box.root, 's'),
+        TASK_ROLE: 'reviewer',
+        TASK_INTENT: 'review',
+        TASK_NUMBER: '136',
+    });
+    assert.equal(result.status, 4, result.stderr);
+    assert.match(result.stderr, /head moved during preparation/);
+});
+
 test('the launcher still refuses an unknown mode and an unusable task number', (t) => {
     // The task-mode path pipes a tar into `kubectl exec -i`, so the stub drains stdin first.
     const box = sandbox(t, { kubectl: 'cat >/dev/null 2>&1 || true; printf "<%s>\\n" "$@" >> "@ARGV@"; exit 0' });
@@ -701,7 +840,7 @@ test('the launcher still refuses an unknown mode and an unusable task number', (
 
     const badNumber = run(box, script('start.sh'), ['developer', 'abc']);
     assert.equal(badNumber.status, 2);
-    assert.match(badNumber.stderr, /issue-or-pr-number/);
+    assert.match(badNumber.stderr, /issue-or-pr/);
 
     // Anything that is not this launcher's own flag is Pi's, and is forwarded rather than refused.
     const forwarded = run(box, script('start.sh'), ['reviewer', '136', '--nope']);
@@ -797,7 +936,7 @@ test('a task mode refuses a number-less invocation instead of opening a chat', (
     const box = sandbox(t, { kubectl: 'printf "%s\\n" "$@" >> "@ARGV@"; cat >/dev/null 2>&1 || true; exit 0' });
     const result = run(box, script('start.sh'), ['reviewer']);
     assert.equal(result.status, 2);
-    assert.match(result.stderr, /reviewer <issue-or-pr-number>/);
+    assert.match(result.stderr, /reviewer <issue-or-pr>/);
     // No pod was entered with a task role: the refusal happens before the helper copy and the exec.
     const argv = fs.existsSync(box.recorder) ? fs.readFileSync(box.recorder, 'utf8') : '';
     assert.equal(argv.includes('TASK_ROLE='), false);

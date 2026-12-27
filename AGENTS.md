@@ -201,6 +201,24 @@ green local run means a green pipeline. The gate lives in
 type-check, Vitest suite, and Vite build run in that required workflow, because the console is a
 required product surface and its build is what the Control Plane image serves.
 
+**`ci.yml` must never gain a `paths` filter, and its expensive steps are guarded instead.** The workflow
+and its job always run, because the job *is* the required status check — a filtered workflow reports no
+status on an unmatched change and the check sits pending forever. Inside the job, `Decide what changed`
+classifies the diff and the heavy groups run only when their inputs changed:
+
+| Group | Runs when | Because |
+| --- | --- | --- |
+| .NET restore, build, format, test, analyzer diff | `src/**`, `tests/**`, `*.cs`, `*.csproj`, `*.sln`, `*.props`/`*.targets`, `global.json`, `appsettings*.json`, `*.resx` | none of these can compile differently |
+| console type-check, tests, Vite build | `src/Boundwright.Console/**` | the SPA is what the Control Plane image serves |
+| `node --test tests/agent-pi/*` | `images/agent-pi/agent/**`, `examples/agent-pi-dotnet/**`, `tests/agent-pi/**` | shell and JavaScript, invisible to a .NET build |
+| Worker RBAC, frontmatter | always | seconds, and they gate files the others never read |
+
+A skipped group has nothing to prove for that change; the run's own summary says which groups ran, so a
+reader can tell a green gate from a gate that did not apply. A document-only change therefore reports a
+green required check in seconds rather than minutes. Do not move this logic into `paths:` — that trades a
+fast gate for a permanently pending one. The `main` push arm keeps the same guards, so a merge runs exactly
+what its pull request ran.
+
 **`ci.yml` must never gain a `paths` filter.** Its job, "Build, test, format", is the required
 status check in the `main` ruleset. A filtered workflow reports no status on an unmatched change,
 so a required check would sit pending forever and block the merge. Expensive work that only

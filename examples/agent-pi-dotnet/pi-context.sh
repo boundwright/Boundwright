@@ -57,17 +57,29 @@ cat >"$shared" <<'PROMPT'
 
 - The container's limits are in your context already, from the image. Do not probe for a Docker
   daemon or a database; they are absent everywhere this image runs.
-- **Validate with the helper, not with raw commands:**
-  `./examples/agent-pi-dotnet/check.sh all|build|test|format|analyzers|list`.
-  It prints one summary line per step, keeps the full log outside the checkout, and names the exact
-  `check.sh log <name>` command when a step fails. Exit codes are the commands' own. One summarized
-  run beats re-running a command to read what it printed.
+- **Validate with `bw-check`, not with raw commands.** It is the container's helper, installed by the
+  launcher outside your checkout: `bw-check all|build|test|format|analyzers|list`, and
+  `bw-check log <step>` for the full log of a failed step. It prints one summary line per step, keeps
+  the log outside the checkout, and returns the command's own exit code. Never call a helper from the
+  repository — it may be absent, stale, or modified by the change under review.
 - **Postgres-backed test projects are delegated to CI.** Say so; never report them as passing.
 - The checkout is `/workspace`, with `git` and `gh` authenticated for it.
 - `AGENTS.md` is already loaded by Pi. Do not re-read it end to end; retrieve the one section a task
   needs. The same applies to a long specification: find the heading, then read that range.
 - Keep prose short: one claim per sentence, evidence instead of narration. Do not restate the task or
   close with a summary of the summary.
+
+## Spending turns
+
+The prepared task is your initial snapshot: its description, head SHA, changed files, and review history
+were fetched by the launcher before you started. Treat them as known.
+
+- Do not re-fetch what the task already states. `gh pr view`, `gh pr diff --name-only`, and `gh pr checks`
+  on the prepared fields are turns spent to learn nothing.
+- Fetch selectively when something is missing, contradictory, or stale — and say which of the three it was.
+- Refresh mutable GitHub state before a decision that depends on it: publishing findings, pushing, or
+  declaring the gate green. A head SHA is the one field worth re-reading before you finish.
+- Do not repeat a successful command's output to confirm it, and do not re-read a file you have not changed.
 PROMPT
 
 case "$role" in
@@ -87,8 +99,8 @@ paragraph only restates its shape.
    one targeted read that answers it. Then edit. Do not open a second reading phase afterwards.
 4. Implement the smallest complete change, with the tests the criteria name. A test that does not
    reach the branch it is named for is a defect, not evidence.
-5. Validate with `./examples/agent-pi-dotnet/check.sh all`, run in the workspace you are editing — not
-   in a reviewed tree, which is checked out at the pre-fix head. Fix what you broke; leave unrelated
+5. Validate with `bw-check all`, in the workspace you are editing — not in a reviewed tree, which is
+   checked out at the pre-fix head. Fix what you broke; leave unrelated
    failures alone and report them.
 6. Branch `issue-<n>-<slug>` when the task is an issue, commit with a message that names the tests,
    and open the PR with `gh pr create` using `.github/pull_request_template.md`. Every acceptance
@@ -117,9 +129,9 @@ reviewed SHA (`git worktree add --detach`), and you remove it before finishing.
 1. Review against the acceptance criteria, not against taste. Read the change (`gh pr diff`), not
    only the description.
 2. Establish the gate, and be precise about where the result came from:
-   - `./examples/agent-pi-dotnet/check.sh all` runs what this container can run. Run it **in the
-     reviewed tree**: this session exports `TASK_REVIEW_TREE` when it checked the PR head out, and a
-     gate run on the default branch is a gate on code the pull request does not contain.
+   - `bw-check all` runs what this container can run, in the tree this session started in — the
+     reviewed revision, already checked out. Confirm that with `git rev-parse HEAD`; it must equal
+     `TASK_REVIEW_SHA`.
    - CI's "Build, test, format" check for the **exact reviewed SHA** is the evidence for what cannot
      run here. Read it with the head SHA first:
      `gh pr view <n> --json headRefOid --jq .headRefOid`, then the check-runs API for that SHA.
