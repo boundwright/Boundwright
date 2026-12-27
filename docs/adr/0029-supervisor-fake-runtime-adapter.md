@@ -2,11 +2,11 @@
 
 |                  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Status**       | Accepted (PoC scope)                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| **Status**       | Accepted (PoC scope); superseded in part by [ADR-0045](0045-lease-owner-and-supervisor-transport.md) — the Supervisor is assigned a run, never claims, and reaches the Control Plane through the Worker |
 | **Date**         | 2026-12-05                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | **Spec**         | [§11.2 AgentRun](../../SPEC.md#112-agentrun) · [§11.3 Leases and fencing](../../SPEC.md#113-leases-and-fencing) · [§11.4 Message trust](../../SPEC.md#114-message-trust) · [§12.3 Control Plane API](../../SPEC.md#123-control-plane-api--agent-runs) · [§16.3 Steering modes](../../SPEC.md#163-steering-modes) · [§16.4 Delivery](../../SPEC.md#164-delivery-and-reconciliation) · [§16.7 Supervisor and runtime adapter](../../SPEC.md#167-agent-supervisor-and-runtime-adapter-net) · [§20.2 LC-02, LC-09](../../SPEC.md#202-lifecycle-lc) · [§25 Open decisions](../../SPEC.md#25-open-decisions-and-adr-backlog) |
 | **Related**      | [ADR index](README.md) · [ADR-0003](0003-development-jwt-authentication.md) auth · [ADR-0021](0021-lease-lifecycle-and-expiry.md) leases · [ADR-0022](0022-command-delivery-pull.md) command delivery · [ADR-0023](0023-durable-agent-event-log.md) event log · [ADR-0025](0025-worker-registration-and-readiness.md) worker readiness · [ADR-0028](0028-worker-workspace-reconciler.md) workspace |
-| **Verification** | [RuntimeCapabilityTests](../../tests/unit/Boundwright.Contracts.Tests/RuntimeCapabilityTests.cs) · [CommandDeliveryTests](../../tests/unit/Boundwright.Contracts.Tests/CommandDeliveryTests.cs) · [FakeAgentRuntimeTests](../../tests/unit/Boundwright.Supervisor.Tests/FakeAgentRuntimeTests.cs) · [AgentSupervisorTests](../../tests/unit/Boundwright.Supervisor.Tests/AgentSupervisorTests.cs) · [SupervisorControlPlaneOptionsTests](../../tests/unit/Boundwright.Supervisor.Tests/SupervisorControlPlaneOptionsTests.cs) · [SupervisorLoopTests](../../tests/unit/Boundwright.Supervisor.Tests/SupervisorLoopTests.cs) · [SupervisorAcceptanceTests](../../tests/unit/Boundwright.ControlPlane.Tests/SupervisorAcceptanceTests.cs) · [RunStartEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/RunStartEndpointTests.cs) · [PostgresCommandDeliveryStoreTests](../../tests/unit/Boundwright.ControlPlane.Tests/PostgresCommandDeliveryStoreTests.cs) · [WorkerLoopTests](../../tests/unit/Boundwright.Worker.Tests/WorkerLoopTests.cs) |
+| **Verification** | [RuntimeCapabilityTests](../../tests/unit/Boundwright.Contracts.Tests/RuntimeCapabilityTests.cs) · [CommandDeliveryTests](../../tests/unit/Boundwright.Contracts.Tests/CommandDeliveryTests.cs) · [FakeAgentRuntimeTests](../../tests/unit/Boundwright.Supervisor.Tests/FakeAgentRuntimeTests.cs) · [AgentSupervisorTests](../../tests/unit/Boundwright.Supervisor.Tests/AgentSupervisorTests.cs) · [SupervisorAssignmentOptionsTests](../../tests/unit/Boundwright.Supervisor.Tests/SupervisorAssignmentOptionsTests.cs) · [SupervisorControlSurfaceOptionsTests](../../tests/unit/Boundwright.Supervisor.Tests/SupervisorControlSurfaceOptionsTests.cs) · [WorkerControlSurfaceClientTests](../../tests/unit/Boundwright.Supervisor.Tests/WorkerControlSurfaceClientTests.cs) · [AssignedHandoverTests](../../tests/unit/Boundwright.Supervisor.Tests/AssignedHandoverTests.cs) · [SupervisorLoopTests](../../tests/unit/Boundwright.Supervisor.Tests/SupervisorLoopTests.cs) · [SupervisorAcceptanceTests](../../tests/unit/Boundwright.ControlPlane.Tests/SupervisorAcceptanceTests.cs) · [RunStartEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/RunStartEndpointTests.cs) · [PostgresCommandDeliveryStoreTests](../../tests/unit/Boundwright.ControlPlane.Tests/PostgresCommandDeliveryStoreTests.cs) · [WorkerLoopTests](../../tests/unit/Boundwright.Worker.Tests/WorkerLoopTests.cs) |
 
 ## Context
 
@@ -70,9 +70,10 @@ negative case, not on a happy path that never exercised the refusal.
 The three HTTP clients the Worker used (lease, command delivery, registration) move into
 `src/Boundwright.ControlPlaneClients`, so the Supervisor reuses them without compiling the Worker's `KubernetesClient`
 dependency into the agent image. `src/Boundwright.Supervisor` is a `Microsoft.NET.Sdk.Worker` host with its own
-`SupervisorLoop`: register, claim, start the adapter, report running, pull, apply, report, release. It fails closed at
-startup when the Control Plane cannot be reached, exactly as the Worker does
-([LC-09](../../SPEC.md#202-lifecycle-lc)).
+`SupervisorLoop`: read the assignment the Worker handed it, start the adapter, report running through the Worker, pull,
+apply, report. It never claims and holds no Control Plane credential; it fails closed at startup when the Worker cannot
+confirm its registration, exactly as the Worker does
+([LC-09](../../SPEC.md#202-lifecycle-lc), [ADR-0045](0045-lease-owner-and-supervisor-transport.md)).
 
 The Worker keeps its own loop: it provisions the namespace and owns cleanup, but it does not start a runtime and does
 not report the run started. Its report for a command is now the dispatcher's answer — `Applied`, `Failed` with a code,
@@ -114,14 +115,17 @@ rather than a success that implies spend has ended.
 - `FakeAgentRuntimeTests`: an unsupported mode is rejected with the capability error and the queue stays empty; a
   supported mode is applied and queued; abort reports the turn stopped but never that billing stopped; a
   Supervisor-sourced and an agent-sourced event are distinguishable.
-- `AgentSupervisorTests` and `SupervisorLoopTests`: a claimed run starts the adapter, reports running, and the steer is
+- `AgentSupervisorTests` and `SupervisorLoopTests`: an assigned run starts the adapter, reports running, and the steer is
   applied and reported; an unsupported mode ends the delivery `Failed` with the adapter's code and the queue stays
-  empty; a refused start report stops the session and releases the run; an unconfirmable registration stops the
-  Supervisor before it claims.
+  empty; a refused start report stops the session; an unconfirmable Worker heartbeat stops the Supervisor before it
+  starts the adapter, and the loop makes no claim.
+- `WorkerControlSurfaceClientTests` and `AssignedHandoverTests`: the four run calls carry the lease tuple and the per-run
+  capability to the Worker surface with no `Authorization` header, the claim path is an explicit refusal, and an
+  end-to-end hand-over shows the Worker as the only client of the fake Control Plane.
 - `SupervisorAcceptanceTests`: claim → report → `Running`, then the reconciler ends it → `Finished`/`Lost`.
-- `SupervisorControlPlaneOptionsTests`: the Supervisor reads `Supervisor:ControlPlane` and not `Worker:ControlPlane`, so
-  the documented configuration starts the host. `SupervisorLoopTests.TheSupervisorHeartbeatsItsRegistration_OnTheConfiguredInterval`
-  proves the registration stays live past one interval.
+- `SupervisorAssignmentOptionsTests`: an absent or partial `Supervisor:Assignment` is a startup refusal, so the host
+  cannot start without the run the Worker assigned it. `SupervisorLoopTests.TheSupervisorHeartbeatsTheWorkerRegistration_OnTheConfiguredInterval`
+  proves the Worker's registration stays live past one interval.
 - `RunStartEndpointTests.AReportForARunMovedOutOfStartingBeforeAnyStart_Is409_...`: a repeat is accepted only when the run
   has a `StartedAt`; a run the reconciler moved out of `Starting` before any start is refused rather than reported
   running.

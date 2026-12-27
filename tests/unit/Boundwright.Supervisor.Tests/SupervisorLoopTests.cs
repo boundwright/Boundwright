@@ -6,20 +6,19 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Boundwright.Supervisor.Tests;
 
 /// <summary>
-/// Drives <see cref="SupervisorLoop"/> against a scripted Control Plane. The loop's decisions here — report running
-/// after the adapter starts, hand every command to the adapter, report its answer, and drop a run whose report is
-/// refused — are what issue #34 is accountable for, and none of them needs a real Control Plane.
-/// SPEC §11.2, §16.4, §16.7.
+/// Drives <see cref="SupervisorLoop"/> against a scripted Worker and Control Plane. The loop's decisions here — start
+/// the adapter for the assigned run, report running through the Worker, hand every command to the adapter, report its
+/// answer, and drop a run whose report is fenced — are what issue #123 is accountable for, and none of them needs a real
+/// Control Plane. SPEC §11.2, §16.4, §16.7, ADR-0045.
 /// </summary>
 public sealed class SupervisorLoopTests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
 
-    private static WorkerControlPlaneOptions Options(TimeSpan? heartbeatInterval = null) => new()
+    private static SupervisorControlSurfaceOptions Options(TimeSpan? heartbeatInterval = null) => new()
     {
-        BaseUrl = "http://control-plane.test",
-        WorkerId = "supervisor-a",
-        Token = "token",
+        BaseUrl = "http://worker.test",
+        Capability = "control-capability",
         PollInterval = TimeSpan.FromSeconds(10),
         HeartbeatInterval = heartbeatInterval ?? TimeSpan.FromSeconds(15),
     };
@@ -28,10 +27,8 @@ public sealed class SupervisorLoopTests
         new(1, 1, 3, Now.AddSeconds(60), AttemptId: "attempt-1", TaskId: 1);
 
     [Fact]
-    public async Task AClaimedRun_StartsTheAdapter_ReportsRunning_ThenAppliesAndReportsTheCommandsAnswer()
+    public async Task AnAssignedRun_StartsTheAdapter_ReportsRunning_ThenAppliesAndReportsTheCommandsAnswer()
     {
-        var leases = new FakeLeaseClient();
-        leases.Enqueue(new LeaseAcquisition.Acquired(Lease()));
         var starts = new FakeRunStartClient();
         var commands = new FakeCommandClient();
         commands.Enqueue(new CommandPullOutcome.Pulled(
@@ -42,7 +39,7 @@ public sealed class SupervisorLoopTests
         var runtime = new FakeAgentRuntime();
         var host = new AgentSupervisor(runtime, NullLogger<AgentSupervisor>.Instance);
 
-        var loop = CreateLoop(leases, starts, commands, host);
+        var loop = CreateLoop(starts, commands, host);
 
         await RunUntilAsync(loop, () => commands.Acknowledgements.Count >= 1);
 
@@ -50,6 +47,7 @@ public sealed class SupervisorLoopTests
         // applied and reported Applied, and the adapter's queue holds exactly the one instruction. SPEC §11.2, §16.7.
         var reported = Assert.Single(starts.Reported);
         Assert.Equal(1, reported.RunId);
+        Assert.Equal(3, reported.LeaseEpoch);
 
         var acknowledgement = Assert.Single(commands.Acknowledgements);
         Assert.Equal(1, acknowledgement.CommandId);
@@ -59,15 +57,32 @@ public sealed class SupervisorLoopTests
     }
 
     [Fact]
-    public async Task AnEndedAdapter_ReportsTheRunFinished_AndReleasesTheLease()
+    public async Task AnAssignedRun_NeverClaims()
     {
         var leases = new FakeLeaseClient();
-        leases.Enqueue(new LeaseAcquisition.Acquired(Lease()));
+        var commands = new FakeCommandClient();
+        commands.Enqueue(new CommandPullOutcome.Pulled(
+            new CommandBatch([new WorkerCommand(1, 1, 1, AgentCommandType.Steer, Attempt: 1)], NextSequence: 1, HasMore: false)));
+        var runtime = new FakeAgentRuntime();
+        var host = new AgentSupervisor(runtime, NullLogger<AgentSupervisor>.Instance);
+
+        var loop = CreateLoop(new FakeRunStartClient(), commands, host, leases: leases);
+
+        await RunUntilAsync(loop, () => commands.Acknowledgements.Count >= 1);
+
+        // The Worker holds the lease and the Supervisor is assigned a run. A claim from this process is the second
+        // holder ADR-0045 removes, so the claim path is gone rather than gated. SPEC §11.3, ADR-0045.
+        Assert.Equal(0, leases.ClaimCount);
+    }
+
+    [Fact]
+    public async Task AnEndedAdapter_ReportsTheRunFinished_AndStopsTheSession()
+    {
         var finishes = new FakeRunFinishClient();
         var runtime = new FakeAgentRuntime();
         var host = new AgentSupervisor(runtime, NullLogger<AgentSupervisor>.Instance);
 
-        var loop = CreateLoop(leases, new FakeRunStartClient(), new FakeCommandClient(), host, finishes: finishes);
+        var loop = CreateLoop(new FakeRunStartClient(), new FakeCommandClient(), host, finishes: finishes);
 
         await RunUntilAsync(loop, () =>
         {
@@ -77,27 +92,25 @@ public sealed class SupervisorLoopTests
                 runtime.EndSession("fake-session-1", exitCode: 0);
             }
 
-            return finishes.Reported.Count >= 1 && leases.Released.Count >= 1;
+            return finishes.Reported.Count >= 1;
         });
 
-        // The adapter's session ending is the observation that ends the run; the loop reports it before releasing
-        // so the lease still fences the call. SPEC §11.2, §11.3.
+        // The adapter's session ending is the observation that ends the run; the Worker still holds the lease while
+        // the report is made, and the Supervisor stops its own session. SPEC §11.2, §11.3, ADR-0045.
         var reported = Assert.Single(finishes.Reported);
         Assert.Equal(1, reported.Lease.RunId);
         Assert.Equal(AgentRunOutcome.Completed, reported.Outcome);
-        Assert.Single(leases.Released);
+        Assert.False(runtime.HasSession("fake-session-1"));
     }
 
     [Fact]
     public async Task AnAdapterThatExitsNonZero_IsReportedFailed_NeverCompleted()
     {
-        var leases = new FakeLeaseClient();
-        leases.Enqueue(new LeaseAcquisition.Acquired(Lease()));
         var finishes = new FakeRunFinishClient();
         var runtime = new FakeAgentRuntime();
         var host = new AgentSupervisor(runtime, NullLogger<AgentSupervisor>.Instance);
 
-        var loop = CreateLoop(leases, new FakeRunStartClient(), new FakeCommandClient(), host, finishes: finishes);
+        var loop = CreateLoop(new FakeRunStartClient(), new FakeCommandClient(), host, finishes: finishes);
 
         await RunUntilAsync(loop, () =>
         {
@@ -115,8 +128,6 @@ public sealed class SupervisorLoopTests
     [Fact]
     public async Task AFailedAdapter_LogsTheExitDetailAtWarning()
     {
-        var leases = new FakeLeaseClient();
-        leases.Enqueue(new LeaseAcquisition.Acquired(Lease()));
         var finishes = new FakeRunFinishClient();
         var runtime = new FakeAgentRuntime();
         var host = new AgentSupervisor(runtime, NullLogger<AgentSupervisor>.Instance);
@@ -124,7 +135,6 @@ public sealed class SupervisorLoopTests
         using var loggerFactory = LoggerFactory.Create(builder => builder.AddProvider(logs));
 
         var loop = CreateLoop(
-            leases,
             new FakeRunStartClient(),
             new FakeCommandClient(),
             host,
@@ -153,8 +163,6 @@ public sealed class SupervisorLoopTests
     [Fact]
     public async Task AnUnsupportedMode_EndsTheDeliveryFailed_AndTheAdapterQueueStaysEmpty()
     {
-        var leases = new FakeLeaseClient();
-        leases.Enqueue(new LeaseAcquisition.Acquired(Lease()));
         var commands = new FakeCommandClient();
         commands.Enqueue(new CommandPullOutcome.Pulled(
             new CommandBatch(
@@ -164,7 +172,7 @@ public sealed class SupervisorLoopTests
         var runtime = new FakeAgentRuntime();
         var host = new AgentSupervisor(runtime, NullLogger<AgentSupervisor>.Instance);
 
-        var loop = CreateLoop(leases, new FakeRunStartClient(), commands, host);
+        var loop = CreateLoop(new FakeRunStartClient(), commands, host);
 
         await RunUntilAsync(loop, () => commands.Acknowledgements.Count >= 1);
 
@@ -177,30 +185,31 @@ public sealed class SupervisorLoopTests
     }
 
     [Fact]
-    public async Task AStartReportThePlatformRefuses_StopsTheSessionAndReleasedTheRun()
+    public async Task AStartReportTheWorkerFences_StopsTheSession()
     {
-        var leases = new FakeLeaseClient();
-        leases.Enqueue(new LeaseAcquisition.Acquired(Lease()));
         var starts = new FakeRunStartClient { Outcome = RunStartOutcome.Fenced };
         var runtime = new FakeAgentRuntime();
         var host = new AgentSupervisor(runtime, NullLogger<AgentSupervisor>.Instance);
 
-        var loop = CreateLoop(leases, starts, new FakeCommandClient(), host);
+        var loop = CreateLoop(starts, new FakeCommandClient(), host);
 
-        await RunUntilAsync(loop, () => leases.Released.Count >= 1);
+        await RunUntilAsync(loop, () => !runtime.HasSession("fake-session-1"));
 
-        // A run the platform will not record as running must not keep working: the lease is released rather than
-        // held, which is the fail-closed direction. SPEC §11.3.
-        var released = Assert.Single(leases.Released);
-        Assert.Equal(1, released.LeaseId);
+        // A run the Worker will not record as running must not keep working: the session is stopped rather than
+        // held, which is the fail-closed direction. SPEC §11.3, ADR-0045.
+        Assert.False(runtime.HasSession("fake-session-1"));
     }
 
     [Fact]
-    public async Task ARegistrationThatCannotBeConfirmed_StopsTheSupervisorInsteadOfIdling()
+    public async Task AWorkerHeartbeatThatCannotBeConfirmed_StopsTheSupervisorBeforeItStartsTheAdapter()
     {
         var leases = new FakeLeaseClient();
-        var workers = new FakeWorkerClient { Outcome = WorkerRegistrationOutcome.Refused };
-        var loop = CreateLoop(leases, new FakeRunStartClient(), new FakeCommandClient(), Host(), workers);
+        var workers = new FakeWorkerClient();
+        workers.Heartbeats.Enqueue(null);
+        var runtime = new FakeAgentRuntime();
+        var host = new AgentSupervisor(runtime, NullLogger<AgentSupervisor>.Instance);
+
+        var loop = CreateLoop(new FakeRunStartClient(), new FakeCommandClient(), host, leases: leases, workers: workers);
 
         await Assert.ThrowsAsync<InvalidOperationException>(async () =>
         {
@@ -208,62 +217,68 @@ public sealed class SupervisorLoopTests
             await (loop.ExecuteTask ?? Task.CompletedTask);
         });
 
-        // LC-09: a Supervisor that cannot reach the Control Plane must not look healthy and take work.
+        // LC-09: an assigned Supervisor that cannot confirm the Worker must not look healthy and start a run.
         Assert.Equal(0, leases.ClaimCount);
+        Assert.Empty(runtime.StartedTasks);
     }
 
     [Fact]
-    public async Task TheSupervisorHeartbeatsItsRegistration_OnTheConfiguredInterval()
+    public async Task ADrainingWorker_StopsTheSupervisorBeforeItStartsTheAdapter()
     {
-        var leases = new FakeLeaseClient();
         var workers = new FakeWorkerClient();
-        var loop = CreateLoop(leases, new FakeRunStartClient(), new FakeCommandClient(), Host(), workers,
+        workers.Heartbeats.Enqueue(WorkerState.Draining);
+        var runtime = new FakeAgentRuntime();
+        var host = new AgentSupervisor(runtime, NullLogger<AgentSupervisor>.Instance);
+
+        var loop = CreateLoop(new FakeRunStartClient(), new FakeCommandClient(), host, workers: workers);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            await loop.StartAsync(CancellationToken.None);
+            await (loop.ExecuteTask ?? Task.CompletedTask);
+        });
+
+        Assert.Empty(runtime.StartedTasks);
+    }
+
+    [Fact]
+    public async Task TheSupervisorHeartbeatsTheWorkerRegistration_OnTheConfiguredInterval()
+    {
+        var workers = new FakeWorkerClient();
+        var loop = CreateLoop(
+            new FakeRunStartClient(),
+            new FakeCommandClient(),
+            Host(),
+            workers: workers,
             heartbeatInterval: TimeSpan.FromSeconds(1));
 
         await RunUntilAsync(loop, () => workers.Sequence.Count(s => s == "heartbeat") >= 2);
 
-        // The registration is liveness, independent of holding a lease: without a heartbeat the platform would report
-        // this Supervisor not-ready 45 s into a run while it is alive and working. ADR-0025.
-        Assert.True(leases.ClaimCount >= 0);
+        // The registration is the Worker's, and the assigned Supervisor re-reads it as liveness: without a heartbeat
+        // it would keep working through a Worker that had been drained. ADR-0025, ADR-0045.
         Assert.Contains("heartbeat", workers.Sequence);
-    }
-
-    [Fact]
-    public async Task ARefusedStartReport_StopsTheAdapterSession_NotOnlyTheDictionary()
-    {
-        var leases = new FakeLeaseClient();
-        leases.Enqueue(new LeaseAcquisition.Acquired(Lease()));
-        var starts = new FakeRunStartClient { Outcome = RunStartOutcome.Fenced };
-        var runtime = new FakeAgentRuntime();
-        var host = new AgentSupervisor(runtime, NullLogger<AgentSupervisor>.Instance);
-
-        var loop = CreateLoop(leases, starts, new FakeCommandClient(), host);
-
-        await RunUntilAsync(loop, () => leases.Released.Count >= 1);
-
-        // The stop path must reach the adapter, or a refused report leaves an orphan session running on a run the
-        // platform will not record. SPEC §16.7.
-        Assert.False(runtime.HasSession("fake-session-1"));
+        Assert.Empty(workers.Registered);
     }
 
     private static AgentSupervisor Host() =>
         new(new FakeAgentRuntime(), NullLogger<AgentSupervisor>.Instance);
 
     private static SupervisorLoop CreateLoop(
-        FakeLeaseClient leases,
         FakeRunStartClient starts,
         FakeCommandClient commands,
         AgentSupervisor host,
+        FakeLeaseClient? leases = null,
         FakeWorkerClient? workers = null,
         TimeSpan? heartbeatInterval = null,
         FakeRunFinishClient? finishes = null,
         ILogger<SupervisorLoop>? logger = null) =>
         new(
-            leases,
+            leases ?? new FakeLeaseClient(),
             starts,
             finishes ?? new FakeRunFinishClient(),
             commands,
             workers ?? new FakeWorkerClient(),
+            Lease(),
             host,
             Options(heartbeatInterval),
             new AutoAdvancingTimeProvider(Now),

@@ -5,18 +5,18 @@ using Boundwright.ControlPlaneClients;
 namespace Boundwright.Supervisor;
 
 /// <summary>
-/// The Supervisor's own lease loop: claim a run, start the adapter, report it running so the Control Plane moves
-/// <c>Starting → Running</c>, then pull the run's commands, apply each to the adapter, and report what the adapter
-/// said. It fails closed when the Control Plane cannot be reached, exactly as the Worker does, because a Supervisor
-/// that cannot report is one whose run nobody can end. SPEC §11.2, §11.3, §16.4, §19 LC-09.
+/// The Supervisor's assigned-run loop: start the adapter for the run the Worker holds, report it running so the Control
+/// Plane moves <c>Starting → Running</c> through the Worker, then pull the run's commands, apply each to the adapter,
+/// and report what the adapter said. It never claims and holds no Control Plane credential; a Worker that cannot answer
+/// is a refusal, because a Supervisor that cannot report is one whose run nobody can end. SPEC §6.2, §11.2, §11.3,
+/// §16.4, §19 LC-09, ADR-0045.
 /// </summary>
 /// <remarks>
-/// This is the small process inside the agent image, not a coding engine: it holds the lease and owns the
-/// report-observed-from-claim separation, while the semantic work belongs to <see cref="IAgentRunHost"/>'s adapter.
-/// The Supervisor reports <c>CommandApplied</c> only on a real <c>Applied</c> from the adapter; a refusal ends the
-/// delivery <c>Failed</c> with the adapter's code, which the Control Plane records as an observed
-/// <c>CommandFailed</c>. It never promotes an agent claim to an observation (SPEC §11.4).
-/// </para>
+/// This is the small process inside the agent image, not a coding engine: the Worker holds the lease and owns the
+/// registration, while the semantic work belongs to <see cref="IAgentRunHost"/>'s adapter. The Supervisor reports
+/// <c>CommandApplied</c> only on a real <c>Applied</c> from the adapter; a refusal ends the delivery <c>Failed</c> with
+/// the adapter's code, which the Control Plane records as an observed <c>CommandFailed</c>. It never promotes an agent
+/// claim to an observation (SPEC §11.4).
 /// </remarks>
 public sealed class SupervisorLoop(
     ILeaseClient leases,
@@ -24,20 +24,23 @@ public sealed class SupervisorLoop(
     IRunFinishClient finishes,
     ICommandClient commands,
     IWorkerClient workers,
+    WorkerLease assignment,
     IAgentRunHost host,
-    WorkerControlPlaneOptions options,
+    SupervisorControlSurfaceOptions options,
     TimeProvider timeProvider,
     ILogger<SupervisorLoop> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await RegisterAtStartupAsync(stoppingToken);
+        ArgumentNullException.ThrowIfNull(assignment);
 
-        // Due at once, so the loop checks the registration before its first claim rather than trusting the startup
-        // answer for a whole interval. A registration heartbeat is independent of holding a lease: an idle Supervisor
-        // must stay ready to be offered one. ADR-0025.
-        var nextRegistrationBeat = timeProvider.GetUtcNow();
-        WorkerLease? held = null;
+        // The Worker's registration is the one this assignment belongs to. Confirming it before the first call is what
+        // makes an unreachable Worker a startup refusal rather than a started adapter nobody can report. SPEC §19
+        // LC-09, ADR-0025, ADR-0045.
+        await ConfirmAssignmentAsync(stoppingToken);
+
+        var nextRegistrationBeat = timeProvider.GetUtcNow() + options.HeartbeatInterval;
+        WorkerLease? held = assignment;
         Task<AgentRunCompletion>? completion = null;
         var cursor = 0L;
 
@@ -64,31 +67,21 @@ public sealed class SupervisorLoop(
 
                 if (held is null)
                 {
-                    held = await TryClaimAsync(stoppingToken);
-                    cursor = 0;
-                    completion = null;
+                    break;
+                }
 
-                    if (held is not null)
-                    {
-                        held = await StartAndReportAsync(held, stoppingToken);
-                        completion = held is null ? null : host.CompletionFor(held.RunId);
-                    }
-
+                if (completion is null)
+                {
+                    held = await StartAndReportAsync(held, stoppingToken);
+                    completion = held is null ? null : host.CompletionFor(held.RunId);
                     continue;
                 }
 
-                if (completion is { IsCompleted: true })
+                if (completion.IsCompleted)
                 {
-                    // The adapter ended on its own. Report the result while the lease still fences the run, so the
+                    // The adapter ended on its own. Report the result while the Worker still holds the run, so the
                     // next round can begin instead of waiting for the deadline to end work that is already done.
                     held = await FinishAndReleaseAsync(held, await completion, stoppingToken);
-                    completion = null;
-                    continue;
-                }
-
-                held = await RenewOrLoseAsync(held, stoppingToken);
-                if (held is null)
-                {
                     completion = null;
                     continue;
                 }
@@ -114,27 +107,39 @@ public sealed class SupervisorLoop(
     }
 
     /// <summary>
-    /// Registers before the first claim and refuses to start when the Control Plane will not confirm the
-    /// registration. A Supervisor that idled unregistered would look healthy while being refused every claim — the
-    /// silent failure SPEC §19 LC-09 forbids. SPEC §19, ADR-0025.
+    /// Confirms that the Worker's registration is live for this assignment, and refuses to start when it is not. A
+    /// Supervisor that started with an unreachable Worker would look healthy while being refused every call — the
+    /// silent failure SPEC §19 LC-09 forbids. SPEC §19, ADR-0025, ADR-0045.
     /// </summary>
-    private async Task RegisterAtStartupAsync(CancellationToken stoppingToken)
+    private async Task ConfirmAssignmentAsync(CancellationToken stoppingToken)
     {
-        var registration = await workers.RegisterAsync(WorkerState.Ready, stoppingToken);
+        var state = await workers.HeartbeatAsync(stoppingToken);
 
-        if (!registration.CanClaim)
+        if (state is null)
         {
-            logger.LogError("Could not register with the Control Plane as {Outcome}/{State}; refusing to start. SPEC §19 LC-09.", registration.Outcome, registration.State);
+            logger.LogError("Could not confirm the Worker's registration; refusing to start. SPEC §19 LC-09.");
             throw new InvalidOperationException(
-                $"Supervisor '{options.WorkerId}' could not register with the Control Plane ({registration.Outcome}, {registration.State}), so it must not start and pretend to take work (SPEC §19 LC-09).");
+                $"Supervisor could not confirm the Worker's registration for run {assignment.RunId}, so it must not start and pretend to take work (SPEC §19 LC-09).");
+        }
+
+        if (state is WorkerState.Draining)
+        {
+            logger.LogError("The Worker is Draining; refusing to start a new assigned run. SPEC §19.");
+            throw new InvalidOperationException(
+                $"The Worker is Draining, so it will not speak for the assigned run {assignment.RunId} (SPEC §19).");
+        }
+
+        if (state is WorkerState.Unready)
+        {
+            logger.LogWarning("The Worker is Unready; the assigned run is not work the platform is offering now. SPEC §19, ADR-0025.");
         }
     }
 
     /// <summary>
-    /// Sends one registration heartbeat and reports whether the Supervisor should keep running. A beat the platform does
-    /// not confirm is re-registered once; if that also fails, the caller waits rather than taking work on an unconfirmed
-    /// identity. A <c>Draining</c> answer ends the loop, and an <c>Unready</c> verdict stops claiming without letting the
-    /// Supervisor re-register itself ready. SPEC §19, ADR-0025.
+    /// Sends one registration heartbeat and reports whether the Supervisor should keep running. A beat the Worker does
+    /// not confirm is retried after a poll interval; a <c>Draining</c> answer ends the loop. An <c>Unready</c> verdict is
+    /// logged but does not stop a run the Worker already holds: readiness gates new claims, not an existing assignment.
+    /// SPEC §19, ADR-0025, ADR-0045.
     /// </summary>
     private async Task<RegistrationBeatOutcome> BeatRegistrationAsync(CancellationToken stoppingToken)
     {
@@ -142,35 +147,28 @@ public sealed class SupervisorLoop(
 
         if (state is null)
         {
-            var reRegistered = await workers.RegisterAsync(WorkerState.Ready, stoppingToken);
-            if (!reRegistered.CanClaim)
-            {
-                logger.LogWarning("Registration heartbeat and re-registration did not confirm readiness; taking no new work.");
-                return RegistrationBeatOutcome.Unavailable;
-            }
-
-            state = WorkerState.Ready;
+            logger.LogWarning("The Worker heartbeat was not confirmed; taking no further run action until it is.");
+            return RegistrationBeatOutcome.Unavailable;
         }
 
         if (state is WorkerState.Draining)
         {
-            logger.LogInformation("Control Plane assigned Draining; stopping after releasing any lease.");
+            logger.LogInformation("The Worker is Draining; stopping after reporting the assigned run's result.");
             return RegistrationBeatOutcome.Draining;
         }
 
         if (state is WorkerState.Unready)
         {
-            logger.LogWarning("Control Plane marked this Supervisor Unready; taking no new work. SPEC §16.3, ADR-0025.");
-            return RegistrationBeatOutcome.Unavailable;
+            logger.LogWarning("The Worker is Unready; continuing the assigned run it already holds. SPEC §19, ADR-0025.");
         }
 
         return RegistrationBeatOutcome.Ready;
     }
 
     /// <summary>
-    /// Starts the adapter and reports the run running. A report the Control Plane refuses or cannot confirm is not
-    /// permission to keep working: the adapter is stopped and the lease released, because a run the platform does not
-    /// see as running must not consume a session. A runtime that refuses to start is released the same way. The report
+    /// Starts the adapter and reports the run running through the Worker. A report the Worker refuses or cannot confirm
+    /// is not permission to keep working: the adapter is stopped and the assignment ended, because a run the platform
+    /// does not see as running must not consume a session. A runtime that refuses to start ends the same way. The report
     /// is what lets a later reconciler end the run, so this is also the step that keeps the run from being stuck.
     /// SPEC §11.2, §11.3, §16.7.
     /// </summary>
@@ -195,7 +193,7 @@ public sealed class SupervisorLoop(
         if (!start.Started)
         {
             logger.LogWarning(
-                "Runtime refused to start run {RunId}: {ErrorCode} {Detail}. Releasing the run. SPEC §16.3.",
+                "Runtime refused to start run {RunId}: {ErrorCode} {Detail}. Ending the assignment. SPEC §16.3.",
                 held.RunId,
                 start.ErrorCode,
                 start.Detail);
@@ -209,42 +207,10 @@ public sealed class SupervisorLoop(
             return held;
         }
 
-        logger.LogWarning("Run start report for {RunId} was {Outcome}; stopping the session and releasing. SPEC §11.3.", held.RunId, outcome);
+        logger.LogWarning("Run start report for {RunId} was {Outcome}; stopping the session. SPEC §11.3.", held.RunId, outcome);
         await host.StopAsync(held.RunId, CancellationToken.None);
         await ReleaseAsync(held);
         return null;
-    }
-
-    private async Task<WorkerLease?> TryClaimAsync(CancellationToken stoppingToken)
-    {
-        switch (await leases.ClaimAsync(stoppingToken))
-        {
-            case LeaseAcquisition.Acquired acquired:
-                if (logger.IsEnabled(LogLevel.Information))
-                {
-                    logger.LogInformation("Claimed run {RunId} at epoch {LeaseEpoch}.", acquired.Lease.RunId, acquired.Lease.LeaseEpoch);
-                }
-
-                return acquired.Lease;
-
-            case LeaseAcquisition.NothingAvailable:
-                await DelayAsync(options.PollInterval, stoppingToken);
-                return null;
-
-            case LeaseAcquisition.Unavailable:
-                logger.LogWarning("Control Plane unavailable; taking no new work. SPEC §19 LC-09.");
-                await DelayAsync(options.PollInterval, stoppingToken);
-                return null;
-
-            case LeaseAcquisition.NotReady notReady:
-                logger.LogWarning("Not offered work because this worker is {Readiness}; re-registering. SPEC §19, ADR-0025.", notReady.Reason);
-                await RegisterAtStartupAsync(stoppingToken);
-                await DelayAsync(options.PollInterval, stoppingToken);
-                return null;
-
-            default:
-                throw new InvalidOperationException("Unhandled lease acquisition.");
-        }
     }
 
     private async Task<(WorkerLease? Held, long Cursor)> PollCommandsAsync(
@@ -335,9 +301,10 @@ public sealed class SupervisorLoop(
     }
 
     /// <summary>
-    /// Reports the adapter's terminal result and gives the run up. The report is sent before the lease is released so
-    /// the fence still applies; a refused or unconfirmed report is logged rather than turned into a success, and the
-    /// session is stopped either way. SPEC §11.2, §11.3, §11.4.
+    /// Reports the adapter's terminal result and ends the assignment. The report is sent before the Worker gives the
+    /// run up; a refused or unconfirmed report is logged rather than turned into a success, and the session is stopped
+    /// either way. The Worker owns the lease itself, so the release here is the assigned client's no-op rather than a
+    /// second holder giving it away. SPEC §11.2, §11.3, §11.4, ADR-0045.
     /// </summary>
     private async Task<WorkerLease?> FinishAndReleaseAsync(
         WorkerLease held,
@@ -361,16 +328,13 @@ public sealed class SupervisorLoop(
         {
             if (logger.IsEnabled(LogLevel.Information))
             {
-                logger.LogInformation(
-                    "Run {RunId} finished as {Outcome}; releasing the lease.",
-                    held.RunId,
-                    completion.Outcome);
+                logger.LogInformation("Run {RunId} finished as {Outcome}.", held.RunId, completion.Outcome);
             }
         }
         else
         {
             logger.LogWarning(
-                "Run finish report for {RunId} was {Outcome}; stopping the session and releasing. SPEC §11.3.",
+                "Run finish report for {RunId} was {Outcome}; stopping the session. SPEC §11.3.",
                 held.RunId,
                 outcome);
         }
@@ -380,49 +344,18 @@ public sealed class SupervisorLoop(
         return null;
     }
 
-    private async Task<WorkerLease?> RenewOrLoseAsync(WorkerLease held, CancellationToken stoppingToken)
-    {
-        await DelayAsync(options.HeartbeatInterval, stoppingToken);
-        if (stoppingToken.IsCancellationRequested)
-        {
-            return held;
-        }
-
-        var (outcome, expiresAt) = await leases.HeartbeatAsync(held, stoppingToken);
-
-        switch (outcome)
-        {
-            case LeaseCallOutcome.Accepted:
-                return held with { ExpiresAt = expiresAt ?? held.ExpiresAt };
-
-            case LeaseCallOutcome.Fenced:
-                await host.StopAsync(held.RunId, CancellationToken.None);
-                return null;
-
-            case LeaseCallOutcome.Unavailable:
-                logger.LogWarning("Control Plane unavailable while renewing lease {LeaseId}; dropping it. SPEC §19 LC-09.", held.LeaseId);
-                await host.StopAsync(held.RunId, CancellationToken.None);
-                return null;
-
-            default:
-                throw new InvalidOperationException($"Unhandled heartbeat outcome {outcome}.");
-        }
-    }
-
     private async Task ReleaseAsync(WorkerLease held) =>
         await leases.ReleaseAsync(held, CancellationToken.None);
 
     private async Task ShutdownAsync(WorkerLease? held)
     {
-        await workers.RegisterAsync(WorkerState.Draining, CancellationToken.None);
-
         if (held is not null)
         {
+            // The Worker owns the lease and its registration. Stopping the adapter is the only thing this process must
+            // do on the way out; releasing its own view is the assigned client's no-op. ADR-0045.
             await host.StopAsync(held.RunId, CancellationToken.None);
             await leases.ReleaseAsync(held, CancellationToken.None);
         }
-
-        await workers.DeregisterAsync(CancellationToken.None);
     }
 
     private async Task DelayAsync(TimeSpan interval, CancellationToken stoppingToken)

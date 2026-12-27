@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Verify the Supervisor image: it builds for amd64 and arm64, runs as non-root, fails closed with no Control
-# Plane configured, reads its bearer token from a mounted file rather than the environment, and contains no
-# credential. Issue #95, SPEC §17 SEC-06, §19 LC-09, ADR-0029.
+# Verify the Supervisor image: it builds for amd64 and arm64, runs as non-root, fails closed with no assignment,
+# reads its per-run control-surface capability from a mounted file rather than the environment, and contains no
+# credential. Issue #95, SPEC §17 SEC-06, §19 LC-09, ADR-0029, ADR-0045.
 #
 # Why a separate image and a separate gate: the Supervisor is a host process the agent image does not
 # contain. It is published on its own so a fix republishes one small image, and its security claims are
@@ -57,8 +57,16 @@ if [[ "$adapter" == "Pi" ]]; then
 else
     fail "the shipped appsettings.json selects '${adapter}', not Pi"
 fi
-probe="$(timeout 20 docker run --rm -e Supervisor__ControlPlane__BaseUrl=http://127.0.0.1:9 \
-    -e Supervisor__ControlPlane__Token=x "$image" 2>&1 || true)"
+assignment_env=(
+    -e Supervisor__Assignment__RunId=1
+    -e Supervisor__Assignment__LeaseId=1
+    -e Supervisor__Assignment__LeaseEpoch=1
+    -e Supervisor__Assignment__LeaseExpiresAt=2099-01-01T00:00:00Z
+    -e Supervisor__Assignment__AttemptId=verify
+)
+probe="$(timeout 20 docker run --rm "${assignment_env[@]}" \
+    -e Supervisor__ControlSurface__BaseUrl=http://127.0.0.1:9 \
+    -e Supervisor__ControlSurface__Capability=x "$image" 2>&1 || true)"
 case "$probe" in
     *"Content root path: /opt/boundwright/supervisor"*) pass "the host reads that directory as its content root" ;;
     *) fail "the content root is not the shipped directory: $(tr '\n' ';' <<<"${probe:0:400}")" ;;
@@ -80,31 +88,41 @@ else
     fail "'$notes_path' does not carry the absent-infrastructure note"
 fi
 
-echo "== a Supervisor with no Control Plane fails closed"
+echo "== a Supervisor with no assignment fails closed"
 if docker run --rm "$image" >/dev/null 2>&1; then
-    fail "started without a Control Plane (SPEC §19 LC-09)"
+    fail "started without the run the Worker assigned it (SPEC §19 LC-09, ADR-0045)"
 else
-    pass "refused to start without a Control Plane"
+    pass "refused to start without an assignment"
 fi
 
-echo "== the bearer token is read from a file, not the environment"
-# The token file is the image's documented credential path: a mounted Secret is unreadable from
+echo "== the control-surface capability is read from a file, not the environment"
+# The capability file is the image's documented credential path: a mounted Secret is unreadable from
 # /proc/<pid>/environ and is not inherited by a child. Bind-mounting a directory the way the Pod does proves the read.
-mkdir -p "$workdir/token"
-printf 'mounted-token\\n' > "$workdir/token/token"
-chmod 0644 "$workdir/token/token"
-token_probe="$(docker run --rm -v "$workdir/token:/var/run/secrets/control-plane:ro" \
-    -e Supervisor__ControlPlane__BaseUrl=http://127.0.0.1:9 \
-    -e Supervisor__ControlPlane__TokenFile=/var/run/secrets/control-plane/token \
-    "$image" 2>&1 | head -20 || true)"
-case "$token_probe" in
-    *"Unhandled exception"*"ControlPlane"*) fail "the token file was not read before the startup check" ;;
-    *) pass "the token file was read and the host started" ;;
-esac
-if grep -q 'mounted-token' <<<"$token_probe"; then
-    fail "the token value appeared in the log"
+mkdir -p "$workdir/capability"
+printf 'mounted-capability\n' > "$workdir/capability/capability"
+chmod 0644 "$workdir/capability/capability"
+# Keep the whole output for the two greps, and truncate only a failure message: the loop's frame is past the
+# first 40 lines of a normal run (HttpClient tracing plus two stack traces), so a `head` here would make the
+# positive path look like a probe that never reached the Worker.
+capability_probe="$(timeout 20 docker run --rm "${assignment_env[@]}" \
+    -v "$workdir/capability:/var/run/secrets/control-surface:ro" \
+    -e Supervisor__ControlSurface__BaseUrl=http://127.0.0.1:9 \
+    -e Supervisor__ControlSurface__CapabilityFile=/var/run/secrets/control-surface/capability \
+    "$image" 2>&1 || true)"
+# The host must get past Bind and reach the Worker call. A missing file throws from
+# SupervisorControlSurfaceOptions.Bind, so its frame is the negative control; a host that never reached the
+# loop (a Docker failure, a timeout, a startup refusal) has no SupervisorLoop frame and also fails.
+if grep -q 'SupervisorControlSurfaceOptions' <<<"$capability_probe"; then
+    fail "the capability file was not read before the startup check: $(tr '\n' ';' <<<"${capability_probe:0:400}")"
+elif ! grep -q 'SupervisorLoop' <<<"$capability_probe"; then
+    fail "the capability probe never reached the Worker call: $(tr '\n' ';' <<<"${capability_probe:0:400}")"
 else
-    pass "the token value is not logged"
+    pass "the capability file was read and the host reached the Worker call"
+fi
+if grep -q 'mounted-capability' <<<"$capability_probe"; then
+    fail "the capability value appeared in the log"
+else
+    pass "the capability value is not logged"
 fi
 
 echo "== the image contains no credential and no provider"

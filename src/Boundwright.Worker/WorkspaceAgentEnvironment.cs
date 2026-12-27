@@ -1,3 +1,5 @@
+using Boundwright.ControlPlaneClients;
+
 namespace Boundwright.Worker;
 
 /// <summary>

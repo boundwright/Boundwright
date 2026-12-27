@@ -52,12 +52,17 @@ spec:
     - name: supervisor
       image: boundwright/supervisor:local
       imagePullPolicy: Never
-      # A Control Plane is required for the host to start at all (SPEC §19 LC-09). This recipe starts none, so the
-      # container is expected to refuse and exit; it is here to show the two images side by side on one network
-      # namespace. The assigned-mode wiring is the sibling slice, not this one.
+      # An assignment and a Worker control surface are required for the host to start (SPEC §19 LC-09, ADR-0045).
+      # This recipe starts no Worker, so the container is expected to refuse the first heartbeat and exit; it is here
+      # to show the two images side by side on one network namespace. The values are placeholders, not a credential.
       env:
-        - { name: Supervisor__ControlPlane__BaseUrl, value: "http://127.0.0.1:9" }
-        - { name: Supervisor__ControlPlane__Token, value: "not-used-by-this-recipe" }
+        - { name: Supervisor__ControlSurface__BaseUrl, value: "http://127.0.0.1:9" }
+        - { name: Supervisor__ControlSurface__Capability, value: "not-used-by-this-recipe" }
+        - { name: Supervisor__Assignment__RunId, value: "1" }
+        - { name: Supervisor__Assignment__LeaseId, value: "1" }
+        - { name: Supervisor__Assignment__LeaseEpoch, value: "1" }
+        - { name: Supervisor__Assignment__LeaseExpiresAt, value: "2099-01-01T00:00:00Z" }
+        - { name: Supervisor__Assignment__AttemptId, value: "not-used-by-this-recipe" }
         - { name: Supervisor__Runtime__Transport, value: "Bridge" }
         - { name: Supervisor__Runtime__BridgeEndpoint, value: "http://127.0.0.1:43124" }
         # Both containers mount the same attempt volume at this path, so the per-session models.json and steer key the

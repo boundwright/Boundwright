@@ -6,7 +6,7 @@
 | **Date**         | 2026-12-10                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | **Spec**         | [§16.7 Agent Supervisor](../../SPEC.md#167-agent-supervisor-and-runtime-adapter-net) · [§6.2 What talks to what](../../SPEC.md#62-what-talks-to-what) · [§17 Security and managed egress](../../SPEC.md#17-security-and-managed-egress) · [§18.1 GitHub token lifecycle](../../SPEC.md#181-github-token-lifecycle) · [§27 Contract status](../../SPEC.md#27-contract-status)                                                                  |
 | **Related**      | [ADR-0029](0029-supervisor-fake-runtime-adapter.md) the Supervisor and its start report · [ADR-0041](0041-pi-rpc-runtime-adapter.md) the Pi RPC adapter · [ADR-0043](0043-pi-immediate-steering-extension-channel.md) the steering channel · [issue #87](https://github.com/boundwright/Boundwright/issues/87) lease owner in the Pod · [issue #95](https://github.com/boundwright/Boundwright/issues/95) the agent image |
-| **Verification** | [verify-supervisor-image.sh](../../scripts/m0/verify-supervisor-image.sh) · [SupervisorControlPlaneOptionsTests](../../tests/unit/Boundwright.Supervisor.Tests/SupervisorControlPlaneOptionsTests.cs) · [verify-multiarch.sh](../../scripts/m0/verify-multiarch.sh) · [agent-images.yml](../../.github/workflows/agent-images.yml)                                                                                                     |
+| **Verification** | [verify-supervisor-image.sh](../../scripts/m0/verify-supervisor-image.sh) · [SupervisorAssignmentOptionsTests](../../tests/unit/Boundwright.Supervisor.Tests/SupervisorAssignmentOptionsTests.cs) · [verify-multiarch.sh](../../scripts/m0/verify-multiarch.sh) · [agent-images.yml](../../.github/workflows/agent-images.yml)                                                                                                     |
 
 ## Context
 
@@ -43,7 +43,7 @@ SDK stage copies the projects it needs and `artifacts/` never enters a layer. It
 flavours have from each other.
 
 The two images therefore stand apart: an agent image carries Pi, `gh`, `git`, the shell and the language runtime;
-the Supervisor image carries the host that claims the lease, starts the adapter, and reports. The dependency that
+the Supervisor image carries the host that is assigned a run, starts the adapter, and reports (it does not claim; see [ADR-0045](0045-lease-owner-and-supervisor-transport.md)). The dependency that
 matters is at run time, in the Pod, not in a Dockerfile.
 
 ### The intended deployment is a sidecar, and the Pod wiring is #87's decision
@@ -54,13 +54,17 @@ this ADR separates them. The precise Pod manifest — which container claims the
 mounted, and whether the agent reaches the Control Plane at all — is [issue #87](https://github.com/boundwright/Boundwright/issues/87),
 and this ADR does not pre-empt it.
 
-### The Control Plane bearer token is read from a file, never a sidecar's environment
+### The Supervisor's credential is read from a file, never a sidecar's environment
 
-`Supervisor:ControlPlane:TokenFile` names a file whose contents are the bearer token; it is read once at startup and
-preferred over `Token`. A Kubernetes Secret projected as a file is not in `/proc/<pid>/environ`, cannot be inherited
-by a child, and does not appear in `docker inspect`. `Token` remains for development and for a caller that has no
-volume to mount; a path that does not exist throws at startup rather than starting without a credential
+`Supervisor:ControlPlane:TokenFile` named a file whose contents were the Control Plane bearer token; it was read once
+at startup and preferred over `Token`. A Kubernetes Secret projected as a file is not in `/proc/<pid>/environ`, cannot
+be inherited by a child, and does not appear in `docker inspect`. `Token` remains for development and for a caller that
+has no volume to mount; a path that does not exist throws at startup rather than starting without a credential
 ([SPEC §19 LC-09](../../SPEC.md#202-lifecycle-lc)).
+
+[ADR-0045](0045-lease-owner-and-supervisor-transport.md) supersedes the *credential* in this rule: the assigned
+Supervisor holds no Control Plane token at all. The same file-not-environment rule now applies to the per-run
+control-surface capability in `Supervisor:ControlSurface:CapabilityFile`.
 
 ## Consequences
 
@@ -70,7 +74,7 @@ volume to mount; a path that does not exist throws at startup rather than starti
   JSONL. A sidecar that owns Pi's process would need a socket transport, which is a separate change.
 - The agent images lose nothing they had: no Supervisor, no SDK, no build tree. `scripts/m0/verify-agent-image.sh`
   keeps its existing checks, and `scripts/m0/verify-supervisor-image.sh` asserts the Supervisor image's own claims.
-- The Supervisor image is runnable on its own — it refuses to start with no Control Plane configured — so a failure
+- The Supervisor image is runnable on its own — it refuses to start with no assignment configured — so a failure
   is attributable to it rather than to whichever image happens to embed it.
 - [§27](../../SPEC.md#27-contract-status) records that the images exist and are gated, and that the sidecar wiring is
   still open.
@@ -87,7 +91,8 @@ volume to mount; a path that does not exist throws at startup rather than starti
   ([SPEC §19 LC-09](../../SPEC.md#202-lifecycle-lc)).
 - The shipped `appsettings.json` selects the Pi adapter and the host logs that directory as its content root, so a
   container cannot silently run the fake.
-- A token mounted as a file gets the host past the "Token is required" startup check, and its value appears in no log
-  line; `SupervisorControlPlaneTokenFileTests` covers the read, the trim, and the precedence over `Token`.
+- A capability mounted as a file gets the host past its capability check, and its value appears in no log line;
+  `SupervisorControlSurfaceOptionsTests` covers the read, the trim, and the precedence over the inline value, and
+  `SupervisorAssignmentOptionsTests` covers the same for the attempt token and steer key.
 - `./scripts/m0/verify-multiarch.sh --supervisor` builds the image for `linux/amd64` and `linux/arm64` and asserts both
   in the produced OCI index.

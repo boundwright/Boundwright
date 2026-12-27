@@ -546,7 +546,7 @@ Now,
     }
 
     [Fact]
-    public async Task Claim_DoesNotTakeARunWhoseLeaseIsStillLive()
+    public async Task TheWorkersSecondClaim_IsRefusedWhileTheFirstLeaseIsLive()
     {
         await using var db = await CreateDbContextAsync();
         await CreatePendingRunAsync(db, 1, Now);
@@ -555,6 +555,9 @@ Now,
         await store.ClaimAsync("worker-a", Now, default);
         var second = await store.ClaimAsync("worker-b", Now.AddSeconds(30), default);
 
+        // Two Worker loops are the only callers of the claim endpoint. The second is refused by the live-lease fence;
+        // a Supervisor has no claim path at all, so it is never a candidate for this second holder. SPEC §11.3,
+        // ADR-0045.
         Assert.IsType<LeaseClaim.NothingAvailable>(second);
     }
 }

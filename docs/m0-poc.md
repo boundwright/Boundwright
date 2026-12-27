@@ -300,8 +300,9 @@ single-file binary on a digest-pinned `runtime-deps` base, compiled for both arc
 the build platform, so the .NET SDK never enters an agent layer. The intended deployment is a sidecar
 beside the agent in the attempt Pod: the agent process then shares neither a PID namespace nor an
 environment with the process holding the Control Plane credential, which closes the `/proc` exposure a
-same-container Supervisor has. How the Pod wires the two — and who claims the lease — is
-[#87](https://github.com/boundwright/Boundwright/issues/87).
+same-container Supervisor has. How the Pod wires the two is
+[#87](https://github.com/boundwright/Boundwright/issues/87); the Worker claims and holds the lease and the
+Supervisor is assigned a run ([ADR-0045](adr/0045-lease-owner-and-supervisor-transport.md)).
 
 **Demonstrated.** `./scripts/m0/verify-agent-image.sh` builds the base and both flavours and asserts:
 

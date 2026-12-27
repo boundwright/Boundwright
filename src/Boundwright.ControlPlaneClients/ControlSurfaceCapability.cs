@@ -1,8 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
-using Boundwright.ControlPlaneClients;
 
-namespace Boundwright.Worker;
+namespace Boundwright.ControlPlaneClients;
 
 /// <summary>
 /// The per-run capability a Supervisor presents alongside the lease tuple. The tuple is identity, not proof: run and

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Boundwright.Contracts.Lifecycle;
+using Boundwright.ControlPlaneClients;
 using Microsoft.AspNetCore.Http;
 
 namespace Boundwright.Worker;
