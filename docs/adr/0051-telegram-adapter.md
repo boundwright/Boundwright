@@ -2,11 +2,11 @@
 
 |                  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Status**       | Accepted (design only — no adapter exists; deterministic grammar ships with #80, free-text interpretation gated)                                                                                                                                                                                                                                                                                                               |
+| **Status**       | Accepted — identity, `(chat, project)` bindings, startup validation, and the ordered ownership checks are implemented; transport, intake, refusal persistence, and confirmation remain (#80, #97, #98)                                                                                                                                                                                                                              |
 | **Date**         | 2026-12-27                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | **Spec**         | [§5 Core value scenario](../../SPEC.md#5-core-value-scenario) · [§6.1 What runs where](../../SPEC.md#61-what-runs-where) · [§6.3 Components](../../SPEC.md#63-components) · [§7 Deployment topology](../../SPEC.md#7-deployment-topology-and-sizing) · [§9.1 Command authorization](../../SPEC.md#91-command-authorization-and-precedence) · [§11.4 Message trust](../../SPEC.md#114-message-trust) · [§16.10 Telegram and UI](../../SPEC.md#1610-telegram-and-ui) · [§21.1 Lifecycle order](../../SPEC.md#211-lifecycle-implementation-order) · [§27 Contract status](../../SPEC.md#27-contract-status) |
 | **Related**      | [ADR index](README.md) · [ADR-0050](0050-operator-surface.md) the surface and confirmation model this consumes · [ADR-0003](0003-development-jwt-authentication.md) the Development issuer · [ADR-0030](0030-project-binding-and-scoped-run-reads.md) the project claim · [ADR-0031](0031-capabilities-as-authorization-policies.md) capabilities · [ADR-0034](0034-durable-audit-trail.md) the audit trail, and the capability/other distinction this uses · [ADR-0023](0023-durable-agent-event-log.md) events · [ADR-0011](0011-stateless-services-and-grant-persistence.md) statelessness · [#96](https://github.com/boundwright/Boundwright/issues/96) this record · [#97](https://github.com/boundwright/Boundwright/issues/97) and [#80](https://github.com/boundwright/Boundwright/issues/80) the work it constrains |
-| **Verification** | Nothing yet — design only, so this record claims no behavior. The gates it sets are the acceptance criteria of [#97](https://github.com/boundwright/Boundwright/issues/97) (intake, the refusal row, the replay marker) and [#80](https://github.com/boundwright/Boundwright/issues/80) (update → intake → reply against a fake `api.telegram.org`); the interpreter's gate needs a Gateway credential that does not exist yet |
+| **Verification** | The attribution slice is implemented and tested by `TelegramOptionsTests`, `TelegramIntakeAuthorizationTests`, and `TelegramAuthorizationPostgresTests`; transport, intake, the refusal row, the replay marker, and confirmation remain unproven, as the table below states |
 
 ## Context
 
@@ -554,8 +554,21 @@ is already unconfirmed — it is an enhancement to intake rather than a prerequi
 
 ## Verification
 
-Nothing is implemented, so nothing verifies this record yet, and the Status row says so.
-The gates it sets:
+The attribution slice is implemented and tested. It resolves a numeric id to an actor, validates the
+enabled configuration at startup, and applies the four ordered checks in this record using the same
+`FindOwnedAsync` predicate ordinary task creation uses. It persists no refusal and creates no task:
+those remain gates.
+
+| Claim | The test that proves it |
+| --- | --- |
+| Numeric id → actor, ordered checks, closed reasons | [`TelegramIntakeAuthorizationTests`](../../tests/unit/Boundwright.ControlPlane.Tests/TelegramIntakeAuthorizationTests.cs) covers overlapping failures, an unbound chat, multiple projects per actor in one chat, and an ownership change |
+| Alias resolution never authorizes | The same test resolves real aliases, proves case-sensitive normalization, and then applies the ownership checks to the resolved id |
+| Disabled Telegram resolves nothing, even with valid or invalid leftovers | The same test constructs a real `TelegramDirectory` for both cases and receives `Unavailable`, not a sender refusal |
+| The ownership predicate is the REST one, while the tasks-capability gate is the named exception | The same test compares ownership with `ProjectIdentity` and separately drives the existing `CapabilityAuthorizationHandler` for an owner with and without `tasks` |
+| Enabled configuration refuses startup when incomplete or unusable; absent/disabled configuration starts | [`TelegramOptionsTests`](../../tests/unit/Boundwright.ControlPlane.Tests/TelegramOptionsTests.cs) starts a real generic host, so removing `ValidateOnStart` fails the invalid case |
+| The durable ownership reads honour the database | [`TelegramAuthorizationPostgresTests`](../../tests/unit/Boundwright.ControlPlane.Tests/TelegramAuthorizationPostgresTests.cs) (CI's PostgreSQL fixture) |
+
+The remaining gates, each still owned by the issue that will prove it:
 
 | Claim | The test that would prove it | Issue |
 | --- | --- | --- |
@@ -573,3 +586,15 @@ The gates it sets:
 | Confirmation consumption revalidates | A row prepared before an ownership change, a binding change, or a revision change is `409` at consume and is spent; two cards for one update create one task; a stranger's tap is `403` and leaves the nonce live | A follow-up issue, not yet filed |
 | Reply delivery is at most once and makes no stronger claim | One `sendMessage` per creation; a send failure leaves the task created; no delivery row is asserted | [#80](https://github.com/boundwright/Boundwright/issues/80) |
 | Parity, including the one intended difference | A sender owning P with `tasks` gets `201` on intake and on `POST /v1/projects/{id}/tasks`; a sender not owning P is refused on both; a sender owning P whose token lacks `tasks` gets `201` on intake and `403` at REST — the asymmetry asserted, not assumed away | [#97](https://github.com/boundwright/Boundwright/issues/97) |
+
+The remaining work is ordered by dependency: [#98](https://github.com/boundwright/Boundwright/issues/98)
+provisions the bot token, allowlist, aliases, and bindings; [#97](https://github.com/boundwright/Boundwright/issues/97)
+consumes this slice's decision to create the task, the idempotency row, and the durable refusal; and
+[#80](https://github.com/boundwright/Boundwright/issues/80) supplies the long-poll transport and the
+reply. The confirmation row is a later follow-up that depends on #97's update row. This slice
+implements none of those four.
+
+The attribution decision in this slice is read-only. Because the owner is read before the later task
+insert, #97's intake write must re-run the ownership and binding checks in the transaction that
+inserts the task, so an ownership change cannot land between the decision and the write. This slice
+deliberately adds no locks or intake transaction.

@@ -19,4 +19,11 @@ public interface IProjectStore
     /// project. SPEC §9.1, §12.3.
     /// </summary>
     Task<Project?> FindOwnedAsync(long projectId, string ownerActorId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Whether <paramref name="ownerActorId"/> owns at least one project. Telegram's second ordered
+    /// check asks this before it judges the proposed project, because an actor who owns nothing cannot
+    /// produce a proposal the platform would accept ([ADR-0051](../../../../docs/adr/0051-telegram-adapter.md)).
+    /// </summary>
+    Task<bool> OwnsAnyAsync(string ownerActorId, CancellationToken cancellationToken);
 }
