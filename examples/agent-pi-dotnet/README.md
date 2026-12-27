@@ -433,8 +433,18 @@ owns, because a task mode allocates `agent-pi-dotnet-N` and the number is not re
 
 A `reviewer` session **refuses to start** if it had the pull request's head and could not check it out
 (exit 4): reviewing the default branch while believing it is the PR is the failure the checkout
-exists to prevent. A session that never had the head — an offline container, a merged PR — is degraded
-instead, and says which SHA it is using.
+exists to prevent. It also refuses (exit 4) when the head GitHub reports after the worktree was created
+is no longer the revision it fixed in `TASK_REVIEW_SHA`: the task text, the changed-file list, and the
+review instructions would then describe one commit while the session builds another. Preparation re-reads
+the head a bounded number of times so a push that lands and settles is prepared normally; a head that
+stays different names both SHAs and asks for the session to be started again once the push has settled.
+A session that never had the head — an offline container, a merged PR — is degraded instead, and says
+which SHA it is using, including a stated notice that the revision was **not** checked when
+`TASK_REVIEW_SHA` is unset.
+
+A mismatch is never absorbed into "task preparation failed; starting with the role instructions only":
+that fallback is for a preparation that produced no text at all, and starting a role-only session would
+hide the disagreement the check exists to surface.
 
 A `Completed` Pod that is not deleted is normal but permanent: `restartPolicy: Never` plus no
 controller means nothing reaps it. Use `list` to find them.
