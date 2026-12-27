@@ -125,19 +125,13 @@ codex app-server --listen stdio:// --help >/dev/null
 printf 'codex capability probes ok\n'
 EOF
 
-COPY --chmod=0644 <<'EOF' /opt/boundwright/container-notes.md
-# This container
-
-- No Docker daemon, Docker socket, or PostgreSQL client is provided.
-- The image is non-root and is intended for a restricted Kubernetes Pod with default-deny egress.
-- The platform supplies credentials at runtime; no Codex auth file, token, or API key is in the image.
-- `CODEX_HOME` and `TMPDIR` are prepared as writable mount points for a read-only root filesystem.
-EOF
+COPY --chmod=0644 container-notes.md /opt/boundwright/container-notes.md
 
 RUN set -eu; \
     verify-runtime /usr/local/bin/codex "${CODEX_VERSION}"; \
     verify-codex-capabilities; \
     test "$(stat -c '%a' /opt/boundwright/container-notes.md)" = 644; \
+    grep -q 'No Docker daemon' /opt/boundwright/container-notes.md; \
     chmod a-w /usr/local/bin/codex /usr/local/bin/verify-runtime /usr/local/bin/verify-codex-capabilities /opt/boundwright/container-notes.md
 
 USER 10001:10001
