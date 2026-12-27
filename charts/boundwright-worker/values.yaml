@@ -44,7 +44,11 @@ controlPlane:
 # request fields (ADR-0028).
 workspace:
   enabled: true
-  storageClass: standard
+  # The StorageClass attempt PVCs ask for. Empty means the cluster's default class, which is the only choice that installs
+  # on both supported targets: Docker Desktop provisions `hostpath` and K3s `local-path`, and a hard-coded `standard` is a
+  # class neither has, so the Worker refuses to start (SPEC §16.8, §19, ADR-0028). The install passes the cluster's default
+  # explicitly so the rendered PVC names a class that exists.
+  storageClass: ""
   reclaimPolicy: Delete
   pvcSize: 10Gi
   reconcileInterval: "00:00:30"
@@ -102,6 +106,22 @@ workspace:
     image: ""
     # The entrypoint the agent image documents.
     command: /usr/local/bin/boundwright-entrypoint
+    # The pull Secret the attempt Pod references, when the image is on a registry that needs one. Empty means the node
+    # pulls anonymously, or the namespace's ServiceAccount already carries the pull secret. A digest-pinned image on a
+    # private registry needs this: without it the Pod sits in ImagePullBackOff with "failed to fetch anonymous token".
+    imagePullSecret: ""
+    # The coding runtime the image runs, selecting its environment contract (pi today). It is the image family's id, not
+    # the model's, so a Codex or other image is a registration rather than a second set of variable names. An id the
+    # Worker does not register fails at startup instead of rendering an image with variables it never reads.
+    runtime: pi
+    # The model id the agent's provider configuration names. Required when enabled: the agent image is
+    # provider-agnostic and refuses to start without it. Operator configuration, never a request field — an attempt
+    # cannot pick a model or its price (SPEC §16.7, LLM-01). `make install` passes AGENT_MODEL.
+    model: ""
+    # The served model's context window and maximum output tokens, passed through only when set. Unset keeps Pi's own
+    # defaults, which are wrong for any model with a larger window and are not autodetected by anything.
+    contextWindow: null
+    maxOutputTokens: null
     workspacePath: /workspace
     backoffLimit: 1
     runAsUser: 10001

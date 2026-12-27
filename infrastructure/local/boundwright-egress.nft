@@ -28,6 +28,13 @@
 # Load with: sudo nft -f /etc/nftables.d/boundwright-egress.nft
 # Persisted by the nftables systemd service (see local-macos-k3s.md §9.1).
 
+# Delete before declaring, so reloading is the same as the first load. `nft -f` merges a table declaration into an
+# existing one, so a second load of a ruleset that only adds rules appends them — and the old `drop` still matched first,
+# which made a reloaded allowlist silently narrower than the file. This was the observed symptom: the added host rule was
+# present in `nft list` and traffic was still dropped.
+add table inet forge_egress
+delete table inet forge_egress
+
 table inet forge_egress {
   chain workload_egress {
     type filter hook forward priority filter - 10; policy accept;
@@ -47,6 +54,14 @@ table inet forge_egress {
 
     # The node's own address, for kubelet and local-path interactions.
     ip saddr 10.42.0.0/16 ip daddr 192.168.5.15 counter accept
+
+    # The host, on the two ports the local install puts there. `make dev-stack` runs PostgreSQL, the Control Plane, and
+    # the LLM Gateway on the Mac, so the Worker reaches the Control Plane and an attempt reaches the Gateway through the
+    # host gateway — the SPEC §6.2 off-cluster exception. Without this rule the Worker registers against nothing and
+    # retries forever, which reads as an outage rather than the omitted rule it is. Two ports, both fixed by the install,
+    # so this is not a general opening to the host: the ports are named, and nothing else on the host is reachable.
+    # A non-default CONTROL_PLANE_PORT or GATEWAY_PORT needs this line edited (scripts/local/install.sh warns when it is).
+    ip saddr 10.42.0.0/16 ip daddr 192.168.5.2 tcp dport { 5031, 5249 } counter accept
 
     # Anything else a workload originates is denied, logged at a bounded rate so a
     # retrying workload cannot flood the kernel log.

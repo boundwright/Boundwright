@@ -1,4 +1,6 @@
 using Boundwright.Contracts.Lifecycle;
+using Boundwright.Worker.ControlPlane;
+using Boundwright.Worker.Workspace;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Boundwright.Worker.Tests;

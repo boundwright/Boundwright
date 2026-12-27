@@ -74,6 +74,10 @@ spec:
             {{- if .Values.workspace.enabled }}
             - name: Worker__Workspace__Enabled
               value: "true"
+            # The namespace this Deployment runs in, where an operator creates the agent image-pull Secret: an attempt
+            # namespace is created after a claim, so it copies its pull credential from here (SPEC §17 SEC-06).
+            - name: Worker__Workspace__PlatformNamespace
+              value: {{ .Values.namespace | quote }}
             - name: Worker__Workspace__StorageClass
               value: {{ required "workspace.storageClass is required when the workspace is enabled" .Values.workspace.storageClass | quote }}
             - name: Worker__Workspace__ReclaimPolicy
@@ -143,10 +147,29 @@ spec:
             {{- if not (contains "@sha256:" $agent.image) }}
             {{- fail "workspace.agent.image must be digest-pinned (name@sha256:...); a tag can be re-pointed (SEC-08)" }}
             {{- end }}
+            {{- if not $agent.model }}
+            {{- fail "workspace.agent.model is required when the agent is enabled; the agent image refuses to start without a model id (SPEC §19)" }}
+            {{- end }}
             - name: Worker__Workspace__Agent__Enabled
               value: "true"
             - name: Worker__Workspace__Agent__Image
               value: {{ $agent.image | quote }}
+            - name: Worker__Workspace__Agent__Runtime
+              value: {{ $agent.runtime | quote }}
+            {{- if $agent.imagePullSecret }}
+            - name: Worker__Workspace__Agent__ImagePullSecret
+              value: {{ $agent.imagePullSecret | quote }}
+            {{- end }}
+            - name: Worker__Workspace__Agent__Model
+              value: {{ $agent.model | quote }}
+            {{- if $agent.contextWindow }}
+            - name: Worker__Workspace__Agent__ContextWindow
+              value: {{ $agent.contextWindow | quote }}
+            {{- end }}
+            {{- if $agent.maxOutputTokens }}
+            - name: Worker__Workspace__Agent__MaxOutputTokens
+              value: {{ $agent.maxOutputTokens | quote }}
+            {{- end }}
             - name: Worker__Workspace__Agent__Command
               value: {{ $agent.command | quote }}
             - name: Worker__Workspace__Agent__WorkspacePath

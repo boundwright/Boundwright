@@ -291,8 +291,14 @@ render_pod() {
         "$dir/pod.yaml" >"$out"
     local selected_image
     selected_image="$(bw_runtime_image)"
+    # Keep the existing key's own indentation. Hard-coding it puts the image under whatever indents
+    # the file happens to have nearby — a comment block, once — and kubectl then rejects the manifest.
     awk -v image="$selected_image" '
-        !replaced && $1 == "image:" { $0 = "        image: " image; replaced = 1 }
+        !replaced && $1 == "image:" {
+            match($0, /^[[:space:]]*/)
+            $0 = substr($0, 1, RLENGTH) "image: " image
+            replaced = 1
+        }
         { print }
     ' "$out" >"$out.tmp" && mv "$out.tmp" "$out"
     # A reference that named a repository overrides whatever pod.yaml holds. Three values, because the clone,

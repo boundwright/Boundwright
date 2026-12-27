@@ -1,3 +1,5 @@
+using Boundwright.Worker.Runtime;
+using Boundwright.Worker.Workspace;
 using k8s.Models;
 
 namespace Boundwright.Worker.Tests;
@@ -18,10 +20,13 @@ public sealed class WorkspaceAgentJobTests
 
     private static readonly DateTimeOffset Now = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
 
+    private const string Model = "deepseek-v4.1-flash:cloud";
+
     private static WorkspaceAgentOptions AgentEnabled() => new()
     {
         Enabled = true,
         Image = Image,
+        Model = Model,
     };
 
     private static WorkspaceOptions Workspace() => new()
@@ -126,11 +131,12 @@ public sealed class WorkspaceAgentJobTests
         Assert.Equal(
             new[]
             {
-                WorkspaceAgentEnvironment.AttemptToken,
+                PiAgentRuntimeEnvironment.AttemptToken,
                 WorkspaceAgentEnvironment.InstallationToken,
                 WorkspaceAgentEnvironment.TaskId,
                 WorkspaceAgentEnvironment.RequirementsRevision,
-                WorkspaceAgentEnvironment.GatewayBaseUrl,
+                PiAgentRuntimeEnvironment.GatewayBaseUrl,
+                PiAgentRuntimeEnvironment.Model,
                 WorkspaceAgentEnvironment.HttpProxy,
                 WorkspaceAgentEnvironment.HttpsProxy,
                 WorkspaceAgentEnvironment.NoProxy,
@@ -139,11 +145,129 @@ public sealed class WorkspaceAgentJobTests
 
         Assert.Equal("42", env[WorkspaceAgentEnvironment.TaskId].Value);
         Assert.Equal("3", env[WorkspaceAgentEnvironment.RequirementsRevision].Value);
-        Assert.Equal("http://llm-gateway.llm-gateway.svc.cluster.local:8080/v1", env[WorkspaceAgentEnvironment.GatewayBaseUrl].Value);
+        Assert.Equal("http://llm-gateway.llm-gateway.svc.cluster.local:8080/v1", env[PiAgentRuntimeEnvironment.GatewayBaseUrl].Value);
+        Assert.Equal(Model, env[PiAgentRuntimeEnvironment.Model].Value);
         Assert.Equal("http://boundwright-egress.platform.svc.cluster.local:3128", env[WorkspaceAgentEnvironment.HttpProxy].Value);
         Assert.Equal(env[WorkspaceAgentEnvironment.HttpProxy].Value, env[WorkspaceAgentEnvironment.HttpsProxy].Value);
         Assert.Equal("localhost,127.0.0.1,llm-gateway.platform.svc.cluster.local", env[WorkspaceAgentEnvironment.NoProxy].Value);
         Assert.Null(container.EnvFrom);
+    }
+
+    [Fact]
+    public void ARegisteredRuntime_AndThePlatformContract_NeverNameOneImagesVariables()
+    {
+        // The split's other half: a runtime's names must not leak into the platform contract, and the platform contract
+        // must not carry a runtime's. Codex reads CODEX_HOME; a Copilot image will differ again, and either would start
+        // and read none of Pi's variables if the Worker rendered them.
+        var platform = typeof(WorkspaceAgentEnvironment)
+            .GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+            .Where(field => field.IsLiteral && field.FieldType == typeof(string))
+            .Select(field => (string)field.GetRawConstantValue()!)
+            .ToArray();
+        var pi = typeof(PiAgentRuntimeEnvironment)
+            .GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+            .Where(field => field.IsLiteral && field.FieldType == typeof(string))
+            .Select(field => (string)field.GetRawConstantValue()!)
+            .Where(value => value.StartsWith("PI_", StringComparison.Ordinal))
+            .ToArray();
+
+        Assert.NotEmpty(pi);
+        Assert.All(platform, name => Assert.DoesNotContain(name, pi, StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void APullSecretIsReferencedByName_AndOmittedEntirelyWhenUnset()
+    {
+        // A private agent image needs the Pod to reference a pull Secret; without one it is admitted and sits in
+        // ImagePullBackOff with "failed to fetch anonymous token" (observed on the K3s install, #117). The Secret is
+        // *named*, never inlined, so the rendered Job carries no credential.
+        var without = WorkspaceObjectRenderer.AgentJob(Desired());
+        Assert.Null(without.Spec.Template.Spec.ImagePullSecrets);
+
+        var agent = AgentEnabled();
+        agent.ImagePullSecret = "ghcr-pull";
+        var with = WorkspaceObjectRenderer.AgentJob(Desired(agent));
+
+        var reference = Assert.Single(with.Spec.Template.Spec.ImagePullSecrets);
+        Assert.Equal("ghcr-pull", reference.Name);
+    }
+
+    [Fact]
+    public void AnUnknownRuntimeIsRefusedAtStartup_NotRenderedWithAnotherRuntimesVariables()
+    {
+        // A Codex or Copilot image rendered with Pi's variables would start and read none of them: a container that looks
+        // healthy and does nothing, which SPEC §19 LC-09 forbids. The catalog refuses rather than falling back to Pi.
+        Assert.False(WorkspaceAgentOptions.SatisfiesEnabledRequirements(new WorkspaceAgentOptions
+        {
+            Enabled = true,
+            Image = Image,
+            Runtime = "codex",
+            Model = Model,
+        }));
+
+        Assert.Contains(PiAgentRuntimeEnvironment.Id, AgentRuntimeEnvironmentCatalog.Ids, StringComparer.Ordinal);
+        Assert.Throws<InvalidOperationException>(() => AgentRuntimeEnvironmentCatalog.Get("codex"));
+    }
+
+    [Fact]
+    public void TheSharedContractNamesNoRuntimesVariables()
+    {
+        // The split's whole point: the platform's contract must not carry one image's names, or every runtime looks like
+        // Pi and a new image inherits a set of variables it never reads (the review question on #117). Pi's own names are
+        // asserted where they belong — on the Pi implementation and on the rendered Job below.
+        var names = typeof(WorkspaceAgentEnvironment)
+            .GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+            .Where(field => field.IsLiteral && field.FieldType == typeof(string))
+            .Select(field => (string)field.GetRawConstantValue()!)
+            .ToArray();
+
+        Assert.DoesNotContain(names, name => name.StartsWith("PI_", StringComparison.Ordinal));
+        Assert.DoesNotContain(names, name => name.StartsWith("CODEX_", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ThePiRuntimeSuppliesTheCredentialBaseUrlAndModel_AndNothingElse()
+    {
+        var variables = new PiAgentRuntimeEnvironment().Environment(new AgentRuntimeContext
+        {
+            SecretName = "attempt-secret",
+            CredentialSecretKey = WorkspaceAgentEnvironment.AttemptTokenSecretKey,
+            GatewayBaseUrl = "http://gateway.example/v1",
+            Model = Model,
+        });
+
+        Assert.Equal(
+            new[]
+            {
+                PiAgentRuntimeEnvironment.AttemptToken,
+                PiAgentRuntimeEnvironment.GatewayBaseUrl,
+                PiAgentRuntimeEnvironment.Model,
+            }.Order(StringComparer.Ordinal),
+            variables.Select(variable => variable.Name).Order(StringComparer.Ordinal));
+
+        var credential = Assert.Single(variables, variable => variable.Name == PiAgentRuntimeEnvironment.AttemptToken);
+        Assert.True(credential.IsSecretBacked);
+        Assert.Equal("attempt-secret", credential.SecretName);
+        Assert.Null(credential.Value);
+    }
+
+    [Fact]
+    public void TheModelCapabilityVariablesAppearOnlyWhenTheOperatorDeclaredThem()
+    {
+        // An unset window keeps the runtime's default. Writing a guessed one into the Pod would be a value nobody measured.
+        var without = Assert.Single(WorkspaceObjectRenderer.AgentJob(Desired()).Spec.Template.Spec.Containers)
+            .Env.Select(variable => variable.Name);
+        Assert.DoesNotContain(PiAgentRuntimeEnvironment.ContextWindow, without);
+        Assert.DoesNotContain(PiAgentRuntimeEnvironment.MaxOutputTokens, without);
+
+        var agent = AgentEnabled();
+        agent.ContextWindow = 262144;
+        agent.MaxOutputTokens = 32768;
+        var with = Assert.Single(WorkspaceObjectRenderer.AgentJob(Desired(agent)).Spec.Template.Spec.Containers)
+            .Env.ToDictionary(variable => variable.Name, StringComparer.Ordinal);
+
+        Assert.Equal("262144", with[PiAgentRuntimeEnvironment.ContextWindow].Value);
+        Assert.Equal("32768", with[PiAgentRuntimeEnvironment.MaxOutputTokens].Value);
     }
 
     [Fact]
@@ -153,7 +277,7 @@ public sealed class WorkspaceAgentJobTests
         var job = WorkspaceObjectRenderer.AgentJob(desired);
         var container = Assert.Single(job.Spec.Template.Spec.Containers);
 
-        var attempt = container.Env.Single(variable => variable.Name == WorkspaceAgentEnvironment.AttemptToken);
+        var attempt = container.Env.Single(variable => variable.Name == PiAgentRuntimeEnvironment.AttemptToken);
         var installation = container.Env.Single(variable => variable.Name == WorkspaceAgentEnvironment.InstallationToken);
 
         Assert.Equal(desired.Agent!.SecretName, attempt.ValueFrom.SecretKeyRef.Name);
@@ -250,7 +374,7 @@ public sealed class WorkspaceAgentJobTests
             .ToDictionary(variable => variable.Name, StringComparer.Ordinal);
 
         Assert.Equal("http://egress-b.example:8081", env[WorkspaceAgentEnvironment.HttpProxy].Value);
-        Assert.Equal("http://gateway-b.example:9090/v1", env[WorkspaceAgentEnvironment.GatewayBaseUrl].Value);
+        Assert.Equal("http://gateway-b.example:9090/v1", env[PiAgentRuntimeEnvironment.GatewayBaseUrl].Value);
         Assert.Equal("localhost,gateway-b.example", env[WorkspaceAgentEnvironment.NoProxy].Value);
     }
 

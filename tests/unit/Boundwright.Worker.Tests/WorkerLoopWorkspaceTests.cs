@@ -1,3 +1,5 @@
+using Boundwright.Worker.ControlSurface;
+using Boundwright.Worker.Workspace;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Boundwright.Worker.Tests;
@@ -132,6 +134,7 @@ public sealed class WorkerLoopWorkspaceTests
         {
             Enabled = true,
             Image = "ghcr.io/boundwright/boundwright/agent-pi-dotnet@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            Model = "deepseek-v4.1-flash:cloud",
         };
         var assigned = new AssignedRunLease();
         var loop = CreateLoop(leases, CreateReconciler(cluster, controlPlane, agent), out _, assignedRun: assigned);
@@ -168,6 +171,7 @@ public sealed class WorkerLoopWorkspaceTests
         {
             Enabled = true,
             Image = "ghcr.io/boundwright/boundwright/agent-pi-dotnet@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            Model = "deepseek-v4.1-flash:cloud",
         };
         var loop = CreateLoop(leases, CreateReconciler(cluster, controlPlane, agent), out _);
 

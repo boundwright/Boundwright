@@ -1,3 +1,4 @@
+using Boundwright.Worker.Workspace;
 using k8s.Models;
 
 namespace Boundwright.Worker.Tests;

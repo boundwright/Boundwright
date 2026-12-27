@@ -4,6 +4,7 @@ using System.Text.Json;
 using Boundwright.Contracts.Lifecycle;
 using Boundwright.ControlPlaneClients;
 using Boundwright.Worker;
+using Boundwright.Worker.ControlSurface;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
