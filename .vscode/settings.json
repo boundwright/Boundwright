@@ -116,6 +116,7 @@
     "nologin",
     "NOLOGO",
     "notexample",
+    "notfetched",
     "Npgsql",
     "npmjs",
     "nslookup",

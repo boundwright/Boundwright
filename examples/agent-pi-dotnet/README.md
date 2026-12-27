@@ -238,7 +238,7 @@ count the incremental decision uses and the list the session works cannot disagr
 - Every page is fetched (`first: 100`, up to a page bound), so a pull request with more than 100
   threads over several review rounds is prepared whole rather than from a first page.
 - Each rendered thread carries its id, location, author, the revision it is anchored to, the finding
-  body, and up to three replies. Unresolved threads are the list; resolved ones are summarised by
+  body, and up to three replies. Unresolved threads are the list; resolved ones are summarized by
   count, and their detail stays in `<state>/data/review-threads.jsonl` (outside the checkout) rather
   than in the prompt.
 - An outdated thread is **labelled**, not dropped: the code moved, not the finding.
