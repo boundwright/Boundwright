@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One prepared Pi session, run inside the pod. `start.sh developer|reviewer|fix|re-review` copies this
+# One prepared agent session, run inside the pod. `start.sh developer|reviewer|fix|re-review` copies this
 # file and its helpers in and invokes it; it is not meant to be run on the host.
 #
 # The order matters and is the point of the exercise:
@@ -22,8 +22,12 @@
 #   SESSION_ROOT   where this task's state lives (default /tmp/boundwright-sessions)
 #   WORKSPACE_DIR  the checkout (default /workspace, the image's value)
 #   BOUNDWRIGHT_REPLACE_CHECKOUT  1 replaces a checkout that holds another repository, losing it
-#   PI_EXTRA_ARGS  additional arguments for pi, one per argument (set by the caller)
+#   BOUNDWRIGHT_AGENT  pi or codex (default pi)
+#   PI_EXTRA_ARGS  additional arguments for pi/codex, one per argument (set by the caller)
 set -euo pipefail
+
+agent="${BOUNDWRIGHT_AGENT:-pi}"
+case "$agent" in pi|codex) ;; *) echo "unsupported agent runtime: $agent" >&2; exit 2 ;; esac
 
 if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
     # The comment block, derived rather than a hand-maintained line range: a range that was widened once
@@ -356,4 +360,30 @@ elif [[ -n "${TASK_REVIEW_TREE:-}" && -d "$TASK_REVIEW_TREE" ]]; then
     echo "starting pi in the reviewed tree: $(pwd)" >&2
 fi
 
-exec pi "${pi_args[@]}"
+if [[ "$agent" == pi ]]; then
+    exec pi "${pi_args[@]}"
+fi
+
+# Codex discovers repository AGENTS.md files itself. The prepared files contain only the shared, role,
+# and bounded task context, so repository instructions are not copied into the initial prompt twice.
+codex_prompt="$state/prompt/codex.md"
+{
+    cat "$state/prompt/shared.md"
+    cat "$state/prompt/role.md"
+    # Pi loads the image-owned notes through its generated agent directory. Codex does not have that
+    # Pi context mechanism, so its initial prompt always carries the same container boundary facts.
+    if [[ "$agent" == codex || $has_image_notes -eq 0 ]]; then cat "$state/prompt/limits.md"; fi
+    if [[ -n "$task_file" && -f "$task_file" ]]; then cat "$task_file"; fi
+} >"$codex_prompt"
+chmod 600 "$codex_prompt"
+
+codex_args=(--sandbox workspace-write --ask-for-approval on-request)
+if [[ -n "${PI_EXTRA_ARGS:-}" ]]; then
+    while IFS= read -r extra; do
+        [[ -n "$extra" ]] && codex_args+=("$extra")
+    done <<<"$PI_EXTRA_ARGS"
+fi
+if [[ "${TASK_RESUME:-0}" == 1 ]]; then
+    exec codex resume --last "${codex_args[@]}"
+fi
+exec codex "${codex_args[@]}" "$(cat "$codex_prompt")"

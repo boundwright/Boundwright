@@ -12,7 +12,8 @@ reserves for a runnable recipe.
 | File | Purpose |
 | --- | --- |
 | `pod.yaml` | The Pod. `args` is the container command. |
-| `start.sh` | Applies it and enters a mode; supports multiple instances and the task modes. |
+| `start.sh` | Applies it and enters a mode; supports multiple instances, task modes, and Pi/Codex selection. |
+| `runtime.sh` | Small runtime adapter shared by the launcher; validates runtime/toolchain pairs and safety flags. |
 | `task-session.sh` | One prepared Pi session: role prompt, task file, fresh or resumed session. |
 | `pi-context.sh` | Copies the system-prompt addendum into the session: shared, one role, and the limits fallback. |
 | `prompts/` | The prompt text: `shared.md`, `limits.md`, and `roles/{developer,reviewer}.md`. Edit these. |
@@ -83,6 +84,43 @@ Both are read from the environment by the entrypoint, which sets `git config --g
 and `user.email` and wires the token into a git credential helper. The token deliberately stays in
 the agent's environment, so a command the model runs can read it — an installation token scoped to
 one repository in the platform, your own token here.
+
+## Runtime and toolchain selection
+
+The launcher defaults to the existing Pi/.NET workflow. Select the runtime and language toolchain
+independently; CLI options override environment defaults:
+
+```bash
+./start.sh chat --agent pi --stack dotnet
+./start.sh chat --agent codex --stack dotnet
+./start.sh developer 123 --agent codex --stack java
+BOUNDWRIGHT_AGENT=codex BOUNDWRIGHT_STACK=java ./start.sh reviewer 136
+```
+
+The selected runtime and stack are part of the Pod name and label, so a Pi Pod is never reused for
+Codex or for a different toolchain. Each pair uses its own immutable image reference. Pi/.NET uses
+the digest in `pod.yaml`; set `BOUNDWRIGHT_<AGENT>_<STACK>_IMAGE` to a digest-pinned image for the
+other pairs, for example:
+
+```bash
+BOUNDWRIGHT_CODEX_DOTNET_IMAGE=ghcr.io/boundwright/boundwright/agent-codex-dotnet@sha256:<index-digest> \
+  ./start.sh chat --agent codex --stack dotnet
+```
+
+Codex is launched with `--sandbox workspace-write --ask-for-approval on-request`. The launcher never
+enables danger-full-access or bypasses approvals. Codex discovers repository `AGENTS.md` files itself;
+the task runner passes only the shared role and bounded task context, so repository instructions are
+not copied into the initial prompt twice. Codex `rpc` is intentionally refused because Pi RPC is not
+a Codex protocol.
+
+For interactive authentication, mount only a dedicated writable `CODEX_HOME` (the image sets it to
+`/home/agent/.codex`) rather than the operator's complete home directory. Use the Codex-supported
+OAuth flow for ChatGPT account access, or pipe an API key to `codex login --with-api-key`; use
+`CODEX_API_KEY` only for supported non-interactive commands. Check status with `codex auth status`
+where available, and rotate with `codex logout` followed by login. Never put credentials in the
+image, Pod manifest, command arguments, task prompt, or repository. ChatGPT subscription auth bypasses
+the LLM Gateway's token accounting and is therefore for trusted interactive development, not an
+implicit production credential.
 
 ## Modes
 

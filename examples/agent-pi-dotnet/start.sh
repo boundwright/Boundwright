@@ -15,13 +15,38 @@
 # a checkout. A fresh session is the default; RESUMED=1 resumes this task's previous one.
 set -euo pipefail
 
-context="${CONTEXT:-docker-desktop}"
-base_pod=agent-pi-dotnet
-instance="${INSTANCE:-}"
-label="app.kubernetes.io/name=agent-pi-dotnet-example"
 dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# The helper is deliberately outside the image: this example can switch runtimes without rebuilding
+# the Pi image, and a host edit is applied to the next disposable Pod.
+# shellcheck source=runtime.sh
+source "$dir/runtime.sh"
+
+context="${CONTEXT:-docker-desktop}"
+BOUNDWRIGHT_AGENT="${BOUNDWRIGHT_AGENT:-pi}"
+BOUNDWRIGHT_STACK="${BOUNDWRIGHT_STACK:-dotnet}"
+instance="${INSTANCE:-}"
 mode="${1:-debug}"
 shift || true
+
+# Runtime and stack switches are launcher options, not arguments for Pi or Codex. They may appear
+# after the mode and task reference so existing commands remain valid and model flags are untouched.
+declare -a launch_args=()
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --agent)
+            BOUNDWRIGHT_AGENT="${2:-}"; shift 2 ;;
+        --stack)
+            BOUNDWRIGHT_STACK="${2:-}"; shift 2 ;;
+        --agent=*) BOUNDWRIGHT_AGENT="${1#--agent=}"; shift ;;
+        --stack=*) BOUNDWRIGHT_STACK="${1#--stack=}"; shift ;;
+        *) launch_args+=("$1"); shift ;;
+    esac
+done
+set -- ${launch_args[@]+"${launch_args[@]}"}
+bw_runtime_validate
+
+base_pod="agent-${BOUNDWRIGHT_AGENT}-${BOUNDWRIGHT_STACK}"
+label="app.kubernetes.io/name=${base_pod}-example"
 
 # Allocation is a create, not a read of what exists. The id used to be `max + 1` over the Pod list,
 # and two launches reading that list at the same moment picked the same number: the second `apply`
@@ -91,7 +116,7 @@ root, names = sys.argv[1], sys.argv[2:]
 with tarfile.open(fileobj=sys.stdout.buffer, mode="w|") as archive:
     for name in names:
         archive.add(root + "/" + name, arcname=name)
-' "$dir" start.sh check.sh pi-context.sh pi-task.sh task-session.sh prompts
+    ' "$dir" start.sh runtime.sh check.sh pi-context.sh pi-task.sh task-session.sh prompts
 }
 
 # ensure_container_notes: make sure Pi will see the container's limits in this pod.
@@ -216,11 +241,11 @@ Apply the example Pod and enter it, or prepare a role session inside it.
 
 Session modes (each allocates its own Pod and its own /workspace):
   ./start.sh                     idle Pod, then a prepared shell (debug)
-  ./start.sh chat [args...]      idle Pod, then Pi's TUI; extra args go to pi
+  ./start.sh chat [args...]      idle Pod, then the selected runtime's TUI
   ./start.sh rpc                 idle Pod, then Pi RPC over stdin, no session saved
   ./start.sh once                one-shot run, print the logs, delete the Pod (KEEP=1 keeps it)
 
-Task modes (prepare the task, write the role prompt, start Pi with both):
+Task modes (prepare the task, write the role prompt, start the selected runtime with both):
   ./start.sh developer <task>    issue        -> branch, change, tests, pull request
   ./start.sh reviewer <task>     PR           -> one review with inline findings
   ./start.sh fix <task>          PR           -> apply the previous review's findings, push
@@ -242,6 +267,9 @@ This help:
   ./start.sh help | -h | --help  print this text and exit
 
 Environment:
+  BOUNDWRIGHT_AGENT  default runtime (pi or codex; CLI --agent wins)
+  BOUNDWRIGHT_STACK  default toolchain (dotnet or java; CLI --stack wins)
+  BOUNDWRIGHT_<AGENT>_<STACK>_IMAGE  immutable image override for a selected pair
   INSTANCE=<id>     reuse a named Pod instead of allocating one
   RESUMED=1         resume this task's previous Pi session instead of starting a fresh one
   KEEP=1            with `once`, keep the Pod so the filesystem can be inspected
@@ -249,6 +277,8 @@ Environment:
 
 Examples:
   ./start.sh chat --model boundwright/deepseek-v4.1-flash:cloud
+  ./start.sh chat --agent codex --stack dotnet
+  BOUNDWRIGHT_AGENT=codex BOUNDWRIGHT_STACK=java ./start.sh reviewer 136
   ./start.sh developer 123
   INSTANCE=2 ./start.sh chat
   RESUMED=1 ./start.sh reviewer 136
@@ -284,7 +314,15 @@ prepare_agent_env='
 # manifest that would drift.
 render_pod() {
     local out="$1" extra="${2:-}"
-    sed -e "s|^  name: $base_pod\$|  name: $pod|" "$dir/pod.yaml" >"$out"
+    sed -e "s|^  name: agent-pi-dotnet\$|  name: $pod|" \
+        -e "s|app.kubernetes.io/name: agent-pi-dotnet-example|app.kubernetes.io/name: ${base_pod}-example|" \
+        "$dir/pod.yaml" >"$out"
+    local selected_image
+    selected_image="$(bw_runtime_image)"
+    awk -v image="$selected_image" '
+        !replaced && $1 == "image:" { $0 = "        image: " image; replaced = 1 }
+        { print }
+    ' "$out" >"$out.tmp" && mv "$out.tmp" "$out"
     # A reference that named a repository overrides whatever pod.yaml holds. Three values, because the clone,
     # `gh`, and `git push` each resolve the repository independently.
     if [[ -n "${TASK_REPO:-}" ]]; then
@@ -307,6 +345,10 @@ render_pod() {
     fi
     if ! grep -qx "  name: $pod" "$out"; then
         echo "render failed: pod name not replaced in $out" >&2
+        exit 1
+    fi
+    if ! grep -q "^[[:space:]]*image: $selected_image$" "$out"; then
+        echo "render failed: selected image was not written" >&2
         exit 1
     fi
 }
@@ -380,11 +422,15 @@ case "$mode" in
     debug)
         apply_interactive
         exec kubectl --context "$context" exec -it "$pod" -- \
-            env "FORGE_FLEET_PREAMBLE=$prepare_agent_env" bash -lc '
+            env "BOUNDWRIGHT_AGENT=$BOUNDWRIGHT_AGENT" "FORGE_FLEET_PREAMBLE=$prepare_agent_env" bash -lc '
                 eval "$FORGE_FLEET_PREAMBLE"
                 echo "PI_CODING_AGENT_DIR=${PI_CODING_AGENT_DIR:-<unset>}"
                 echo "gh: $(gh auth status 2>&1 | grep -m1 -i "logged in" || echo "not logged in")"
-                echo "try: pi --print \"Reply only: OK\""
+                if [[ "${BOUNDWRIGHT_AGENT:-pi}" == codex ]]; then
+                    echo 'try: codex --sandbox workspace-write --ask-for-approval on-request'
+                else
+                    echo 'try: pi --print "Reply only: OK"'
+                fi
                 exec bash -i
             '
         ;;
@@ -398,13 +444,20 @@ case "$mode" in
         term="${TERM:-xterm-256color}"
         case "$term" in dumb) term=xterm-256color ;; esac
         exec kubectl --context "$context" exec -it "$pod" -- \
-            env "TERM=$term" "FORGE_FLEET_PREAMBLE=$prepare_agent_env" bash -lc '
+            env "TERM=$term" "BOUNDWRIGHT_AGENT=$BOUNDWRIGHT_AGENT" "FORGE_FLEET_PREAMBLE=$prepare_agent_env" bash -lc '
                 eval "$FORGE_FLEET_PREAMBLE"
                 cd /workspace
+                if [[ "${BOUNDWRIGHT_AGENT:-pi}" == codex ]]; then
+                    exec codex --sandbox workspace-write --ask-for-approval on-request "$@"
+                fi
                 exec pi --no-approve "$@"
             ' bash "$@"
         ;;
     rpc)
+        if [[ "$BOUNDWRIGHT_AGENT" != pi ]]; then
+            echo "rpc is Pi-specific; use chat or a task mode with --agent codex" >&2
+            exit 2
+        fi
         apply_interactive
         exec kubectl --context "$context" exec -i "$pod" -- \
             env "FORGE_FLEET_PREAMBLE=$prepare_agent_env" bash -lc '
@@ -614,6 +667,7 @@ case "$mode" in
         exec kubectl --context "$context" exec -it "$pod" -- \
             env "TERM=$term" "FORGE_FLEET_PREAMBLE=$prepare_agent_env" \
                 "TASK_ROLE=$role" "TASK_INTENT=$intent" "TASK_NUMBER=$number" \
+                "BOUNDWRIGHT_AGENT=$BOUNDWRIGHT_AGENT" "BOUNDWRIGHT_STACK=$BOUNDWRIGHT_STACK" \
                 "GH_REPO=$task_repo" "TASK_REPO=$task_repo" \
                 "TASK_FULL=$full" "TASK_RESUME=${RESUMED:-0}" "PI_EXTRA_ARGS=$extra_args" \
                 "BOUNDWRIGHT_REPLACE_CHECKOUT=$replace_checkout" \

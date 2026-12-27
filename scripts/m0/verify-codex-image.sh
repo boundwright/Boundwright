@@ -76,6 +76,7 @@ docker run --rm --entrypoint bash "$image_base" -c '
     test ! -w /usr/local/bin/codex
     test ! -w /usr/local/bin/verify-runtime
     test ! -w /usr/local/bin/verify-codex-capabilities
+    test ! -w /usr/local/bin/boundwright-entrypoint
     test ! -w /opt/boundwright/container-notes.md
 ' || fail "image-owned runtime files are writable by uid 10001"
 pass "runtime binary, probes, and container notes are not writable by the agent"
