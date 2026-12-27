@@ -198,11 +198,13 @@ meaning, and the attribution decision gets its own table:
   names a sender that may own nothing, and `Reason` is bounded by a closed `TelegramRefusalReason`
   constant in `Contracts` for the same reason `AuditDecisionReason` is code
   ([ADR-0034](0034-durable-audit-trail.md)).
-- **One decision, a closed set of reasons.** Every case is `Decision: Refused` and differs only by
-  `Reason` — `SenderNotAllowlisted`, `NoOwnedProject`, `SenderDoesNotOwnProject`, or
-  `ChatProjectUnbound` (defined under "The sender, the chat, and the project") — and each writes
-  exactly one row ([#97](https://github.com/boundwright/Boundwright/issues/97)). The set is closed in
-  `Contracts`, so a fifth outcome cannot be invented by the first writer that needs one.
+- **One decision, a closed set of reasons, chosen by one ordered check.** Every case is
+  `Decision: Refused`; the `Reason` is whichever of the four ordered checks fails first
+  (`SenderNotAllowlisted`, `NoOwnedProject`, `SenderDoesNotOwnProject`, `ChatProjectUnbound` — the
+  table under "The sender, the chat, and the project"), and each writes exactly one row
+  ([#97](https://github.com/boundwright/Boundwright/issues/97)). The set is closed in `Contracts`, so a
+  fifth outcome cannot be invented by the first writer that needs one, and the order is stated in one
+  place so a caller that satisfies two checks cannot produce a different reason than the record says.
 - **The sender is told nothing usable.** No reply, no error text, no distinguishable timing: #80
   asserts the sender sees nothing, so the row — not the chat — is the only evidence. That is what stops
   the bot becoming a probe for which numeric ids exist.
@@ -242,14 +244,28 @@ Three mappings, three different lifetimes:
   repository URL, and branch; the sender confirms; the task is created.
 
   The rule that keeps this inside [§9.1](../../SPEC.md#91-command-authorization-and-precedence) and
-  [§11.4](../../SPEC.md#114-message-trust): **the interpreter proposes and the binding disposes.** A
-  proposal is filed only when **both** hold, and each failure has its own reason:
+  [§11.4](../../SPEC.md#114-message-trust): **the interpreter proposes and the binding disposes.** Four
+  checks run **in this order, and the first failure decides** — one refusal, one reason, one row. The
+  order is part of the contract, not an implementation detail, because three of the four can be true of
+  one request and [#97](https://github.com/boundwright/Boundwright/issues/97) asserts a single reason
+  per case:
 
-  1. the proposed project is one the resolved sender owns — otherwise `Refused(SenderDoesNotOwnProject)`;
-  2. this chat has a binding for that project — otherwise `Refused(ChatProjectUnbound)`.
+  1. **Identity.** The numeric id is in the allowlist — otherwise `Refused(SenderNotAllowlisted)`.
+  2. **Capacity to propose.** The resolved actor owns at least one project — otherwise
+     `Refused(NoOwnedProject)`. This precedes any judgement of the proposal, because an actor who owns
+     nothing cannot produce one the platform would ever accept.
+  3. **Ownership of the target.** The proposed project is one the sender owns — otherwise
+     `Refused(SenderDoesNotOwnProject)`.
+  4. **The chat's binding.** This chat has a binding for that project — otherwise
+     `Refused(ChatProjectUnbound)`.
 
-  The confirm is the authority, and the capability gate still runs on the submit: a confirmation is
-  not a capability.
+  Check 3 precedes check 4 deliberately: a sender who does not own a project is refused for that reason
+  and never learns whether this chat is bound to it, so the two reasons together cannot be used to
+  enumerate a chat's bindings ([§16.10](../../SPEC.md#1610-telegram-and-ui), "forwarded message text is
+  not authority to command").
+
+  Only after all four does a card exist. The confirm is the authority, and the capability gate still
+  runs on the submit: a confirmation is not a capability.
 
   A chat is **not** where tenancy is decided. Two people in one group chat may own different projects,
   so one chat may hold several bindings and each sender's instruction lands in a project that sender
@@ -257,16 +273,17 @@ Three mappings, three different lifetimes:
   chat. A group chat therefore shares a conversation, never an ownership, and adding a project to a
   chat is a configuration edit rather than an implicit grant.
 
-There is no default project for a chat, and nothing is inferred from "the only binding that exists":
-a proposal is against a project this chat is bound to, or it is refused. The unbound cases are
-**refused and recorded**, never defaulted:
+There is no default project for a chat, and nothing is inferred from "the only binding that exists",
+so every one of the four checks is a refusal rather than a substitution — including the last, where the
+temptation is to file against the project the chat *is* bound to instead ([§16.3](../../SPEC.md#163-steering-modes)).
+Each writes one row and the sender sees nothing:
 
-- An unknown numeric id: `Refused(SenderNotAllowlisted)`, one refusal row, and the sender sees nothing.
-- A sender whose actor owns no project: `Refused(NoOwnedProject)`, one refusal row.
-- A proposal naming a project the sender does not own: `Refused(SenderDoesNotOwnProject)`, one row.
-- A proposal naming a project this chat is not bound to, including a project the sender owns elsewhere:
-  `Refused(ChatProjectUnbound)`, one row, and no card — so the binding is a refusal rather than a
-  silent substitution of the project that *is* bound ([§16.3](../../SPEC.md#163-steering-modes)).
+| Check that failed | Reason | Case |
+| --- | --- | --- |
+| 1 | `SenderNotAllowlisted` | an unknown numeric id |
+| 2 | `NoOwnedProject` | the sender's actor owns no project, whatever the proposal names |
+| 3 | `SenderDoesNotOwnProject` | a proposal naming a project the sender does not own |
+| 4 | `ChatProjectUnbound` | a project the sender owns but this chat has no binding for |
 
 This is the same refusal-not-default rule [ADR-0030](0030-project-binding-and-scoped-run-reads.md)
 states for a token, and it is what [#97](https://github.com/boundwright/Boundwright/issues/97) asserts
