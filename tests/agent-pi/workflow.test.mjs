@@ -467,7 +467,12 @@ test('a base change before the previous review keeps it applicable; a later one 
     // A base change after it means the change targets something else than what was reviewed.
     const after = runWith('2026-01-06T09:00:00Z');
     assert.match(after, /\*\*full review \(the base branch became/);
-    assert.match(after, /after the previous review at 2026-01-05T12:00:00Z/);
+    assert.match(after, /at or after the previous review at 2026-01-05T12:00:00Z/);
+    // Both timestamps are second-resolution, so an equal instant cannot be ordered. The retarget is what the
+    // incremental pass cannot see, so equality is treated as after and falls back to a full review.
+    const sameSecond = runWith(reviewedAt);
+    assert.match(sameSecond, /\*\*full review \(the base branch became/);
+    assert.match(sameSecond, /at or after the previous review at 2026-01-05T12:00:00Z/);
 });
 
 test('an unreadable base history is a stated reason to review fully, not a guess', (t) => {

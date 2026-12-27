@@ -292,8 +292,12 @@ review_scope_problem() {
         echo "the pull request's base history could not be read, so a base change since the review cannot be ruled out"
         return 0
     fi
-    if [[ -n "$base_changed_at" && -n "$reviewed_at" && "$base_changed_at" > "$reviewed_at" ]]; then
-        echo "the base branch became \`$current_base\` at $base_changed_at, after the previous review at $reviewed_at"
+    # An equal instant is treated as after the review: both timestamps are second-resolution, so an event
+    # and a submission in the same second cannot be ordered, and the retarget is exactly what the
+    # incremental pass cannot see. Only a base change strictly before the review keeps it applicable.
+    if [[ -n "$base_changed_at" && -n "$reviewed_at" ]] &&
+        [[ "$base_changed_at" > "$reviewed_at" || "$base_changed_at" == "$reviewed_at" ]]; then
+        echo "the base branch became \`$current_base\` at $base_changed_at, at or after the previous review at $reviewed_at"
         return 0
     fi
 

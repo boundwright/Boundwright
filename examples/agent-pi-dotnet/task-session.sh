@@ -10,7 +10,8 @@
 #   4. Pi is started with `--append-system-prompt` (keeping its own prompt and its own tool guidance)
 #      and the task file as the first user message.
 #
-# Nothing here writes to the checkout. `git status` after a session shows only what the model did.
+# Nothing here writes to the checkout, except a consented `BOUNDWRIGHT_REPLACE_CHECKOUT=1` replacement,
+# which deletes it and clones the task's repository. `git status` otherwise shows only what the model did.
 #
 # Environment:
 #   TASK_ROLE      developer | reviewer
@@ -25,7 +26,9 @@
 set -euo pipefail
 
 if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
-    sed -n '2,24p' "$0" | sed 's/^# \?//'
+    # The comment block, derived rather than a hand-maintained line range: a range that was widened once
+    # carried `set -euo pipefail` into the help. `$d` drops the first non-comment line that ends the range.
+    sed -n '2,/^[^#]/p' "$0" | sed 's/^# \?//; $d'
     exit 0
 fi
 
@@ -52,7 +55,8 @@ mkdir -p "$workspace"
 cd "$workspace"
 
 # The checkout is the container's, not the host's. Clone once, reuse afterwards: an existing .git
-# may hold the previous round's work, and re-cloning would throw it away.
+# may hold the previous round's work, and re-cloning would throw it away — unless the task names another
+# repository and the operator consented to replacing it.
 #
 # The flags are an array, not one `${VAR:+...}` expansion inside quotes: a quoted expansion is a single
 # word, so `--branch main --single-branch` would reach git as one unknown option.
