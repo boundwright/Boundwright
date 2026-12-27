@@ -53,6 +53,7 @@ RUN set -eu; \
     cosign_bin="cosign-linux-${TARGETARCH}"; \
     cosign_base="https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}"; \
     curl -fsSL -o "/tmp/${cosign_bin}" "${cosign_base}/${cosign_bin}"; \
+    chmod 0755 "/tmp/${cosign_bin}"; \
     curl -fsSL -o /tmp/cosign_checksums.txt "${cosign_base}/cosign_checksums.txt"; \
     curl -fsSL -o /tmp/cosign_checksums.txt.sigstore.json "${cosign_base}/cosign_checksums.txt.sigstore.json"; \
     /tmp/${cosign_bin} verify-blob /tmp/cosign_checksums.txt \
