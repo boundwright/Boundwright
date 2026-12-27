@@ -121,6 +121,50 @@ for entry in "${charts[@]}"; do
   fi
 done
 
+# ---------------------------------------------------------------------------------------------------------------------
+# The example Pods. `examples/agent-pi-dotnet/pod.yaml` names the agent image by digest so a run reproduces the same
+# bytes, and a stale pin silently costs the behaviour the digest was chosen for: the pin that predated
+# `container-notes.md` made every session write its own copy of the same warning, with nothing reporting it. The chart
+# check above did not look here, so the pin only moved when someone remembered.
+#
+# Reported, not failed, without --strict: the digest moves on every image publish, and a check that fails on `main`
+# after an unrelated merge would be switched off within a week.
+# ---------------------------------------------------------------------------------------------------------------------
+echo
+echo "Boundwright image digests pinned by the example Pods:"
+
+examples_stale=0
+for pod in "$repo_root"/examples/*/pod.yaml; do
+  [[ -f "$pod" ]] || continue
+  rel="${pod#"$repo_root"/}"
+  while IFS=' ' read -r image repository digest; do
+    [[ -n "$repository" && -n "$digest" ]] || continue
+    local_tag="${repository##*/}"
+    published="$(docker buildx imagetools inspect "${repository}:latest" 2>/dev/null |
+      sed -n 's/^Digest: *//p' | head -1 || true)"
+    if [[ -z "$published" ]]; then
+      echo "  SKIP  ${rel}: could not read ${local_tag}:latest (no registry access?)"
+    elif [[ "sha256:${digest#sha256:}" == "$published" ]]; then
+      echo "  OK    ${rel}: ${local_tag}@${digest:0:19}…"
+    else
+      echo "  STALE ${rel}: ${local_tag}@${digest:0:19}… but :latest is ${published:0:19}…"
+      examples_stale=$((examples_stale + 1))
+    fi
+  done < <(grep -oE 'image: *[a-z0-9./-]+@sha256:[a-f0-9]+' "$pod" |
+    sed -E 's/^image: *//' |
+    # `ref` is `registry/owner/repo@sha256:…`; the repository is everything before the `@`, which is what a
+    # registry lookup needs. Splitting on `/` would drop the tag-less last segment.
+    awk -F@ '{ print $0, $1, $2 }')
+done
+
+if [[ "$examples_stale" -gt 0 ]]; then
+  echo
+  echo "${examples_stale} example Pod digest(s) are behind :latest; re-pin deliberately after verifying the new image"
+  if [[ "$strict" == true ]]; then
+    stale=$((stale + examples_stale))
+  fi
+fi
+
 if [[ "$unpinned" -gt 0 ]]; then
   echo
   echo "${unpinned} chart image(s) are tag-pinned; set the published digest before a release install"
