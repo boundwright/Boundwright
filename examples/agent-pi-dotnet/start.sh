@@ -85,6 +85,22 @@ remove_task_state() {
     [ "$found" = 1 ] || echo "no prepared state for #$number"
 }
 
+# tar_helpers writes the helpers and prompts to stdout as a tar stream.
+#
+# A function so the Python one-liner stays out of the middle of a shell pipeline, where a quoting slip is
+# silent. `argv` is passed positionally rather than interpolated, so a path with a space is safe.
+tar_helpers() {
+    # `mode="w|"`, not `"w"`: standard output is a pipe, and the seekable mode calls `tell()` on it and
+    # fails with "Illegal seek". The `|` form streams and needs no seeking.
+    python3 -c '
+import sys, tarfile
+root, names = sys.argv[1], sys.argv[2:]
+with tarfile.open(fileobj=sys.stdout.buffer, mode="w|") as archive:
+    for name in names:
+        archive.add(root + "/" + name, arcname=name)
+' "$dir" start.sh check.sh pi-context.sh pi-task.sh task-session.sh prompts
+}
+
 # ensure_container_notes: make sure Pi will see the container's limits in this pod.
 #
 # The image writes them as <agent-dir>/AGENTS.md, which Pi loads as a context file for every working
@@ -527,11 +543,16 @@ case "$mode" in
         ensure_container_notes
         # `prompts/` rides along: `pi-context.sh` copies from it, and a prompt left behind on the host
         # would make the session start with no instructions at all.
-        tar -C "$dir" -cf - start.sh check.sh pi-context.sh pi-task.sh task-session.sh prompts \
-            | kube exec -i "$pod" -- tar -C /tmp -xf - || {
-                echo "copying the task helpers into the pod failed" >&2
-                exit 1
-            }
+        #
+        # Written by Python's `tarfile`, not `tar`. macOS tags every file with `com.apple.provenance`, a
+        # kernel-set extended attribute that `xattr -cr` cannot remove and bsdtar has no switch to skip;
+        # it is encoded in a header the container's tar does not understand, so every start printed a dozen
+        # "Ignoring unknown extended header keyword" lines before the session began. Python writes no
+        # xattrs, and its output is an ordinary tar stream.
+        tar_helpers | kube exec -i "$pod" -- tar -C /tmp -xf - || {
+            echo "copying the task helpers into the pod failed" >&2
+            exit 1
+        }
         kube exec "$pod" -- chmod 700 /tmp/start.sh /tmp/check.sh /tmp/pi-context.sh /tmp/pi-task.sh /tmp/task-session.sh
         kube exec "$pod" -- chmod -R a+rX /tmp/prompts
         # One stable name for the container's validation, available in every mode — `chat` included. It is a
