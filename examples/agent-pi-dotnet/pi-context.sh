@@ -3,8 +3,10 @@
 # checkout. Two files: what this container can and cannot do (shared), then what the selected role
 # does (developer, or reviewer for review/fix/re-review).
 #
-# Pi 1.8.0 accepts `--append-system-prompt <text|path>` and repeats it, and reads the file when the
-# argument is an existing path (verified against the pinned release, dist/core/resource-loader.js).
+# Pi accepts `--append-system-prompt <text|path>` and repeats it, joining the parts, and reads the file
+# when the argument is an existing path. Verified against the pinned release (1.12.0,
+# dist/core/agent-session.js and resource-loader.js) rather than assumed, because a version that changed
+# this would silently start the session with none of these instructions.
 # Appending keeps Pi's own system prompt — its tool guidance and its security framing — intact; the
 # repository's AGENTS.md still arrives through Pi's context-file discovery, so it is not restated here.
 #

@@ -38,16 +38,15 @@ spec:
       # A digest you have not pulled yet is fetched regardless of the policy. Do not switch to
       # `:latest`, which can be re-pointed: kubelet would keep the stale local copy under
       # `IfNotPresent`, and the example would stop matching the file it is described by.
-      # Index digest of `main` at eba5122 (Agent images run 52033950163). It carries
+      # Index digest of `main` at dc7f70a (Agent images run 52037071290). It carries
       # PI_CONTEXT_WINDOW/PI_MAX_OUTPUT_TOKENS below; an older digest accepts neither and would
       # fall back to Pi's 128000/16384 defaults while the env lines looked like they applied.
       #
-      # It also carries /opt/boundwright/container-notes.md, which the entrypoint installs as
-      # <agent-dir>/AGENTS.md so Pi warns about the absent Docker daemon and database in *every*
-      # repository. An older digest has no such file, and the task modes and `chat` then write the
-      # same facts themselves — correct, but a second copy of the wording. Verified before pinning:
-      # the file is present in this digest and `pi --version` is the pinned 1.8.0.
-      image: ghcr.io/boundwright/boundwright/agent-pi-dotnet@sha256:88332f2b5b738585e46bbb14ddf961a8a925692bf39090afd14e34b343051c1b
+      # It carries /opt/boundwright/container-notes.md, which the entrypoint installs as
+      # <agent-dir>/AGENTS.md so Pi warns about the absent Docker daemon and database in every
+      # repository, and the `safe.directory` call that lets git read a volume-owned checkout. Both
+      # were verified in this digest rather than inferred from the tag moving.
+      image: ghcr.io/boundwright/boundwright/agent-pi-dotnet@sha256:991527e3c410aee98df8d97b1cec2854fa6fcb0669aac69372e8264a36e3e8ee
       imagePullPolicy: IfNotPresent
       # Through the entrypoint, so what is exercised is the image's own start-time contract:
       # config resolution, key scrubbing, git identity, and --no-approve.

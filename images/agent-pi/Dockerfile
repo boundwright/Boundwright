@@ -34,7 +34,7 @@
 ARG NODE_IMAGE=node@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
 # Exact version, never a range: issue #95 requires `pi --version` to equal the version named here,
 # so a floating dependency cannot ship silently. Pi is MIT (@earendil-works/pi-coding-agent).
-ARG PI_VERSION=1.8.0
+ARG PI_VERSION=1.12.0
 
 # The Boundwright agent app is first-party and pinned to this source tree. One package carries two roles that run in
 # different processes: the loopback bridge that is Pi's parent (ADR-0045) and the steering extension Pi loads with `-e`
