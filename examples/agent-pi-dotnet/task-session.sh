@@ -294,10 +294,23 @@ task_args=(--role "$TASK_ROLE" --number "$TASK_NUMBER" --out "$state")
 # A developer session started from a pull request is a fix, not a first review.
 [[ "$TASK_INTENT" == "review" && "$TASK_ROLE" == "reviewer" ]] || task_args+=(--intent "$TASK_INTENT")
 
-prepared="$("$here/pi-task.sh" "${task_args[@]}")" || {
+# A revision mismatch is not "preparation failed": this script already fixed `TASK_REVIEW_SHA` and checked it
+# out, and a task file rendered from a newer head would describe one commit while the session builds another.
+# Falling back to role instructions there would start exactly the session the mismatch check exists to refuse,
+# so that exit code is re-raised rather than absorbed.
+prepared=""
+if prepared="$("$here/pi-task.sh" "${task_args[@]}")"; then
+    :
+else
+    status=$?
+    if (( status == 4 )); then
+        echo "refusing to start: the prepared task and this session's reviewed revision disagree." >&2
+        echo "               Start the session again once the push has settled." >&2
+        exit 4
+    fi
     echo "task preparation failed; starting with the role instructions only" >&2
     prepared=""
-}
+fi
 task_file=""
 if [[ -n "$prepared" ]]; then
     task_file="${prepared#TASK=}"

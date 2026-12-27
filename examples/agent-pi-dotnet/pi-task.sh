@@ -23,7 +23,8 @@
 #   ./pi-task.sh --role developer --intent fix --number 136 --out <dir>
 #   ./pi-task.sh --role reviewer  --intent re-review --number 136 --out <dir> [--full]
 #
-# Exit codes: 0 prepared, 2 usage, 3 the request could not be prepared (gh failed, no authentication).
+# Exit codes: 0 prepared, 2 usage, 3 the request could not be prepared (gh failed, no authentication),
+# 4 the pull request's head is not the revision the session fixed before preparation (`TASK_REVIEW_SHA`).
 set -euo pipefail
 
 # Bounds. A truncated list says so in the output, so a reader never mistakes it for completeness.
@@ -32,6 +33,13 @@ max_comments=6
 max_body_chars=6000
 max_review_chars=1500
 max_findings=40
+
+# How many times preparation re-reads the head when it disagrees with the revision the session fixed. A push
+# between the worktree and the task fetch is ordinary, and `gh` can answer from a stale view for a moment, so
+# one disagreement is not evidence; a head that stays different across the whole bound is.
+max_head_reads=3
+# Seconds between re-reads. Overridable so a test drives the race without waiting out the real backoff.
+head_reread_delay="${PI_HEAD_REREAD_DELAY:-2}"
 
 
 
@@ -363,18 +371,75 @@ git switch -c fix-$number $head_sha
 EOF
 }
 
+# read_gh_head prints the pull request's current `headRefOid`, or nothing when GitHub will not say.
+read_gh_head() {
+    gh pr view "$number" --json headRefOid --jq .headRefOid 2>/dev/null || true
+}
+
+# settled_head OBSERVED_HEAD: print the head every field below may name, or abort.
+#
+# `task-session.sh` fixed `TASK_REVIEW_SHA` and checked it out before this script ran. If GitHub now reports
+# another head, a push landed in between: rendering the newer head's changed files and instructions beside a
+# session that builds the older revision is the misreport this check exists to prevent. A single disagreement
+# is not proof — `gh` can answer from a stale view for a moment — so the head is re-read a bounded number of
+# times and the check succeeds only when it converges on the fixed revision.
+settled_head() {
+    local observed="$1"
+    if [[ -z "${TASK_REVIEW_SHA:-}" ]]; then
+        # The degraded, no-authenticated-`gh` case: there is no revision to check against, and saying so is
+        # the difference between "unverified" and "verified". It is not an error, because a session with the
+        # fetched pull ref only is still a defensible revision.
+        echo "note: TASK_REVIEW_SHA is unset, so the revision was not checked: this task describes whatever" >&2
+        echo "      head GitHub answered with. Treat its SHA as unverified, not as what the session builds." >&2
+        printf '%s' "$observed"
+        return 0
+    fi
+
+    local attempt current="$observed" reread
+    # The first observation plus up to `max_head_reads` re-reads, each compared before the next delay: a head
+    # that converges inside the bound is prepared, one that never does is refused.
+    for (( attempt = 0; attempt <= max_head_reads; attempt++ )); do
+        if [[ "$current" == "$TASK_REVIEW_SHA" ]]; then
+            printf '%s' "$current"
+            return 0
+        fi
+        (( attempt < max_head_reads )) || break
+        sleep "$head_reread_delay"
+        reread="$(read_gh_head)"
+        # An unreadable head leaves the last known value in place: silence is not agreement, and the loop then
+        # ends in the abort below rather than in a task that describes an unconfirmed revision.
+        [[ -n "$reread" ]] && current="$reread"
+    done
+
+    echo "ERROR: pull request #$number head is $current, but this session fixed $TASK_REVIEW_SHA." >&2
+    echo "       A push landed after the reviewed worktree was created, so the task text would describe one" >&2
+    echo "       revision while the session builds another. Wait for the push to settle, then start the" >&2
+    echo "       session again so the worktree and this text name the same head." >&2
+    exit 4
+}
+
 prepare_pull_request() {
     local pr="$out/data/pr.json" files="$out/data/pr-files.json"
     local fields=number,title,body,state,isDraft,baseRefName,headRefName,headRefOid,baseRefOid
     fields+=",additions,deletions,changedFiles,author,url,reviews,closingIssuesReferences"
     gh pr view "$number" --json "$fields" >"$pr" 2>/dev/null || fail "gh pr view $number returned an error"
-    gh pr view "$number" --json files >"$files" 2>/dev/null || echo '{"files":[]}' >"$files"
 
-    local base head head_sha base_sha
+    local base head head_sha base_sha head_note
     base="$(jq -r '.baseRefName' "$pr")"
     head="$(jq -r '.headRefName' "$pr")"
-    head_sha="$(jq -r '.headRefOid' "$pr")"
+    head_sha="$(settled_head "$(jq -r '.headRefOid' "$pr")")"
     base_sha="$(jq -r '.baseRefOid' "$pr")"
+    # The task text must not claim a revision was checked when nothing could check it. With a fixed SHA the
+    # line is exactly what it always was; without one it says so, matching the notice `settled_head` printed.
+    if [[ -n "${TASK_REVIEW_SHA:-}" ]]; then
+        head_note=' ← this revision, and no other'
+    else
+        head_note=' ← unverified: `TASK_REVIEW_SHA` is unset, so nothing confirmed this head'
+    fi
+
+    # Read after the head has settled, so the list describes the revision the task names rather than a newer
+    # commit that a push inserted between the metadata read and this one.
+    gh pr view "$number" --json files >"$files" 2>/dev/null || echo '{"files":[]}' >"$files"
 
     case "$intent" in
         fix) write_header "developer (fix)" "pull request #$number" ;;
@@ -386,7 +451,7 @@ prepare_pull_request() {
 ## Pull request #$number — $(jq -r '.title' "$pr")
 
 - Base: \`$base\` @ \`$base_sha\`
-- Head: \`$head\` @ \`$head_sha\` ← this revision, and no other
+- Head: \`$head\` @ \`$head_sha\`$head_note
 - Size: $(jq -r '.changedFiles' "$pr") file(s), +$(jq -r '.additions' "$pr")/−$(jq -r '.deletions' "$pr")
 - State: $(jq -r '.state' "$pr")$([[ "$(jq -r '.isDraft' "$pr")" == "true" ]] && echo " (draft)")
 - $(jq -r '.url' "$pr")

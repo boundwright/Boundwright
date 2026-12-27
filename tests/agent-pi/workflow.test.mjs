@@ -115,6 +115,37 @@ function installGh(box, fixtureDir) {
 
 const script = (name) => path.join(example, name);
 
+// headSequence BOX FIXTURE_DIR HEADS: a `gh` whose `--jq .headRefOid` answer walks HEADS, repeating the last
+// forever. Everything else is answered from the fixture as `ghStub` does. `pr.json` remains the answer to the
+// full `pr view`, which is the first head preparation observes; HEADS are the re-reads after it.
+function headSequence(box, fixtureDir, heads) {
+    const seq = path.join(box.root, 'head-sequence');
+    fs.writeFileSync(seq, `${heads.join('\n')}\n`);
+    fs.writeFileSync(path.join(box.bin, 'gh'), `#!/usr/bin/env bash
+case "$1 $2" in
+  "auth status") exit 0 ;;
+  "api user") echo reviewer-login ;;
+  "repo view") echo "boundwright/boundwright" ;;
+  "pr view")
+    case "$*" in
+      *"--jq .headRefOid"*|*"--jq"*headRefOid*)
+        next="$(head -1 "${seq}")"
+        rest="$(tail -n +2 "${seq}")"
+        [[ -n "$rest" ]] && printf '%s\\n' "$rest" > "${seq}"
+        printf '%s\\n' "$next" ;;
+      *"--json files"*) cat "${fixtureDir}/pr-files.json" ;;
+      *) cat "${fixtureDir}/pr.json" ;;
+    esac ;;
+  "issue view") case "$*" in *comments*) cat "${fixtureDir}/issue-comments.json" ;; *) cat "${fixtureDir}/issue.json" ;; esac ;;
+  *) case "$*" in
+       *"pulls/"*"/comments"*) cat "${fixtureDir}/review-comments.json" 2>/dev/null || echo "[]" ;;
+       *reviewThreads*) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]}}}}}' ;;
+       *BASE_REF_CHANGED_EVENT*) echo '{"data":{"repository":{"pullRequest":{"timelineItems":{"nodes":[]}}}}}' ;;
+       *) echo '[]' ;;
+     esac ;;
+esac`, { mode: 0o755 });
+}
+
 // A `gh` that answers the queries the workflow makes, from a fixture directory. Anything else is
 // an error, so a query the workflow adds without a test fails loudly instead of silently returning "".
 function ghStub(fixtureDir) {
@@ -378,6 +409,120 @@ test('reviewer preparation names the exact head SHA and does not preload the dif
     // The diff is a command, not a payload: preloading it is the cost the workflow exists to remove.
     assert.match(task, /gh pr diff 136/);
     assert.doesNotMatch(task, /^\+.*\bdiff --git\b/m);
+});
+
+test('a stable head prepares exactly as before: one head read, no check notice', (t) => {
+    // The regression guard for the revision check: with `TASK_REVIEW_SHA` equal to the fixture's head there is
+    // nothing to converge on, so the second test's new prompt text must not appear and the task is unchanged.
+    const box = sandbox(t);
+    const dir = fixture({ 'pr.json': pullFixture(box), 'pr-files.json': files });
+    installGh(box, dir);
+    const head = JSON.parse(fs.readFileSync(path.join(dir, 'pr.json'), 'utf8')).headRefOid;
+    const out = path.join(box.root, 'task');
+
+    const result = run(box, script('pi-task.sh'), ['--role', 'reviewer', '--number', '136', '--out', out], {
+        TASK_REVIEW_SHA: head,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.doesNotMatch(result.stderr, /revision was not checked|unverified/);
+
+    const task = fs.readFileSync(path.join(out, 'task.md'), 'utf8');
+    assert.match(task, new RegExp(`Head: \`issue-81-dev-review-loop\` @ \`${head}\` ← this revision, and no other`));
+    assert.match(task, /src\/A\.cs/);
+});
+
+test('an unset TASK_REVIEW_SHA is a stated degraded notice, not an implied check', (t) => {
+    const box = sandbox(t);
+    const dir = fixture({ 'pr.json': pullFixture(box), 'pr-files.json': files });
+    installGh(box, dir);
+    const head = JSON.parse(fs.readFileSync(path.join(dir, 'pr.json'), 'utf8')).headRefOid;
+    const out = path.join(box.root, 'task');
+
+    // No `TASK_REVIEW_SHA` in the environment at all, which is the no-authenticated-`gh` session shape.
+    const env = { ...box.env };
+    delete env.TASK_REVIEW_SHA;
+    const result = spawnSync(script('pi-task.sh'), ['--role', 'reviewer', '--number', '136', '--out', out], {
+        cwd: box.root, env, encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stderr, /TASK_REVIEW_SHA is unset, so the revision was not checked/);
+
+    const task = fs.readFileSync(path.join(out, 'task.md'), 'utf8');
+    // The head is still named — it is the best available — but with the notice that nothing confirmed it.
+    assert.match(task, new RegExp(`@ \`${head}\` ← unverified`));
+    assert.doesNotMatch(task, /this revision, and no other/);
+});
+
+test('a head that moves after the worktree is created refuses rather than preparing the newer one', (t) => {
+    const box = sandbox(t);
+    const head = preparePullRef(box);
+    // GitHub names a newer head than the one this session fixed: the push landed after the worktree was
+    // checked out, and it never converges back inside the bound.
+    const newer = 'e'.repeat(40);
+    const dir = fixture({ 'pr.json': pullRequest({ headRefOid: newer }), 'pr-files.json': files });
+    headSequence(box, dir, [newer]);
+    const out = path.join(box.root, 'task');
+
+    const result = run(box, script('pi-task.sh'), ['--role', 'reviewer', '--number', '136', '--out', out], {
+        TASK_REVIEW_SHA: head,
+        PI_HEAD_REREAD_DELAY: '0',
+    });
+    assert.equal(result.status, 4, result.stderr);
+    // The operator gets both SHAs and what to do about them.
+    assert.match(result.stderr, new RegExp(`head is ${newer}`));
+    assert.match(result.stderr, new RegExp(`this session fixed ${head}`));
+    assert.match(result.stderr, /Wait for the push to settle/);
+    // Nothing was rendered, so no session can review the newer head while building the older revision.
+    assert.equal(fs.readFileSync(path.join(out, 'task.md'), 'utf8'), '');
+});
+
+test('a head that settles back on the fixed revision prepares that revision', (t) => {
+    // A push between the worktree and the fetch is ordinary, and `gh` can answer from a stale view. One
+    // disagreement followed by agreement is convergence, not a mismatch.
+    const box = sandbox(t);
+    const head = preparePullRef(box);
+    const stale = 'e'.repeat(40);
+    const dir = fixture({ 'pr.json': pullRequest({ headRefOid: stale }), 'pr-files.json': files });
+    headSequence(box, dir, [stale, 'f'.repeat(40), head]);
+    const out = path.join(box.root, 'task');
+
+    const result = run(box, script('pi-task.sh'), ['--role', 'reviewer', '--number', '136', '--out', out], {
+        TASK_REVIEW_SHA: head,
+        PI_HEAD_REREAD_DELAY: '0',
+    });
+    assert.equal(result.status, 0, result.stderr);
+
+    const task = fs.readFileSync(path.join(out, 'task.md'), 'utf8');
+    // Every field names the one revision: the header, and the mode that binds the review to it.
+    assert.match(task, new RegExp(`@ \`${head}\` ← this revision, and no other`));
+    assert.doesNotMatch(task, /e{40}|f{40}/, 'a superseded head leaked into the task');
+});
+
+test('a mid-preparation head change is a refusal in the session launcher, not a role-only fallback', (t) => {
+    // `task-session.sh` fixed `TASK_REVIEW_SHA` and checked it out. Absorbing the mismatch into "preparation
+    // failed; starting with the role instructions only" would start a session whose task text describes a
+    // different revision — the failure the check exists to prevent.
+    const box = sandbox(t, { pi: 'printf "%s\\n" "$@" > "@ARGV@"' });
+    const head = preparePullRef(box);
+    const newer = 'e'.repeat(40);
+    // The launcher's own head read answers `head`, which agrees with the fetched pull ref, so it fixes that
+    // revision and checks it out. By the time preparation asks, the branch has moved to `newer`.
+    const dir = fixture({ 'pr.json': pullRequest({ headRefOid: newer, baseRefOid: spawnSync('git', ['-C', box.workspace, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim() }), 'pr-files.json': files });
+    headSequence(box, dir, [head, newer]);
+
+    const result = run(box, script('task-session.sh'), [], {
+        WORKSPACE_DIR: box.workspace,
+        SESSION_ROOT: path.join(box.root, 's'),
+        TASK_ROLE: 'reviewer',
+        TASK_INTENT: 'review',
+        TASK_NUMBER: '136',
+        PI_HEAD_REREAD_DELAY: '0',
+    });
+    assert.equal(result.status, 4, result.stderr);
+    assert.doesNotMatch(result.stderr, /starting with the role instructions only/);
+    assert.match(result.stderr, /the prepared task and this session's reviewed revision disagree/);
+    // And Pi never started.
+    assert.equal(fs.existsSync(box.recorder), false);
 });
 
 test('a first review is not incremental, and an ancestor SHA is', (t) => {
