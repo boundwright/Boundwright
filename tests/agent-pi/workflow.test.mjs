@@ -999,6 +999,9 @@ test('a consented replacement deletes the other checkout and clones the task rep
     spawnSync('git', ['-C', staging, 'add', '.'], { env });
     spawnSync('git', ['-C', staging, 'commit', '-q', '-m', 'base'], { env });
     spawnSync('git', ['-C', staging, 'push', '-q', 'origin', 'HEAD:refs/heads/main'], { env });
+    // The bare remote's own HEAD can still point at `master`, which would leave the clone's worktree empty
+    // rather than failing loudly. Point it at the branch this test pushed.
+    spawnSync('git', ['-C', remote, 'symbolic-ref', 'HEAD', 'refs/heads/main']);
 
     // The Pod already holds another repository; the marker is the work the replacement must not keep.
     spawnSync('git', ['-C', box.workspace, 'remote', 'add', 'origin', 'https://github.com/other/project.git']);
