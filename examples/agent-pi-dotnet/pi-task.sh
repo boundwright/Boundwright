@@ -33,6 +33,11 @@ max_comments=6
 max_body_chars=6000
 max_review_chars=1500
 max_findings=40
+# Review threads are paginated 100 at a time. A pull request that accumulates threads over several review
+# rounds exceeds one page, and a single page is how the work list silently lost findings. The bound is a
+# refusal to page forever, not a context bound: hitting it is reported as incomplete coverage.
+max_thread_pages=20
+max_replies=3
 
 # How many times preparation re-reads the head when it disagrees with the revision the session fixed. A push
 # between the worktree and the task fetch is ordinary, and `gh` can answer from a stale view for a moment, so
@@ -237,29 +242,190 @@ repo_slug() {
     esac
 }
 
-# unresolved_findings prints the number of open review threads, or nothing when GitHub will not say. Resolved
-# state exists only in GraphQL — the REST comment view does not carry it — and the count is asked for rather
-# than the bodies, so the eligibility check costs one small query.
-unresolved_findings() {
-    local slug
+# fetch_review_threads OUT: page GraphQL `reviewThreads` into OUT and print a one-line outcome.
+#
+# One source for the count and the rendered list, because two queries could disagree: the incremental
+# decision counts unresolved threads, and the fix or re-review works them. Resolved state, outdated state,
+# and resolution only exist here — the REST comment view carries none of them — so the REST fetch is gone.
+# A failed page is *incomplete coverage*, never an empty list: a fixer who reads a failure as "no findings"
+# stops early, which is worse than a loud gap. Printed outcomes:
+#   complete:N                 every page read, N threads in total
+#   incomplete:PAGE:ERR        page PAGE failed (ERR is the first line gh printed)
+#   truncated:N                the page bound was hit after N threads; coverage is partial
+fetch_review_threads() {
+    local out="$1" slug owner repo
     slug="$(repo_slug)"
-    [[ -n "$slug" ]] || return 0
-    local owner="${slug%%/*}" repo="${slug##*/}"
-    gh api graphql \
-        -f query='query($owner: String!, $repo: String!, $number: Int!) {
-            repository(owner: $owner, name: $repo) {
-              pullRequest(number: $number) { reviewThreads(first: 100) { nodes { isResolved } } }
-            }
-          }' \
-        -F owner="$owner" -F repo="$repo" -F number="$number" 2>/dev/null |
-        jq -r '[.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)] | length' 2>/dev/null || true
+    : >"$out"
+    if [[ -z "$slug" ]]; then
+        printf 'incomplete:0:the repository could not be resolved'
+        return 0
+    fi
+    owner="${slug%%/*}"
+    repo="${slug##*/}"
+
+    local cursor="" page=1 total=0 json err
+    while (( page <= max_thread_pages )); do
+        # `cursor` is empty on the first page; GraphQL takes null there, and a repeated `--field` would
+        # otherwise send an empty string GitHub rejects.
+        local -a cursor_args=()
+        [[ -n "$cursor" ]] && cursor_args=(-f cursor="$cursor")
+
+        if ! json="$(gh api graphql \
+            -f query='query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
+                repository(owner: $owner, name: $repo) {
+                  pullRequest(number: $number) {
+                    reviewThreads(first: 100, after: $cursor) {
+                      pageInfo { hasNextPage endCursor }
+                      nodes {
+                        id isResolved isOutdated path line originalLine
+                        comments(first: 10) {
+                          nodes {
+                            author { login }
+                            body
+                            createdAt
+                            originalCommit { oid }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }' \
+            -F owner="$owner" -F repo="$repo" -F number="$number" ${cursor_args[@]+"${cursor_args[@]}"} 2>&1)"; then
+            err="$(head -1 <<<"$json")"
+            printf 'incomplete:%s:%s' "$page" "${err:-gh api graphql failed}"
+            return 0
+        fi
+
+        # A GraphQL error can arrive with HTTP 200. Treating it as a page with no threads is the same silent
+        # truncation as a transport failure, so it is reported the same way.
+        if ! err="$(jq -r '(.errors // [])[0].message // empty' <<<"$json" 2>/dev/null)"; then
+            printf 'incomplete:%s:the response was not JSON' "$page"
+            return 0
+        fi
+        if [[ -n "$err" ]]; then
+            printf 'incomplete:%s:%s' "$page" "$err"
+            return 0
+        fi
+
+        jq -c '.data.repository.pullRequest.reviewThreads.nodes // []' <<<"$json" >>"$out" || true
+        total=$(( total + $(jq -r 'length' <<<"$(tail -1 "$out")") ))
+
+        local has_next
+        has_next="$(jq -r '.data.repository.pullRequest.reviewThreads.pageInfo.hasNextPage // false' <<<"$json")"
+        cursor="$(jq -r '.data.repository.pullRequest.reviewThreads.pageInfo.endCursor // empty' <<<"$json")"
+        if [[ "$has_next" != "true" ]] || [[ -z "$cursor" ]]; then
+            printf 'complete:%s' "$total"
+            return 0
+        fi
+        page=$(( page + 1 ))
+    done
+
+    printf 'truncated:%s' "$total"
 }
 
-# review_scope_problem PR_JSON PREVIOUS_SHA BASE_SHA prints one line explaining why an incremental pass is
-# not applicable, and nothing when it is. Ancestry is necessary but not sufficient: the review must still
-# describe the same change.
+# threads_as_array FILE: fold the one-array-per-page lines `fetch_review_threads` wrote into one array.
+threads_as_array() {
+    jq -s 'map(.[])' "$1" 2>/dev/null || echo '[]'
+}
+
+# render_findings THREADS OUTCOME: print the actionable list from the paginated fetch.
+#
+# The three states are distinct on purpose. `complete:0` is a clean pull request; `complete:N` is a list;
+# `incomplete:*` and `truncated:*` are a *gap*, and a fixer who reads a gap as "no findings" stops early —
+# the failure this section exists to prevent. Resolved threads are summarized by count because the work list
+# is the open ones; their bodies stay in THREADS, which lives in the session's data directory, outside the
+# checkout.
+render_findings() {
+    local threads="$1" outcome="$2" json total unresolved resolved
+    [[ -f "$threads" ]] || : >"$threads"
+    json="$(threads_as_array "$threads")"
+    total="$(jq -r 'length' <<<"$json" 2>/dev/null || echo 0)"
+    unresolved="$(jq -r '[.[] | select(.isResolved | not)] | length' <<<"$json" 2>/dev/null || echo 0)"
+    resolved="$(jq -r '[.[] | select(.isResolved)] | length' <<<"$json" 2>/dev/null || echo 0)"
+
+    case "$outcome" in
+        incomplete:*)
+            cat <<EOF
+**Coverage is INCOMPLETE.** The review threads could not be read (${outcome#incomplete:}). Do not read
+this as "no findings": every finding is unknown. \`$threads\` holds whatever was retrieved, nothing more.
+Re-run preparation before working this list, or inspect the review bodies above and treat each as a claim.
+
+EOF
+            # Retrieved threads are still rendered below — a partial list is more useful than none, as long
+            # as the gap above says it is partial.
+            ;;
+        truncated:*)
+            cat <<EOF
+**Coverage is PARTIAL.** Paging stopped at the $max_thread_pages-page bound after ${outcome#truncated:}
+thread(s); older threads were not retrieved. \`$threads\` holds every retrieved thread. Say that the list
+is partial in the report.
+
+EOF
+            ;;
+        skipped:*)
+            cat <<'EOF'
+(none fetched — this is a first review, so there are no previous inline threads to read. Do not read this
+as "no findings": check the review bodies above.)
+
+EOF
+            return 0
+            ;;
+    esac
+
+    if (( total == 0 )); then
+        # Only a completed query may say the list is empty; an incomplete or truncated one has already said
+        # why it is not evidence, and falls through here with nothing to render.
+        if [[ "$outcome" == complete:* ]]; then
+            echo '(no inline review threads on this pull request — the query returned an empty list.)'
+            echo
+        fi
+        return 0
+    fi
+
+    printf 'All %s thread(s): %s unresolved, %s resolved. Full detail, including resolved threads: `%s`.\n\n' \
+        "$total" "$unresolved" "$resolved" "$threads"
+
+    if (( unresolved > max_findings )); then
+        printf '… %s unresolved thread(s) omitted from this list (bound: %s); all of them are in the file above.\n\n' \
+            "$(( unresolved - max_findings ))" "$max_findings"
+    fi
+
+    jq -r --argjson n "$max_findings" --argjson replies "$max_replies" '
+        [ .[] | select(.isResolved | not) ] as $open
+        | ($open[:$n][]) as $t
+        | ($t.comments.nodes // []) as $c
+        | ($c[0] // {}) as $root
+        | "**`\($t.path):\($t.line // $t.originalLine // "?")`** — "
+          + (if ($root.author.login // "") == "" then "(unknown author)" else "@\($root.author.login)" end)
+          + " · thread `\($t.id // "?")`"
+          + " · UNRESOLVED"
+          + (if $t.isOutdated then " · OUTDATED (the code it quoted has changed)" else "" end)
+          + "\n\n"
+          + (if (($root.originalCommit.oid // "") | length) > 0
+               then "Anchored to `\($root.originalCommit.oid[0:12])`.\n\n"
+               else "" end)
+          + (($root.body // "(no body)")[0:1200]) + "\n"
+          + (if ($c | length) > 1 then
+               "\n" + ([ $c[1:][0:$replies][] | "  ↳ @\(.author.login // "unknown"): \((.body // "")[0:600])" ] | join("\n")) + "\n"
+             else "" end)
+          + (if ($c | length) > (1 + $replies) then "  ↳ … \(($c | length) - 1 - $replies) more repl(y/ies) in the file above\n" else "" end)
+          + "\n"
+    ' <<<"$json"
+
+    cat <<EOF
+An unresolved thread is a claim to verify against the code, not work to redo blindly. A resolved thread is
+not listed above; read \`$threads\` if you need its detail.
+
+EOF
+}
+
+# review_scope_problem PR_JSON PREVIOUS_SHA BASE_SHA UNRESOLVED prints one line explaining why an incremental
+# pass is not applicable, and nothing when it is. Ancestry is necessary but not sufficient: the review must
+# still describe the same change. UNRESOLVED is the open-thread count from the paginated fetch, or empty when
+# that fetch was incomplete.
 review_scope_problem() {
-    local pr_json="$1" prev_sha="$2" base_sha="$3"
+    local pr_json="$1" prev_sha="$2" base_sha="$3" unresolved="$4"
 
     # 1. The base branch may have changed since the review. REST's review objects carry no base field, and
     #    the base-change event is GraphQL's `BaseRefChangedEvent`, not a REST issue-timeline member. Only a
@@ -301,7 +467,7 @@ review_scope_problem() {
         return 0
     fi
     # An equal instant is treated as after the review: both timestamps are second-resolution, so an event
-    # and a submission in the same second cannot be ordered, and the retarget is exactly what the
+    # and a submission in the same second cannot be ordered, and the re-target is exactly what the
     # incremental pass cannot see. Only a base change strictly before the review keeps it applicable.
     if [[ -n "$base_changed_at" && -n "$reviewed_at" ]] &&
         [[ "$base_changed_at" > "$reviewed_at" || "$base_changed_at" == "$reviewed_at" ]]; then
@@ -330,12 +496,16 @@ review_scope_problem() {
         fi
     fi
 
-    # 3. An unresolved finding is only reliably visible as an open thread. Pagination or a bound that dropped
-    #    threads would silently shrink the work list, so the count is taken from GitHub rather than from what
-    #    was rendered, and a gap is reported as a reason to review fully.
-    local unresolved
-    unresolved="$(unresolved_findings)"
-    if [[ -n "$unresolved" ]] && (( unresolved > max_findings )); then
+    # 3. An unresolved finding is only reliably visible as an open thread. The count comes from the same
+    #    paginated fetch the findings are rendered from (`UNRESOLVED`), not a second query, so the decision
+    #    and the work list cannot disagree. When the fetch was incomplete the count is unknown, and the
+    #    caller treats that as a reason to review fully rather than as "no open threads".
+    local unresolved="$4"
+    if [[ -z "$unresolved" ]]; then
+        echo "the review threads could not be read completely, so the open work list cannot be bounded"
+        return 0
+    fi
+    if (( unresolved > max_findings )); then
         # An unresolved finding is expected after a review, so a nonzero count is not by itself a reason to
         # fall back — but more than the prepared context can carry would silently truncate the work list.
         echo "$unresolved unresolved findings, more than the $max_findings this context carries"
@@ -491,12 +661,23 @@ EOF
     # The findings themselves. A review's body is often empty — this repository's pr-review skill posts
     # one summary plus inline threads — so a fix or re-review built from bodies alone gets no work list.
     # Fetched only for the intents that need it: a first review has no previous findings to read.
-    local threads="$out/data/pr-review-comments.json"
+    #
+    # `threads` holds one JSON array per GraphQL page; `thread_outcome` is `complete:N`, `truncated:N`, or
+    # `incomplete:PAGE:ERROR`. The count rendered below and the count the incremental decision uses both come
+    # from this one fetch, so they cannot disagree.
+    local threads="$out/data/review-threads.jsonl" thread_outcome="" unresolved_count=""
     if [[ "$intent" != "review" ]]; then
-        gh api "repos/{owner}/{repo}/pulls/$number/comments?per_page=100" >"$threads" 2>/dev/null ||
-            echo '[]' >"$threads"
+        thread_outcome="$(fetch_review_threads "$threads")"
+        # Only a completed page walk can bound the open list. A truncated one retrieved a prefix, so its count
+        # is a lower bound: using it as the total is the same silent under-count as a single page, and the
+        # incremental gate is told the count is unknown.
+        case "$thread_outcome" in
+            complete:*) unresolved_count="$(threads_as_array "$threads" | jq -r '[.[] | select(.isResolved | not)] | length')" ;;
+            *) unresolved_count="" ;;
+        esac
     else
-        echo '[]' >"$threads"
+        : >"$threads"
+        thread_outcome="skipped:first review fetches no threads"
     fi
 
     cat >>"$task" <<EOF
@@ -527,26 +708,7 @@ EOF
 ### Inline findings (the actionable list)
 
 EOF
-    jq -r --argjson n "$max_findings" --arg full "$threads" '
-        . as $all
-        | [ .[] | select(.in_reply_to_id == null) ] as $roots
-        | ($roots | length) as $total
-        | if $total == 0 then
-            "(none fetched — either the intent is a first review, or this pull request has no inline threads. " +
-            "Do not read this as \"no findings\": check the review bodies above.)\n"
-          else
-            (if $total > $n then "… \($total - $n) older thread(s) omitted; full list: \($full)\n\n" else "" end),
-            ($roots[-$n:][] |
-              "**\(.path):\(.line // .original_line // "?")** — @\(.user.login)\n\n" +
-              "\(.body | .[0:1200])\n")
-          end
-    ' "$threads" >>"$task"
-
-    cat >>"$task" <<EOF
-Resolved threads are not distinguished from open ones here — GitHub does not expose resolution on this
-endpoint. Treat each as a claim to verify, not as work to redo.
-
-EOF
+    render_findings "$threads" "$thread_outcome" >>"$task"
 
     local previous
     previous="$(previous_review "$pr")"
@@ -571,7 +733,7 @@ EOF
             mode="full review (the reviewed commit \`$prev_sha\` is not in this checkout: a shallow clone, a rewritten history, or another fork)"
         elif ! git merge-base --is-ancestor "$prev_sha" "$head_sha" 2>/dev/null; then
             mode="full review (previous \`$prev_sha\` is not an ancestor of the head, so history was rewritten)"
-        elif scope_problem="$(review_scope_problem "$pr" "$prev_sha" "$base_sha")" && [[ -n "$scope_problem" ]]; then
+        elif scope_problem="$(review_scope_problem "$pr" "$prev_sha" "$base_sha" "$unresolved_count")" && [[ -n "$scope_problem" ]]; then
             # Ancestry is necessary and not sufficient: the review must still describe the same change.
             mode="full review ($scope_problem)"
         else

@@ -139,11 +139,33 @@ case "$1 $2" in
   "issue view") case "$*" in *comments*) cat "${fixtureDir}/issue-comments.json" ;; *) cat "${fixtureDir}/issue.json" ;; esac ;;
   *) case "$*" in
        *"pulls/"*"/comments"*) cat "${fixtureDir}/review-comments.json" 2>/dev/null || echo "[]" ;;
-       *reviewThreads*) echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]}}}}}' ;;
+       *reviewThreads*) ${reviewThreadsBody(fixtureDir)} ;;
        *BASE_REF_CHANGED_EVENT*) echo '{"data":{"repository":{"pullRequest":{"timelineItems":{"nodes":[]}}}}}' ;;
        *) echo '[]' ;;
      esac ;;
 esac`, { mode: 0o755 });
+}
+
+// reviewThreadsBody FIXTURE_DIR: the shell body a `gh` stub runs for a `reviewThreads` query.
+//
+// The fetch pages, so one fixture cannot answer it: `review-threads.json` is an *array of page responses* and
+// each call serves the next one, repeating the last when the pages run out. A `review-threads-fail` marker
+// makes the first call answer a GraphQL error with HTTP 200, which is the shape GitHub actually returns.
+function reviewThreadsBody(fixtureDir) {
+    return `if [[ -f "${fixtureDir}/review-threads-fail" ]]; then
+             echo '{"errors":[{"message":"Could not resolve to a PullRequest"}]}'
+             exit 0
+           fi
+           count_file="${fixtureDir}/review-threads-calls"
+           n=0
+           [[ -f "$count_file" ]] && n="$(cat "$count_file")"
+           n=$(( n + 1 ))
+           printf '%s' "$n" > "$count_file"
+           if [[ -f "${fixtureDir}/review-threads.json" ]]; then
+             jq -c --argjson n "$n" 'if length == 0 then null else (.[([$n - 1, (length - 1)] | min)]) end' "${fixtureDir}/review-threads.json"
+           else
+             echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]}}}}}'
+           fi`;
 }
 
 // A `gh` that answers the queries the workflow makes, from a fixture directory. Anything else is
@@ -176,7 +198,7 @@ function ghStub(fixtureDir) {
        *"issues/"*"/timeline"*) cat "${fixtureDir}/timeline.json" 2>/dev/null || echo "[]" ;;
        *"api graphql"*)
          case "$*" in
-           *reviewThreads*) cat "${fixtureDir}/review-threads.json" 2>/dev/null || echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[]}}}}}' ;;
+           *reviewThreads*) ${reviewThreadsBody(fixtureDir)} ;;
            *BASE_REF_CHANGED_EVENT*) cat "${fixtureDir}/base-ref-changed.json" 2>/dev/null || echo '{"data":{"repository":{"pullRequest":{"timelineItems":{"nodes":[]}}}}}' ;;
            *) echo '{"data":{}}' ;;
          esac ;;
@@ -224,6 +246,42 @@ const pullRequest = (overrides = {}) => ({
 });
 
 const files = { files: [{ path: 'src/A.cs', additions: 10, deletions: 1 }, { path: 'src/B.cs', additions: 2, deletions: 2 }] };
+
+// A GraphQL `reviewThreads` page, shaped as `fetch_review_threads` reads it. `thread` is one thread with a
+// root comment and `replies` reply comments, the same node shape for every fixture rather than a literal
+// repeated per test.
+function reviewThread(overrides = {}, comments = null) {
+    return {
+        id: 'PRRT_1',
+        isResolved: false,
+        isOutdated: false,
+        path: 'src/A.cs',
+        line: 42,
+        originalLine: 42,
+        comments: {
+            nodes: comments ?? [{
+                author: { login: 'reviewer-login' },
+                body: 'P1 — the retry mints a duplicate.',
+                createdAt: '2026-01-01T00:00:00Z',
+                originalCommit: { oid: 'a'.repeat(40) },
+            }],
+        },
+        ...overrides,
+    };
+}
+
+// threadsPage THREADS END_CURSOR HAS_NEXT: one GraphQL page response carrying THREADS.
+function threadsPage(threads, { endCursor = null, hasNextPage = false } = {}) {
+    return {
+        data: {
+            repository: {
+                pullRequest: {
+                    reviewThreads: { pageInfo: { hasNextPage, endCursor }, nodes: threads },
+                },
+            },
+        },
+    };
+}
 
 // ── runtime prompt generation ────────────────────────────────────────────────────────────────────
 
@@ -665,9 +723,12 @@ test('more unresolved findings than the context carries forces a full review', (
             reviews: [{ author: { login: 'reviewer-login' }, state: 'COMMENTED', submittedAt: '2026-01-01T00:00:00Z', commit: { oid: reviewed }, body: 'P1' }],
         }),
         'pr-files.json': { files: [] },
-        'review-threads.json': {
-            data: { repository: { pullRequest: { reviewThreads: { nodes: Array.from({ length: 41 }, () => ({ isResolved: false })) } } } },
-        },
+        // 41 open threads over two pages: the count the incremental decision uses must come from the same
+        // paginated fetch the list is rendered from, not a first page of 40.
+        'review-threads.json': [
+            threadsPage(Array.from({ length: 40 }, () => reviewThread()), { endCursor: 'c1', hasNextPage: true }),
+            threadsPage(Array.from({ length: 1 }, () => reviewThread())),
+        ],
     });
     installGh(box, dir);
 
@@ -712,10 +773,12 @@ test('fix and re-review carry the inline findings, and a first review does not f
     const dir = fixture({
         'pr.json': pullRequest({ reviews: [{ author: { login: 'reviewer-login' }, state: 'COMMENTED', submittedAt: '2026-01-01', commit: { oid: 'a'.repeat(40) }, body: '' }] }),
         'pr-files.json': files,
-        'review-comments.json': [
-            { path: 'src/A.cs', line: 42, user: { login: 'reviewer-login' }, body: 'P1 — the retry mints a duplicate.' },
-            { path: 'src/A.cs', line: 43, in_reply_to_id: 1, user: { login: 'author' }, body: 'fixed' },
-        ],
+        // One thread with a root finding and a reply, which is the shape the pr-review skill posts. The reply
+        // must be shown as a reply, not promoted to a finding of its own.
+        'review-threads.json': [threadsPage([reviewThread({}, [
+            { author: { login: 'reviewer-login' }, body: 'P1 — the retry mints a duplicate.', createdAt: '2026-01-01T00:00:00Z', originalCommit: { oid: 'a'.repeat(40) } },
+            { author: { login: 'author' }, body: 'fixed in the follow-up commit', createdAt: '2026-01-02T00:00:00Z', originalCommit: { oid: 'a'.repeat(40) } },
+        ])])],
     });
     const box = sandbox(t, { gh: ghStub(dir) });
 
@@ -725,8 +788,8 @@ test('fix and re-review carry the inline findings, and a first review does not f
     assert.match(task, /Inline findings/);
     assert.match(task, /src\/A\.cs:42/);
     assert.match(task, /the retry mints a duplicate/);
-    // A reply is not a finding of its own; it would double the list.
-    assert.equal(task.includes('fixed\n'), false);
+    // The reply is shown as a reply to the finding, not promoted to a finding of its own.
+    assert.match(task, /↳ @author: fixed in the follow-up commit/);
 
     const first = path.join(box.root, 'first');
     assert.equal(run(box, script('pi-task.sh'), ['--role', 'reviewer', '--number', '136', '--out', first]).status, 0);
@@ -735,6 +798,173 @@ test('fix and re-review carry the inline findings, and a first review does not f
     const fix = path.join(box.root, 'fix');
     assert.equal(run(box, script('pi-task.sh'), ['--role', 'developer', '--intent', 'fix', '--number', '136', '--out', fix]).status, 0);
     assert.match(fs.readFileSync(path.join(fix, 'task.md'), 'utf8'), /the retry mints a duplicate/);
+});
+
+test('more than 100 review threads are retrieved: every open one is listed, resolved ones are counted', (t) => {
+    // A single `first: 100` page was how the work list silently lost findings. 120 threads is the shape a
+    // pull request reaches after several review rounds, and every open one has to survive it.
+    const box = sandbox(t);
+    const head = preparePullRef(box);
+    const reviewed = spawnSync('git', ['-C', box.workspace, 'rev-parse', 'origin/pr-136^'], { encoding: 'utf8' }).stdout.trim();
+    const open = Array.from({ length: 100 }, (_, i) => reviewThread({ id: `PRRT_open_${i}`, line: 1000 + i }));
+    const resolved = Array.from({ length: 20 }, (_, i) => reviewThread({ id: `PRRT_resolved_${i}`, isResolved: true, line: 2000 + i }));
+    const dir = fixture({
+        'pr.json': pullRequest({ headRefOid: head, baseRefOid: reviewed, reviews: [] }),
+        'pr-files.json': { files: [] },
+        'review-threads.json': [
+            threadsPage(open.slice(0, 100), { endCursor: 'page1', hasNextPage: true }),
+            threadsPage([...open.slice(100), ...resolved]),
+        ],
+    });
+    installGh(box, dir);
+
+    const out = path.join(box.root, 'task');
+    const result = run(box, script('pi-task.sh'), ['--role', 'developer', '--intent', 'fix', '--number', '136', '--out', out]);
+    assert.equal(result.status, 0, result.stderr);
+    const task = fs.readFileSync(path.join(out, 'task.md'), 'utf8');
+
+    assert.match(task, /All 120 thread\(s\): 100 unresolved, 20 resolved/);
+    // Every open thread is present. They are all rendered because the bound (40) is below 100, so the list is
+    // bounded — the assertion is on the file, which must hold all of them.
+    const all = fs.readFileSync(path.join(out, 'data', 'review-threads.jsonl'), 'utf8');
+    assert.match(all, /PRRT_open_99/);
+    assert.match(all, /PRRT_resolved_19/);
+    // Resolved detail is not inlined; the count stands in for the list, and the file holds the detail.
+    assert.match(task, /review-threads\.jsonl` if you need its detail/);
+    assert.doesNotMatch(task, /PRRT_resolved_/);
+    // Threads beyond the render bound are reported as omitted, not silently dropped.
+    assert.match(task, /60 unresolved thread\(s\) omitted from this list \(bound: 40\)/);
+});
+
+test('a resolved thread is counted, not listed, and an outdated one is labelled rather than dropped', (t) => {
+    const dir = fixture({
+        'pr.json': pullRequest(),
+        'pr-files.json': files,
+        'review-threads.json': [threadsPage([
+            reviewThread({ id: 'PRRT_open', path: 'src/A.cs', line: 42 }),
+            reviewThread({ id: 'PRRT_outdated', path: 'src/B.cs', line: 7, isOutdated: true }),
+            reviewThread({ id: 'PRRT_done', isResolved: true, path: 'src/C.cs', line: 9 }),
+        ])],
+    });
+    const box = sandbox(t, { gh: ghStub(dir) });
+    const out = path.join(box.root, 'task');
+    assert.equal(run(box, script('pi-task.sh'), ['--role', 'developer', '--intent', 'fix', '--number', '136', '--out', out]).status, 0);
+
+    const task = fs.readFileSync(path.join(out, 'task.md'), 'utf8');
+    assert.match(task, /All 3 thread\(s\): 2 unresolved, 1 resolved/);
+    assert.match(task, /src\/A\.cs:42/);
+    // Outdated is a label, not a deletion: the finding still has to be worked.
+    assert.match(task, /src\/B\.cs:7.*OUTDATED/s);
+    // The resolved thread is counted above; its path appears only in the count line's context, never as a
+    // finding line with the `— @author` shape an open thread renders with.
+    assert.doesNotMatch(task, /src\/C\.cs:9/, 'the resolved thread leaked into the list');
+});
+
+test('each thread carries its id, resolution, location, author, anchor, and bounded replies', (t) => {
+    const dir = fixture({
+        'pr.json': pullRequest(),
+        'pr-files.json': files,
+        'review-threads.json': [threadsPage([
+            reviewThread({
+                id: 'PRRT_abc',
+                path: 'src/A.cs',
+                line: 88,
+                isOutdated: true,
+            }, [
+                { author: { login: 'reviewer-login' }, body: 'P1 — the retry mints a duplicate.', createdAt: '2026-01-01T00:00:00Z', originalCommit: { oid: 'd'.repeat(40) } },
+                { author: { login: 'author' }, body: 'first reply', createdAt: '2026-01-02T00:00:00Z', originalCommit: { oid: 'd'.repeat(40) } },
+                { author: { login: 'author' }, body: 'second reply', createdAt: '2026-01-03T00:00:00Z', originalCommit: { oid: 'd'.repeat(40) } },
+                { author: { login: 'author' }, body: 'third reply', createdAt: '2026-01-04T00:00:00Z', originalCommit: { oid: 'd'.repeat(40) } },
+                { author: { login: 'author' }, body: 'fourth reply', createdAt: '2026-01-05T00:00:00Z', originalCommit: { oid: 'd'.repeat(40) } },
+            ]),
+        ])],
+    });
+    const box = sandbox(t, { gh: ghStub(dir) });
+    const out = path.join(box.root, 'task');
+    assert.equal(run(box, script('pi-task.sh'), ['--role', 'developer', '--intent', 'fix', '--number', '136', '--out', out]).status, 0);
+
+    const task = fs.readFileSync(path.join(out, 'task.md'), 'utf8');
+    assert.match(task, /src\/A\.cs:88/);
+    assert.match(task, /thread `PRRT_abc`/);
+    assert.match(task, /UNRESOLVED/);
+    assert.match(task, /OUTDATED/);
+    assert.match(task, /@reviewer-login/);
+    // The anchor the thread was opened against, shortened so the line stays readable.
+    assert.match(task, /Anchored to `dddddddddddd`/);
+    // Replies are bounded at `max_replies` (3) with the remainder reported, not silently dropped.
+    assert.match(task, /↳ @author: first reply/);
+    assert.match(task, /↳ @author: third reply/);
+    assert.doesNotMatch(task, /fourth reply/);
+    assert.match(task, /1 more repl\(y\/ies\) in the file above/);
+});
+
+test('a GraphQL failure is incomplete coverage, never an empty finding list', (t) => {
+    // An HTTP-200 GraphQL error is the shape GitHub returns for a query it could not resolve. Rendering it
+    // as "no threads" tells a fixer the pull request is clean, which is the failure this guards.
+    const dir = fixture({
+        'pr.json': pullRequest(),
+        'pr-files.json': files,
+        'review-threads-fail': '',
+    });
+    const box = sandbox(t, { gh: ghStub(dir) });
+    const out = path.join(box.root, 'task');
+    const result = run(box, script('pi-task.sh'), ['--role', 'developer', '--intent', 'fix', '--number', '136', '--out', out]);
+    assert.equal(result.status, 0, result.stderr);
+
+    const task = fs.readFileSync(path.join(out, 'task.md'), 'utf8');
+    assert.match(task, /Coverage is INCOMPLETE/);
+    assert.match(task, /Could not resolve to a PullRequest/);
+    assert.doesNotMatch(task, /no inline review threads/);
+    assert.doesNotMatch(task, /Do not read this as \"no findings\": check the review bodies above\.\)/);
+    // And the conservative instruction, so a fixer re-fetches rather than assuming nothing to do.
+    assert.match(task, /Re-run preparation before working this list/);
+});
+
+test('a successful empty query is distinguishable from a failed one', (t) => {
+    const dir = fixture({ 'pr.json': pullRequest(), 'pr-files.json': files, 'review-threads.json': [threadsPage([])] });
+    const box = sandbox(t, { gh: ghStub(dir) });
+    const out = path.join(box.root, 'task');
+    assert.equal(run(box, script('pi-task.sh'), ['--role', 'developer', '--intent', 'fix', '--number', '136', '--out', out]).status, 0);
+
+    const task = fs.readFileSync(path.join(out, 'task.md'), 'utf8');
+    // The clean answer is stated as such, and the incomplete-coverage wording is absent.
+    assert.match(task, /no inline review threads on this pull request — the query returned an empty list/);
+    assert.doesNotMatch(task, /Coverage is (INCOMPLETE|PARTIAL)/);
+});
+
+test('the page bound is a stated partial list, not a silent truncation', (t) => {
+    // Every page says there is more, so the walk hits `max_thread_pages`. The result is a loud, bounded gap.
+    const box = sandbox(t);
+    const head = preparePullRef(box);
+    // A previous review by this account on an ancestor, so the incremental decision reaches the thread-count
+    // check rather than short-circuiting into a first review.
+    const reviewed = spawnSync('git', ['-C', box.workspace, 'rev-parse', 'origin/pr-136^'], { encoding: 'utf8' }).stdout.trim();
+    const dir = fixture({
+        'pr.json': pullRequest({
+            headRefOid: head,
+            baseRefOid: reviewed,
+            reviews: [{ author: { login: 'reviewer-login' }, state: 'COMMENTED', submittedAt: '2026-01-01T00:00:00Z', commit: { oid: reviewed }, body: 'P1' }],
+        }),
+        'pr-files.json': { files: [] },
+        // One page of two threads, repeated: the stub serves the last response forever, and it always claims
+        // another page, which is exactly a server that never runs out.
+        'review-threads.json': [threadsPage([reviewThread(), reviewThread({ id: 'PRRT_2' })], { endCursor: 'more', hasNextPage: true })],
+    });
+    installGh(box, dir);
+
+    const out = path.join(box.root, 'task');
+    // In the checkout, so the ancestry test can read the reviewed commit and the thread-count branch is what
+    // decides the mode.
+    const result = spawnSync(script('pi-task.sh'),
+        ['--role', 'reviewer', '--intent', 're-review', '--number', '136', '--out', out],
+        { cwd: box.workspace, env: box.env, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+
+    const task = fs.readFileSync(path.join(out, 'task.md'), 'utf8');
+    assert.match(task, /Coverage is PARTIAL/);
+    assert.match(task, /Say that the list\nis partial in the report/);
+    // A partial fetch cannot bound the open work list, so the incremental decision falls back to a full review.
+    assert.match(task, /\*\*full review \(the review threads could not be read completely/);
 });
 
 test('a pull request is checked out at its head, so ancestry and the gate use the right tree', (t) => {
