@@ -198,10 +198,10 @@ jobs:
           fi
           echo "supervisor=$SUPERVISOR" >> "$GITHUB_OUTPUT"
 
-  verify:
-    name: Build and verify
+  verify-agent:
+    name: Verify Pi images
     needs: changes
-    if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.base == 'true' || needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.java == 'true' || needs.changes.outputs.codex_base == 'true' || needs.changes.outputs.codex_dotnet == 'true' || needs.changes.outputs.codex_java == 'true' || needs.changes.outputs.worker == 'true'
+    if: needs.changes.outputs.base == 'true' || needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.java == 'true' || inputs.with-completion == true
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -211,23 +211,59 @@ jobs:
       - name: Set up buildx
         uses: docker/setup-buildx-action@v4
 
-      # Verifies every image, because the shared entrypoint and base are what most of the checks
-      # probe. Cheap enough, and a flavour verified alone would not prove the entrypoint still works.
-      - name: Verify the agent images
+      - name: Verify the Pi images
         run: ./scripts/m0/verify-agent-image.sh
 
+  verify-codex:
+    name: Verify Codex images
+    needs: changes
+    if: needs.changes.outputs.codex_base == 'true' || needs.changes.outputs.codex_dotnet == 'true' || needs.changes.outputs.codex_java == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up buildx
+        uses: docker/setup-buildx-action@v4
+
       - name: Verify the Codex image
-        if: needs.changes.outputs.codex_base == 'true' || needs.changes.outputs.codex_dotnet == 'true' || needs.changes.outputs.codex_java == 'true'
         run: ./scripts/m0/verify-codex-image.sh
 
       - name: Verify Codex base multi-architecture manifest
         if: needs.changes.outputs.codex_base == 'true'
         run: ./scripts/m0/verify-multiarch.sh --codex
 
+  verify-supervisor:
+    name: Verify Supervisor image
+    needs: changes
+    if: needs.changes.outputs.supervisor == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up buildx
+        uses: docker/setup-buildx-action@v4
+
       # The Supervisor image is independent of the agent images, so it has its own gate: it must run as
       # non-root and fail closed with no Control Plane configured (SPEC §19 LC-09, ADR-0029).
       - name: Verify the Supervisor image
         run: ./scripts/m0/verify-supervisor-image.sh
+
+  verify-worker:
+    name: Verify Worker image
+    needs: changes
+    if: needs.changes.outputs.worker == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up buildx
+        uses: docker/setup-buildx-action@v4
 
       # The Worker image is new in #76. It has no verify script of its own yet, so the gate is that it builds; the action
       # supplies the named `repo` context its Dockerfile copies from.
@@ -236,8 +272,20 @@ jobs:
         with:
           image: images/worker
 
+  verify-agent-completion:
+    name: Verify Pi completion
+    needs: [changes, verify-agent]
+    if: inputs.with-completion == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up buildx
+        uses: docker/setup-buildx-action@v4
+
       - name: Run one real completion
-        if: ${{ inputs.with-completion }}
         env:
           PI_API_KEY: ${{ secrets.PI_API_KEY }}
           PI_BASE_URL: ${{ vars.PI_BASE_URL }}
@@ -248,8 +296,8 @@ jobs:
   # flavours, it always runs so a skipped job cannot skip its dependants; the first step is what decides.
   publish-supervisor:
     name: Publish supervisor
-    needs: [changes, verify]
-    if: always() && needs.verify.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: [changes, verify-supervisor]
+    if: always() && needs.verify-supervisor.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -320,8 +368,8 @@ jobs:
   # image, digest-attested, multi-arch, and no credential inside it.
   publish-worker:
     name: Publish worker
-    needs: [changes, verify]
-    if: always() && needs.verify.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: [changes, verify-worker]
+    if: always() && needs.verify-worker.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -387,8 +435,8 @@ jobs:
 
   publish-base:
     name: Publish base
-    needs: [changes, verify]
-    if: needs.changes.outputs.base == 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+    needs: [changes, verify-agent, verify-agent-completion]
+    if: always() && needs.verify-agent.result == 'success' && (needs.verify-agent-completion.result == 'success' || needs.verify-agent-completion.result == 'skipped') && needs.changes.outputs.base == 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -451,11 +499,11 @@ jobs:
 
   publish-flavours:
     name: Publish ${{ matrix.image }}
-    needs: [changes, verify, publish-base]
+    needs: [changes, verify-agent, verify-agent-completion, publish-base]
     # A flavour publishes when its own inputs changed, or when the base it is built on was just
     # published. `always()` keeps a base-less flavour from being skipped when publish-base did not
     # run; the condition below is what decides.
-    if: always() && needs.verify.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: always() && needs.verify-agent.result == 'success' && (needs.verify-agent-completion.result == 'success' || needs.verify-agent-completion.result == 'skipped') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -548,8 +596,8 @@ jobs:
 
   publish-codex-base:
     name: Publish Codex base
-    needs: [changes, verify]
-    if: needs.changes.outputs.codex_base == 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+    needs: [changes, verify-codex]
+    if: needs.changes.outputs.codex_base == 'true' && needs.verify-codex.result == 'success' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -605,8 +653,8 @@ jobs:
 
   publish-codex-flavours:
     name: Publish ${{ matrix.image }}
-    needs: [changes, verify, publish-codex-base]
-    if: always() && needs.verify.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: [changes, verify-codex, publish-codex-base]
+    if: always() && needs.verify-codex.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
