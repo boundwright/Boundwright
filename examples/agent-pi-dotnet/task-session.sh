@@ -78,15 +78,14 @@ if [[ -n "$task_repo" ]]; then
             *"github.com/$task_repo.git"|*"github.com/$task_repo"|\
             "$task_repo") : ;;
             *)
-                echo "note: the workspace holds a different repository ($existing); task $TASK_NUMBER" >&2
-                echo "      belongs to $task_repo, so the checkout is replaced" >&2
-                if [[ "${BOUNDWRIGHT_REPLACE_CHECKOUT:-0}" == 1 ]]; then
-                    cd / && rm -rf "$workspace" && mkdir -p "$workspace" && cd "$workspace"
-                else
-                    echo "ERROR: refusing to delete a checkout with possible uncommitted work; pass" >&2
-                    echo "       BOUNDWRIGHT_REPLACE_CHECKOUT=1 on a fresh pod, or start a new one for this task" >&2
-                    exit 5
-                fi
+                # Refused, never replaced. Deleting a checkout is the one action here that can destroy work
+                # nobody can recover, and the correct fix is always a fresh Pod: a Pod's environment is fixed
+                # at creation, so this one cannot be pointed at another repository at all.
+                echo "ERROR: $workspace holds $existing, and task $TASK_NUMBER belongs to $task_repo." >&2
+                echo "       This Pod cannot be re-pointed at another repository, and its checkout is never" >&2
+                echo "       deleted. Start a fresh session for this task:" >&2
+                echo "         ./start.sh $TASK_ROLE $TASK_NUMBER          (omit INSTANCE)" >&2
+                exit 5
                 ;;
         esac
     fi

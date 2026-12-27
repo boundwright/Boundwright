@@ -58,7 +58,9 @@ jobs:
           filters: |
             dotnet:
               - 'src/**'
-              - 'tests/**'
+              # `tests/**` alone was too broad: it matched tests/agent-pi/*.mjs, so a JavaScript test
+              # change rebuilt the whole solution. The C# test tree is named explicitly instead.
+              - 'tests/unit/**'
               - '**/*.cs'
               - '**/*.csproj'
               - '**/*.sln'

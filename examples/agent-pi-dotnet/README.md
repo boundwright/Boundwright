@@ -161,9 +161,10 @@ because reviewing the wrong repository is the one substitution worth refusing ou
 
 Two consequences worth knowing before using the URL form:
 
-- A checkout of a *different* repository is replaced only with `BOUNDWRIGHT_REPLACE_CHECKOUT=1`. Without
-  it the session exits `5` and says so, because deleting a checkout may discard uncommitted work. A fresh
-  Pod per task makes this a non-issue; it matters when reusing an instance.
+- A reused Pod that holds a **different** repository refuses the task (exit `5`) and names the command
+  that works. Its checkout is never deleted: a Pod's environment is fixed at creation, so it cannot be
+  repointed, and the one action that could destroy work nobody can recover is the one this does not take.
+  A fresh Pod per task makes this a non-issue; it only matters when you set `INSTANCE`.
 - The instance is still allocated per run, so a URL task and a bare-number task never share a workspace.
 
 ### What a task mode does before the model starts
