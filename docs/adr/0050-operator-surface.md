@@ -5,8 +5,8 @@
 | **Status**       | Accepted. The console half is implemented; multi-project selection and the confirmation row are decided here and not built — see [Verification](#verification)                                                                                                                                                                                                                                                                                         |
 | **Date**         | 2026-12-27                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | **Spec**         | [§3 Required properties](../../SPEC.md#3-required-properties) · [§4 Out of scope](../../SPEC.md#4-out-of-scope) · [§7 Deployment topology and sizing](../../SPEC.md#7-deployment-topology-and-sizing) · [§9.1 Command authorization](../../SPEC.md#91-command-authorization-and-precedence) · [§12.3 Control Plane API](../../SPEC.md#123-control-plane-api--agent-runs) · [§16.10 Telegram and UI](../../SPEC.md#1610-telegram-and-ui) · [§27 Contract status](../../SPEC.md#27-contract-status) |
-| **Related**      | [ADR index](README.md) · [ADR-0003](0003-development-jwt-authentication.md) the Development issuer · [ADR-0030](0030-project-binding-and-scoped-run-reads.md) the project claim, superseded in part here · [ADR-0031](0031-capabilities-as-authorization-policies.md) capability policies · [ADR-0034](0034-durable-audit-trail.md) the audit trail · [ADR-0047](0047-console-users-in-identity.md) the user row · [ADR-0048](0048-console-session-cookie.md) the session cookie · [ADR-0051](0051-telegram-adapter.md) the Telegram adapter that consumes this record · [#47](https://github.com/boundwright/Boundwright/issues/47) |
-| **Verification** | Implemented: [LoginEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/LoginEndpointTests.cs) · [ConsoleServingTests](../../tests/unit/Boundwright.ControlPlane.Tests/ConsoleServingTests.cs) · [LoginPage.test.tsx](../../src/Boundwright.Console/src/test/LoginPage.test.tsx) · [TaskDetailPage.test.tsx](../../src/Boundwright.Console/src/test/TaskDetailPage.test.tsx) · [ProjectScopingTests](../../tests/unit/Boundwright.ControlPlane.Tests/ProjectScopingTests.cs). Not implemented: `GET /v1/projects` and the project picker, and the confirmation row — both separate issues |
+| **Related**      | [ADR index](README.md) · [ADR-0003](0003-development-jwt-authentication.md) the Development issuer · [ADR-0030](0030-project-binding-and-scoped-run-reads.md) the project claim, superseded in part here · [ADR-0031](0031-capabilities-as-authorization-policies.md) capability policies · [ADR-0034](0034-durable-audit-trail.md) the audit trail · [ADR-0047](0047-console-users-in-identity.md) the user row · [ADR-0048](0048-console-session-cookie.md) the session cookie · [ADR-0051](0051-telegram-adapter.md) the Telegram adapter that consumes this record · [#47](https://github.com/boundwright/Boundwright/issues/47) the record · [#170](https://github.com/boundwright/Boundwright/issues/170) the SPEC §12.3 rows it needs |
+| **Verification** | Implemented: [LoginEndpointTests](../../tests/unit/Boundwright.ControlPlane.Tests/LoginEndpointTests.cs) · [ConsoleServingTests](../../tests/unit/Boundwright.ControlPlane.Tests/ConsoleServingTests.cs) · [LoginPage.test.tsx](../../src/Boundwright.Console/src/test/LoginPage.test.tsx) · [TaskDetailPage.test.tsx](../../src/Boundwright.Console/src/test/TaskDetailPage.test.tsx) · [ProjectScopingTests](../../tests/unit/Boundwright.ControlPlane.Tests/ProjectScopingTests.cs). Not implemented: `GET /v1/projects` and the project picker, and the confirmation row — follow-ups, not this record. The SPEC §12.3 rows for both endpoints are in [#170](https://github.com/boundwright/Boundwright/issues/170) |
 
 ## Context
 
@@ -159,8 +159,9 @@ statements and this is the change [ADR-0030](0030-project-binding-and-scoped-run
 
   The endpoint is an addition to [§12.3](../../SPEC.md#123-control-plane-api--agent-runs)'s table.
   [ADR-0030](0030-project-binding-and-scoped-run-reads.md) is what said listing was out of scope, so
-  this record supersedes that clause; the endpoint still needs its SPEC §12.3 row, which is proposed
-  with the work rather than asserted here as existing contract.
+  this record supersedes that clause; the endpoint's SPEC §12.3 row is added in
+  [#170](https://github.com/boundwright/Boundwright/issues/170), rather than asserted here as
+  existing contract.
 
 - Selection happens **before** the token is minted, not per request. `POST /v1/auth/login` keeps its
   current shape: `{ username, password }` and nothing else, with the project coming from the user row,
@@ -170,7 +171,8 @@ statements and this is the change [ADR-0030](0030-project-binding-and-scoped-run
   after `FindOwnedAsync` proves the caller owns it — exactly the claim-as-request-not-grant rule
   [ADR-0030](0030-project-binding-and-scoped-run-reads.md) applies to a token's `project` claim. The
   user row's project stays the default a plain sign-in lands on, and the endpoint is a second row in
-  [§12.3](../../SPEC.md#123-control-plane-api--agent-runs)'s table, proposed with the work.
+  [§12.3](../../SPEC.md#123-control-plane-api--agent-runs)'s table, added in
+  [#170](https://github.com/boundwright/Boundwright/issues/170).
 
   So [ADR-0030](0030-project-binding-and-scoped-run-reads.md)'s "exactly one `project` claim", and
   every store's project predicate, are untouched. The console shows the picker after sign-in and
@@ -253,5 +255,6 @@ Not implemented, so this record does not claim it works; each row is a future ga
 | A confirmation is single-use, expiring, and revalidated | Two consumes of one nonce: the second is `409`; a consume after expiry is `409`; a consume after an ownership change is `409` |
 | A different actor's tap does not void the intended actor's challenge | A tap by another actor is `403`, the row stays unconsumed, and the intended actor can still consume it; a tap **by** the intended actor that fails revalidation is `409` and *does* consume it |
 
-Each is a separate issue, not part of this record. [§27](../../SPEC.md#27-contract-status) is unchanged
-by this ADR; those issues are what turn a row there from `PoC` to `Implemented`.
+Each is follow-up work, not part of this record; the SPEC §12.3 rows are in
+[#170](https://github.com/boundwright/Boundwright/issues/170). [§27](../../SPEC.md#27-contract-status)
+is unchanged by this ADR; those issues are what turn a row there from `PoC` to `Implemented`.
