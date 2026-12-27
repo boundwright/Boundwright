@@ -12,6 +12,7 @@ using Boundwright.ControlPlane.Observability;
 using Boundwright.ControlPlane.Persistence;
 using Boundwright.ControlPlane.Projects;
 using Boundwright.ControlPlane.Tasks;
+using Boundwright.ControlPlane.Telegram;
 using Boundwright.ControlPlane.Workers;
 using Boundwright.ControlPlane.Workspaces;
 using Boundwright.Shared;
@@ -38,6 +39,11 @@ builder.AddControlPlaneAuthorization();
 // The console sign-in: the Identity user store, its policy, and the limiter. The registration is a block of its own so
 // this file stays the wiring a reader can scan; the reasons live where the types are. ADR-0003, ADR-0047, ADR-0048.
 builder.AddConsoleSignIn();
+
+// Telegram attribution: the numeric-id allowlist, project aliases, and (chat, project) bindings are
+// validated at startup when enabled, and the four ordered ownership checks are reusable by any
+// transport. Disabled by default, so existing deployments start unchanged. ADR-0051.
+builder.Services.AddTelegramIntake(builder.Configuration);
 
 builder.Services.AddSingleton(TimeProvider.System);
 

@@ -714,6 +714,49 @@ the repository itself, so a run against a placeholder is impossible.
 
 It prints the token's expiry and permissions, never the token.
 
+## Telegram attribution
+
+The Control Plane's Telegram configuration resolves numeric sender ids to platform actors, names
+projects by server-configured aliases, and supplies the repository URL and branch for each
+`(chat, project)` pair ([ADR-0051](adr/0051-telegram-adapter.md)). It is disabled by default, so a
+deployment that does not use Telegram starts with none of these keys. The adapter itself, including
+the bot token and polling, is [#80](https://github.com/boundwright/Boundwright/issues/80) and is not
+part of this slice.
+
+Put the block in `src/Boundwright.ControlPlane/appsettings.local.json`:
+
+```json
+{
+  "ControlPlane": {
+    "Telegram": {
+      "Enabled": true,
+      "BotId": 123456,
+      "Senders": [
+        { "NumericId": 12345, "ActorId": "local-operator" }
+      ],
+      "Projects": [
+        { "Alias": "boundwright", "ProjectId": 1 }
+      ],
+      "Bindings": [
+        {
+          "ChatId": -1001234567890,
+          "ProjectId": 1,
+          "RepositoryUrl": "https://github.com/boundwright/Boundwright.git",
+          "Branch": "main"
+        }
+      ]
+    }
+  }
+}
+```
+
+`Enabled: true` makes the bot id and at least one sender required. A duplicate numeric id, a duplicate
+project alias, a duplicate `(chat, project)` pair, or a binding without a repository URL or branch
+refuses to **start**, naming the value, rather than failing the first update. One chat may hold several
+bindings, one per project, and one actor may own several projects. A chat with no binding for a
+project the sender owns is a runtime `ChatProjectUnbound` refusal, not a startup error. The
+repository URL and branch are read only from the binding; no message supplies either.
+
 ## M0 PoC checks
 
 Both need Docker only — no cluster, no credential:
