@@ -10,7 +10,8 @@
 #   4. Pi is started with `--append-system-prompt` (keeping its own prompt and its own tool guidance)
 #      and the task file as the first user message.
 #
-# Nothing here writes to the checkout. `git status` after a session shows only what the model did.
+# Nothing here writes to the checkout, except a consented `BOUNDWRIGHT_REPLACE_CHECKOUT=1` replacement,
+# which deletes it and clones the task's repository. `git status` otherwise shows only what the model did.
 #
 # Environment:
 #   TASK_ROLE      developer | reviewer
@@ -20,11 +21,14 @@
 #   TASK_RESUME    1 resumes this task's previous session instead of starting a new one
 #   SESSION_ROOT   where this task's state lives (default /tmp/boundwright-sessions)
 #   WORKSPACE_DIR  the checkout (default /workspace, the image's value)
+#   BOUNDWRIGHT_REPLACE_CHECKOUT  1 replaces a checkout that holds another repository, losing it
 #   PI_EXTRA_ARGS  additional arguments for pi, one per argument (set by the caller)
 set -euo pipefail
 
 if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
-    sed -n '2,26p' "$0" | sed 's/^# \?//'
+    # The comment block, derived rather than a hand-maintained line range: a range that was widened once
+    # carried `set -euo pipefail` into the help. `$d` drops the first non-comment line that ends the range.
+    sed -n '2,/^[^#]/p' "$0" | sed 's/^# \?//; $d'
     exit 0
 fi
 
@@ -51,7 +55,8 @@ mkdir -p "$workspace"
 cd "$workspace"
 
 # The checkout is the container's, not the host's. Clone once, reuse afterwards: an existing .git
-# may hold the previous round's work, and re-cloning would throw it away.
+# may hold the previous round's work, and re-cloning would throw it away — unless the task names another
+# repository and the operator consented to replacing it.
 #
 # The flags are an array, not one `${VAR:+...}` expansion inside quotes: a quoted expansion is a single
 # word, so `--branch main --single-branch` would reach git as one unknown option.
@@ -78,14 +83,23 @@ if [[ -n "$task_repo" ]]; then
             *"github.com/$task_repo.git"|*"github.com/$task_repo"|\
             "$task_repo") : ;;
             *)
-                # Refused, never replaced. Deleting a checkout is the one action here that can destroy work
-                # nobody can recover, and the correct fix is always a fresh Pod: a Pod's environment is fixed
-                # at creation, so this one cannot be pointed at another repository at all.
-                echo "ERROR: $workspace holds $existing, and task $TASK_NUMBER belongs to $task_repo." >&2
-                echo "       This Pod cannot be re-pointed at another repository, and its checkout is never" >&2
-                echo "       deleted. Start a fresh session for this task:" >&2
-                echo "         ./start.sh $TASK_ROLE $TASK_NUMBER          (omit INSTANCE)" >&2
-                exit 5
+                if [[ "${BOUNDWRIGHT_REPLACE_CHECKOUT:-0}" == "1" ]]; then
+                    # The operator consented on the host, which cannot act on a Running Pod: its environment
+                    # is fixed at creation. Deleting the checkout is what replacing it means, and the
+                    # workspace is the Pod's emptyDir, so no host directory is touched.
+                    echo "note: replacing the checkout at $workspace, which held $existing, with $task_repo" >&2
+                    find "$workspace" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+                else
+                    # Refused without consent. Deleting a checkout is the one action here that can destroy work
+                    # nobody can recover, and the correct fix is usually a fresh Pod: a Pod's environment is
+                    # fixed at creation, so this one cannot be pointed at another repository at all.
+                    echo "ERROR: $workspace holds $existing, and task $TASK_NUMBER belongs to $task_repo." >&2
+                    echo "       This Pod cannot be re-pointed at another repository. Start a fresh session" >&2
+                    echo "       for this task:" >&2
+                    echo "         ./start.sh $TASK_ROLE $TASK_NUMBER          (omit INSTANCE)" >&2
+                    echo "       or pass BOUNDWRIGHT_REPLACE_CHECKOUT=1 to replace this checkout, losing it." >&2
+                    exit 5
+                fi
                 ;;
         esac
     fi
