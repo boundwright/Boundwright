@@ -18,7 +18,7 @@ name: Agent images
 #                                                           because both FROM it
 #   only images/agent-pi-dotnet/** changed               -> rebuild dotnet only
 #   only images/agent-pi-java/** changed                 -> rebuild java only
-#   only images/agent-codex/** changed                   -> rebuild Codex only
+#   images/agent-codex/** changed                        -> rebuild Codex base and its flavours
 #
 # An image that did not change is neither rebuilt nor republished, so a merge that touches Java does
 # not mint a new .NET digest. Publishing is automatic on `main` because a merge is the intent to
@@ -36,6 +36,8 @@ on:
       - images/agent-pi-dotnet/**
       - images/agent-pi-java/**
       - images/agent-codex/**
+      - images/agent-codex-dotnet/**
+      - images/agent-codex-java/**
       - images/supervisor/**
       - images/worker/**
       - src/Boundwright.Supervisor/**
@@ -56,6 +58,8 @@ on:
       - images/agent-pi-dotnet/**
       - images/agent-pi-java/**
       - images/agent-codex/**
+      - images/agent-codex-dotnet/**
+      - images/agent-codex-java/**
       - images/supervisor/**
       - images/worker/**
       - src/Boundwright.Supervisor/**
@@ -90,7 +94,7 @@ permissions:
 env:
   REGISTRY: ghcr.io
   BASE_IMAGE_NAME: agent-pi-base
-  CODEX_IMAGE_NAME: agent-codex
+  CODEX_BASE_IMAGE_NAME: agent-codex-base
   SUPERVISOR_IMAGE_NAME: supervisor
   WORKER_IMAGE_NAME: worker
 
@@ -108,7 +112,9 @@ jobs:
       base: ${{ steps.effective.outputs.base }}
       dotnet: ${{ steps.effective.outputs.dotnet }}
       java: ${{ steps.effective.outputs.java }}
-      codex: ${{ steps.effective.outputs.codex }}
+      codex_base: ${{ steps.effective.outputs.codex_base }}
+      codex_dotnet: ${{ steps.effective.outputs.codex_dotnet }}
+      codex_java: ${{ steps.effective.outputs.codex_java }}
       worker: ${{ steps.filter.outputs.worker }}
     steps:
       - name: Checkout
@@ -142,9 +148,13 @@ jobs:
               - 'images/agent-pi-dotnet/**'
             java:
               - 'images/agent-pi-java/**'
-            codex:
+            codex_base:
               - 'images/agent-codex/**'
               - 'scripts/m0/verify-codex-image.sh'
+            codex_dotnet:
+              - 'images/agent-codex-dotnet/**'
+            codex_java:
+              - 'images/agent-codex-java/**'
             # The Worker is the image the cluster install runs (issue #76). Its Dockerfile names the repository as a
             # second build context, so a change to its own source is an input.
             worker:
@@ -159,7 +169,9 @@ jobs:
           BASE: ${{ steps.filter.outputs.base }}
           DOTNET: ${{ steps.filter.outputs.dotnet }}
           JAVA: ${{ steps.filter.outputs.java }}
-          CODEX: ${{ steps.filter.outputs.codex }}
+          CODEX_BASE: ${{ steps.filter.outputs.codex_base }}
+          CODEX_DOTNET: ${{ steps.filter.outputs.codex_dotnet }}
+          CODEX_JAVA: ${{ steps.filter.outputs.codex_java }}
         run: |
           # A base change invalidates every flavour, because each one FROMs it. The Supervisor image is
           # independent: it publishes on its own, and no agent image contains it.
@@ -167,19 +179,26 @@ jobs:
             echo "base=true"   >> "$GITHUB_OUTPUT"
             echo "dotnet=true" >> "$GITHUB_OUTPUT"
             echo "java=true"   >> "$GITHUB_OUTPUT"
-            if [ "$FORCE" = "true" ]; then echo "codex=true" >> "$GITHUB_OUTPUT"; else echo "codex=$CODEX" >> "$GITHUB_OUTPUT"; fi
           else
             echo "base=false"  >> "$GITHUB_OUTPUT"
             echo "dotnet=$DOTNET" >> "$GITHUB_OUTPUT"
             echo "java=$JAVA"     >> "$GITHUB_OUTPUT"
-            echo "codex=$CODEX"   >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$FORCE" = "true" ] || [ "$CODEX_BASE" = "true" ]; then
+            echo "codex_base=true" >> "$GITHUB_OUTPUT"
+            echo "codex_dotnet=true" >> "$GITHUB_OUTPUT"
+            echo "codex_java=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "codex_base=$CODEX_BASE"   >> "$GITHUB_OUTPUT"
+            echo "codex_dotnet=$CODEX_DOTNET" >> "$GITHUB_OUTPUT"
+            echo "codex_java=$CODEX_JAVA" >> "$GITHUB_OUTPUT"
           fi
           echo "supervisor=$SUPERVISOR" >> "$GITHUB_OUTPUT"
 
   verify:
     name: Build and verify
     needs: changes
-    if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.base == 'true' || needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.java == 'true' || needs.changes.outputs.codex == 'true' || needs.changes.outputs.worker == 'true'
+    if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.base == 'true' || needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.java == 'true' || needs.changes.outputs.codex_base == 'true' || needs.changes.outputs.codex_dotnet == 'true' || needs.changes.outputs.codex_java == 'true' || needs.changes.outputs.worker == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -195,7 +214,7 @@ jobs:
         run: ./scripts/m0/verify-agent-image.sh
 
       - name: Verify the Codex image
-        if: needs.changes.outputs.codex == 'true'
+        if: needs.changes.outputs.codex_base == 'true' || needs.changes.outputs.codex_dotnet == 'true' || needs.changes.outputs.codex_java == 'true'
         run: ./scripts/m0/verify-codex-image.sh
 
       # The Supervisor image is independent of the agent images, so it has its own gate: it must run as
@@ -520,10 +539,10 @@ jobs:
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
 
-  publish-codex:
-    name: Publish Codex agent
+  publish-codex-base:
+    name: Publish Codex base
     needs: [changes, verify]
-    if: always() && needs.verify.result == 'success' && needs.changes.outputs.codex == 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: needs.changes.outputs.codex_base == 'true' && (github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -532,6 +551,8 @@ jobs:
       id-token: write
       attestations: write
       artifact-metadata: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -553,24 +574,115 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push Codex agent
+      - name: Build and push Codex base
         id: build
         uses: ./.github/actions/build-boundwright-image
         with:
           image: images/agent-codex
           push: "true"
           tags: |
-            ${{ steps.namespace.outputs.prefix }}/${{ env.CODEX_IMAGE_NAME }}:${{ github.sha }}
-            ${{ steps.namespace.outputs.prefix }}/${{ env.CODEX_IMAGE_NAME }}:latest
+            ${{ steps.namespace.outputs.prefix }}/${{ env.CODEX_BASE_IMAGE_NAME }}:${{ github.sha }}
+            ${{ steps.namespace.outputs.prefix }}/${{ env.CODEX_BASE_IMAGE_NAME }}:latest
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.licenses=Apache-2.0
-            org.opencontainers.image.description=Boundwright Codex agent image
+            org.opencontainers.image.description=Boundwright Codex base agent image
 
-      - name: Attest the Codex agent image provenance
+      - name: Attest the Codex base image provenance
         uses: actions/attest-build-provenance@v4.2.2
         with:
-          subject-name: ${{ steps.namespace.outputs.prefix }}/${{ env.CODEX_IMAGE_NAME }}
+          subject-name: ${{ steps.namespace.outputs.prefix }}/${{ env.CODEX_BASE_IMAGE_NAME }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+  publish-codex-flavours:
+    name: Publish ${{ matrix.image }}
+    needs: [changes, verify, publish-codex-base]
+    if: always() && needs.verify.result == 'success' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: agent-codex-dotnet
+            context: images/agent-codex-dotnet
+            changed: ${{ needs.changes.outputs.codex_dotnet }}
+          - image: agent-codex-java
+            context: images/agent-codex-java
+            changed: ${{ needs.changes.outputs.codex_java }}
+    steps:
+      - name: Skip when nothing changed
+        if: matrix.changed != 'true'
+        run: echo "::notice::${{ matrix.image }} inputs did not change; nothing is published."
+
+      - name: Checkout
+        if: matrix.changed == 'true'
+        uses: actions/checkout@v7
+
+      - name: Compute the image namespace
+        if: matrix.changed == 'true'
+        id: namespace
+        run: echo "prefix=${REGISTRY}/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Set up QEMU
+        if: matrix.changed == 'true'
+        uses: docker/setup-qemu-action@v4.4.0
+
+      - name: Set up buildx
+        if: matrix.changed == 'true'
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to ${{ env.REGISTRY }}
+        if: matrix.changed == 'true'
+        uses: docker/login-action@v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve the Codex base image reference
+        if: matrix.changed == 'true'
+        id: base
+        env:
+          DIGEST: ${{ needs.publish-codex-base.outputs.digest }}
+          PREFIX: ${{ steps.namespace.outputs.prefix }}
+        run: |
+          if [ -n "$DIGEST" ]; then
+            echo "reference=${PREFIX}/${CODEX_BASE_IMAGE_NAME}@${DIGEST}" >> "$GITHUB_OUTPUT"
+          else
+            echo "reference=${PREFIX}/${CODEX_BASE_IMAGE_NAME}:latest" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build and push ${{ matrix.image }}
+        if: matrix.changed == 'true'
+        id: build
+        uses: ./.github/actions/build-boundwright-image
+        with:
+          image: ${{ matrix.context }}
+          push: "true"
+          build-args: |
+            BASE_IMAGE=${{ steps.base.outputs.reference }}
+          tags: |
+            ${{ steps.namespace.outputs.prefix }}/${{ matrix.image }}:${{ github.sha }}
+            ${{ steps.namespace.outputs.prefix }}/${{ matrix.image }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=Apache-2.0
+            org.opencontainers.image.description=Boundwright Codex agent image (${{ matrix.image }})
+
+      - name: Attest the image provenance
+        if: matrix.changed == 'true'
+        uses: actions/attest-build-provenance@v4.2.2
+        with:
+          subject-name: ${{ steps.namespace.outputs.prefix }}/${{ matrix.image }}
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true

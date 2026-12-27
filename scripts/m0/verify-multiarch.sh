@@ -5,8 +5,11 @@
 # Modes:
 #   ./scripts/m0/verify-multiarch.sh                  build the gateway locally, inspect the index
 #   ./scripts/m0/verify-multiarch.sh --agent          build images/agent-pi (the base) for both
+#   ./scripts/m0/verify-multiarch.sh --codex          build images/agent-codex (the base) for both
 #   ./scripts/m0/verify-multiarch.sh --supervisor     build images/supervisor for both
 #   ./scripts/m0/verify-multiarch.sh --flavour java   build images/agent-pi-java for both
+#   ./scripts/m0/verify-multiarch.sh --codex-flavour java
+#                                                     build images/agent-codex-java for both
 #   ./scripts/m0/verify-multiarch.sh --push ghcr.io/owner/repo:tag
 #                                                     build, push, then inspect the registry
 #                                                     manifest the way a pulling node sees it
@@ -31,11 +34,17 @@ if [[ "${1:-}" == "--push" && -n "${2:-}" ]]; then
 elif [[ "${1:-}" == "--agent" ]]; then
   target="agent-pi"
   image="boundwright/${target}:$(date -u +%Y%m%d)-m0"
+elif [[ "${1:-}" == "--codex" ]]; then
+  target="agent-codex"
+  image="boundwright/${target}:$(date -u +%Y%m%d)-m0"
 elif [[ "${1:-}" == "--supervisor" ]]; then
   target="supervisor"
   image="boundwright/${target}:$(date -u +%Y%m%d)-m0"
 elif [[ "${1:-}" == "--flavour" && -n "${2:-}" ]]; then
   target="agent-pi-$2"
+  image="boundwright/${target}:$(date -u +%Y%m%d)-m0"
+elif [[ "${1:-}" == "--codex-flavour" && -n "${2:-}" ]]; then
+  target="agent-codex-$2"
   image="boundwright/${target}:$(date -u +%Y%m%d)-m0"
 fi
 
@@ -54,11 +63,16 @@ elif [[ -n "${target:-}" ]]; then
   # manifest"), so it is built with the same --platform as the flavour, through `--load`. An OCI
   # output cannot be used as a build input, which is why this is a separate build rather than a
   # reuse of the archive below.
+  base_target="agent-pi"
   base_ref="boundwright/agent-pi-base:multi"
+  if [[ "$target" == agent-codex-* ]]; then
+    base_target="agent-codex"
+    base_ref="boundwright/agent-codex-base:multi"
+  fi
   echo "== building the prerequisite base $base_ref for both platforms"
-  docker buildx build --file "$repo_root/images/agent-pi/Dockerfile" \
+  docker buildx build --file "$repo_root/images/$base_target/Dockerfile" \
     --platform linux/amd64,linux/arm64 --tag "$base_ref" --load \
-    "$repo_root/images/agent-pi" >/dev/null
+    "$repo_root/images/$base_target" >/dev/null
   build_context=()
   image_args=(--build-arg "BASE_IMAGE=$base_ref")
 else

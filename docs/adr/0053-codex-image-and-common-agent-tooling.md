@@ -18,7 +18,7 @@ configuration.
 
 ## Decision
 
-`images/agent-codex` is an independent, digest-pinned image. It uses the existing Debian bookworm
+`images/agent-codex` is an independent, digest-pinned base image. It uses the existing Debian bookworm
 userspace digest only as a stable OS base, installs the common development utilities explicitly, and
 installs the official Codex Linux release package for the target architecture. It does not `FROM`
 `images/agent-pi`, install Pi, copy the Pi bridge, or use Pi RPC.
@@ -35,6 +35,10 @@ and starts `codex` without an auth file or provider credential. Runtime auth and
 configuration are supplied by the platform later. `verify-runtime` checks the pinned version, and
 `verify-codex-capabilities` checks the two managed integration command shapes without making a model
 call: `codex exec --json --help` and `codex app-server --listen stdio:// --help`.
+
+Language flavours are built on that base: `images/agent-codex-dotnet` adds the pinned .NET 11 SDK,
+and `images/agent-codex-java` adds the pinned Temurin 25 JDK. The workflow publishes the base first
+and publishes changed flavours in a matrix, passing the freshly built base by digest.
 
 ### Common tooling extraction evaluation
 
@@ -65,8 +69,9 @@ Supervisor code into the shared base.
 - The repository carries a small amount of intentional package-install duplication.
 - Codex's own sandbox helper (`bubblewrap`) is present, but Kubernetes Pod isolation and egress
   policy remain the security boundary; the image does not add privilege or a Docker socket.
-- The workflow builds both `linux/amd64` and `linux/arm64`, verifies the image, publishes it to GHCR
-  as `agent-codex`, and attaches build provenance on main.
+- The workflow builds both `linux/amd64` and `linux/arm64`, verifies the base and language flavours,
+  publishes `agent-codex-base`, `agent-codex-dotnet`, and `agent-codex-java` to GHCR, and attaches
+  build provenance on main.
 - A later common base extraction is a separate change with explicit migration and compatibility
   evidence.
 

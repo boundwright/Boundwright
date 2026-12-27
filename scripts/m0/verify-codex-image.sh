@@ -7,31 +7,41 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 context="$repo_root/images/agent-codex"
 dockerfile="$context/Dockerfile"
 pin="$(grep -oE '^ARG CODEX_VERSION=[^ ]+' "$dockerfile" | cut -d= -f2)"
-image="boundwright/agent-codex:verify"
+image_base="boundwright/agent-codex-base:local"
+image_dotnet="boundwright/agent-codex-dotnet:verify"
+image_java="boundwright/agent-codex-java:verify"
 
 pass() { echo "  PASS  $*"; }
 fail() { echo "  FAIL  $*" >&2; exit 1; }
 
-echo "== building ${image}"
-docker build --file "$dockerfile" --tag "$image" "$context" >/dev/null
+echo "== building ${image_base}"
+docker build --file "$dockerfile" --tag "$image_base" "$context" >/dev/null
+
+for flavour in dotnet java; do
+    image="boundwright/agent-codex-$flavour:verify"
+    echo "== building ${image}"
+    docker build --file "$repo_root/images/agent-codex-$flavour/Dockerfile" \
+        --build-arg "BASE_IMAGE=$image_base" --tag "$image" \
+        "$repo_root/images/agent-codex-$flavour" >/dev/null
+done
 
 echo "== non-root user and pinned Codex version"
-uid="$(docker run --rm --entrypoint id "$image" -u)"
+uid="$(docker run --rm --entrypoint id "$image_base" -u)"
 [ "$uid" = 10001 ] || fail "image runs as uid ${uid}, expected 10001"
 pass "image runs as uid 10001"
-installed="$(docker run --rm --entrypoint codex "$image" --version)"
+installed="$(docker run --rm --entrypoint codex "$image_base" --version)"
 [ "$installed" = "$pin" ] || fail "codex --version reports '${installed}', Dockerfile pins '${pin}'"
 pass "codex --version reports ${pin}"
 
 echo "== shared development utilities"
-docker run --rm --entrypoint bash "$image" -c '
+docker run --rm --entrypoint bash "$image_base" -c '
     set -eu
     for tool in bash git gh helm python3 rg tini unzip jq; do command -v "$tool" >/dev/null || exit 1; done
 ' || fail "one or more shared development utilities are missing"
 pass "git, gh, helm, shell, Python 3, ripgrep, tini, unzip, and jq are available"
 
 echo "== no Pi dependency and no embedded credentials"
-docker run --rm --entrypoint bash "$image" -c '
+docker run --rm --entrypoint bash "$image_base" -c '
     set -eu
     ! command -v pi >/dev/null
     ! test -e /opt/boundwright/agent
@@ -45,7 +55,7 @@ docker run --rm --read-only \
     --tmpfs /tmp:rw,noexec,nosuid,nodev \
     --tmpfs /home/agent/.codex:rw,noexec,nosuid,nodev,uid=10001,gid=10001,mode=700 \
     --tmpfs /tmp/boundwright-codex:rw,noexec,nosuid,nodev,uid=10001,gid=10001,mode=700 \
-    --entrypoint bash "$image" -c '
+    --entrypoint bash "$image_base" -c '
         set -eu
         test "$(id -u)" = 10001
         test -w "$CODEX_HOME" && touch "$CODEX_HOME/probe"
@@ -54,11 +64,11 @@ docker run --rm --read-only \
 pass "CODEX_HOME and TMPDIR are writable mount points under read-only rootfs"
 
 echo "== capability probes"
-docker run --rm --entrypoint verify-codex-capabilities "$image" | sed 's/^/    /'
+docker run --rm --entrypoint verify-codex-capabilities "$image_base" | sed 's/^/    /'
 pass "codex exec --json and codex app-server --listen stdio:// parse successfully"
 
 echo "== immutable image-owned files"
-docker run --rm --entrypoint bash "$image" -c '
+docker run --rm --entrypoint bash "$image_base" -c '
     set -eu
     test ! -w /usr/local/bin/codex
     test ! -w /usr/local/bin/verify-runtime
@@ -67,4 +77,12 @@ docker run --rm --entrypoint bash "$image" -c '
 ' || fail "image-owned runtime files are writable by uid 10001"
 pass "runtime binary, probes, and container notes are not writable by the agent"
 
-echo "Codex image verification passed."
+echo "== language flavour runtimes"
+dotnet_version="$(docker run --rm --entrypoint dotnet "$image_dotnet" --version)"
+[[ "$dotnet_version" == 11.* ]] || fail "Codex .NET flavour reports '${dotnet_version}'"
+pass "Codex .NET flavour reports ${dotnet_version}"
+java_version="$(docker run --rm --entrypoint java "$image_java" -version 2>&1 | head -1)"
+[[ "$java_version" == *'openjdk 25.'* ]] || fail "Codex Java flavour reports '${java_version}'"
+pass "Codex Java flavour reports ${java_version}"
+
+echo "Codex base and language flavour verification passed."
