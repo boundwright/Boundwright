@@ -101,11 +101,14 @@ echo "== the control-surface capability is read from a file, not the environment
 mkdir -p "$workdir/capability"
 printf 'mounted-capability\n' > "$workdir/capability/capability"
 chmod 0644 "$workdir/capability/capability"
+# Keep the whole output for the two greps, and truncate only a failure message: the loop's frame is past the
+# first 40 lines of a normal run (HttpClient tracing plus two stack traces), so a `head` here would make the
+# positive path look like a probe that never reached the Worker.
 capability_probe="$(timeout 20 docker run --rm "${assignment_env[@]}" \
     -v "$workdir/capability:/var/run/secrets/control-surface:ro" \
     -e Supervisor__ControlSurface__BaseUrl=http://127.0.0.1:9 \
     -e Supervisor__ControlSurface__CapabilityFile=/var/run/secrets/control-surface/capability \
-    "$image" 2>&1 | head -40 || true)"
+    "$image" 2>&1 || true)"
 # The host must get past Bind and reach the Worker call. A missing file throws from
 # SupervisorControlSurfaceOptions.Bind, so its frame is the negative control; a host that never reached the
 # loop (a Docker failure, a timeout, a startup refusal) has no SupervisorLoop frame and also fails.
