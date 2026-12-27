@@ -61,7 +61,17 @@ the spec describes it.
 SPEC §27 tracks contract status. Keep it honest: **do not claim a capability works in
 documentation, comments, or commit messages unless something tests it.**
 
+The current image catalogue also includes the independent Codex family: `images/agent-codex`,
+`images/agent-codex-dotnet`, and `images/agent-codex-java`. The Codex base is multi-architecture
+and carries no Pi or Pi RPC implementation.
+
 ## Layout
+
+The Codex image family is independent from Pi: `images/agent-codex` is the multi-architecture
+Codex CLI base, and `images/agent-codex-dotnet` / `images/agent-codex-java` are its .NET 11 and
+Temurin 25 flavours. They contain no Pi, Pi RPC, or Supervisor code. Verify the base architectures
+with `scripts/m0/verify-multiarch.sh --codex` and the base/flavour runtime contracts with
+`scripts/m0/verify-codex-image.sh`.
 
 ```
 src/Boundwright.Contracts      shared domain; no I/O, no PackageReference
@@ -184,6 +194,7 @@ The M0 PoC checks need Docker but no cluster or credential:
 ```bash
 ./scripts/m0/verify-multiarch.sh          # gateway image for amd64 + arm64, manifest inspected
 ./scripts/m0/verify-multiarch.sh --flavour java  # a flavour plus its base, both architectures
+./scripts/m0/verify-multiarch.sh --codex   # Codex base image, both architectures
 ./scripts/m0/verify-agent-image.sh        # agent images: pins, no secrets, config perms, reuse
 ./scripts/m0/verify-buildkit-sandbox.sh   # rootless builder, isolation assertions, negative controls
 ./scripts/m0/check-base-images.sh         # are the digest pins still the current tag?

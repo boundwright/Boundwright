@@ -3,7 +3,8 @@ name: Agent images
 # Build, verify, and publish the agent images: a shared Pi base, its language flavours, and the
 # independent Codex runtime image. Issue #95 and #159.
 #
-# Where the images go: GitHub Container Registry, under `ghcr.io/<owner>/<repo>/agent-pi[-dotnet|-java]`.
+# Where the images go: GitHub Container Registry, under `ghcr.io/<owner>/<repo>/agent-pi[-dotnet|-java]`
+# and `agent-codex-base[-dotnet|-java]`.
 # Chosen over Docker Hub because public GHCR packages have no anonymous pull rate limit, the push
 # authenticates with the workflow's own `GITHUB_TOKEN` instead of a stored password, and build
 # provenance is a one-line addition. Docker Hub's free tier throttles anonymous pulls, which a cluster
@@ -50,6 +51,7 @@ on:
       - global.json
       - scripts/m0/verify-agent-image.sh
       - scripts/m0/verify-codex-image.sh
+      - scripts/m0/verify-multiarch.sh
       - .github/workflows/agent-images.yml
   push:
     branches: [main]
@@ -72,6 +74,7 @@ on:
       - global.json
       - scripts/m0/verify-agent-image.sh
       - scripts/m0/verify-codex-image.sh
+      - scripts/m0/verify-multiarch.sh
       - .github/workflows/agent-images.yml
   workflow_dispatch:
     inputs:
@@ -216,6 +219,10 @@ jobs:
       - name: Verify the Codex image
         if: needs.changes.outputs.codex_base == 'true' || needs.changes.outputs.codex_dotnet == 'true' || needs.changes.outputs.codex_java == 'true'
         run: ./scripts/m0/verify-codex-image.sh
+
+      - name: Verify Codex base multi-architecture manifest
+        if: needs.changes.outputs.codex_base == 'true'
+        run: ./scripts/m0/verify-multiarch.sh --codex
 
       # The Supervisor image is independent of the agent images, so it has its own gate: it must run as
       # non-root and fail closed with no Control Plane configured (SPEC §19 LC-09, ADR-0029).

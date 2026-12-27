@@ -55,6 +55,11 @@ if [[ "${target:-}" == "supervisor" ]]; then
   context="$repo_root/images/supervisor"
   image_args=()
   build_context=(--build-context "repo=$repo_root")
+elif [[ "$target" == "agent-pi" || "$target" == "agent-codex" ]]; then
+  dockerfile="$repo_root/images/${target}/Dockerfile"
+  context="$repo_root/images/${target}"
+  build_context=()
+  image_args=()
 elif [[ -n "${target:-}" ]]; then
   dockerfile="$repo_root/images/${target}/Dockerfile"
   context="$repo_root/images/${target}"
