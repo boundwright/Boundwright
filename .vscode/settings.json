@@ -37,6 +37,7 @@
     "coredump",
     "crds",
     "creds",
+    "CSPRNG",
     "daddr",
     "daemonless",
     "daemonset",
