@@ -62,6 +62,7 @@ See [AGENTS.md](../../AGENTS.md) for how the repository is worked in and
 | [0049](0049-dev-review-loop.md)                             | The dev↔review loop is a durable iteration table with SHA-bound consensus                    | Accepted (PoC)                                                         |
 | [0050](0050-operator-surface.md)                            | The console SPA is the operator surface; many projects, one per action                       | Accepted (console built; picker and confirm row designed)              |
 | [0051](0051-telegram-adapter.md)                            | The Telegram adapter is its own long-poll host; the bot is a channel, not a principal        | Accepted (identity and authorization implemented; transport outstanding) |
+| [0052](0052-multiple-agent-runtimes.md)                     | Agent runtime, toolchain, authentication, and orchestration boundaries                       | Accepted (architecture; Codex adapter deferred)                         |
 
 The backlog these come from is [SPEC §25](../../SPEC.md#25-open-decisions-and-adr-backlog); the
 ordering follows [SPEC §22](../../SPEC.md#22-repository-layout-and-engineering-approach) ("Write
