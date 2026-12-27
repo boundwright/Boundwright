@@ -12,7 +12,13 @@ reserves for a runnable recipe.
 | File | Purpose |
 | --- | --- |
 | `pod.yaml` | The Pod. `args` is the container command. |
-| `start.sh` | Applies it and enters a mode; supports multiple instances. |
+| `start.sh` | Applies it and enters a mode; supports multiple instances and the task modes. |
+| `task-session.sh` | One prepared Pi session: role prompt, task file, fresh or resumed session. |
+| `pi-context.sh` | Copies the system-prompt addendum into the session: shared, one role, and the limits fallback. |
+| `prompts/` | The prompt text: `shared.md`, `limits.md`, and `roles/{developer,reviewer}.md`. Edit these. |
+| `pi-task.sh` | Fetches the task's fields with `gh --json`, bounded, outside the checkout. |
+| `check.sh` | Runs the validation this container can do; one line per step, logs outside the tree. |
+| `usage-report.sh` | Token, tool-call, and compaction totals from Pi's own session files. |
 
 ## Prerequisites
 
@@ -88,7 +94,11 @@ one repository in the platform, your own token here.
 ./start.sh list     # the pods this example owns, with their phase
 ./start.sh delete [all]
 CONTEXT=microk8s ./start.sh
+./start.sh help     # every call, with what each is for; also printed by a bad mode
 ```
+
+Four task modes prepare a real piece of work instead of opening a blank session — see
+[Task modes](#task-modes).
 
 `once` deletes its Pod after printing the logs. A bare Pod has **no garbage collector** — unlike a
 `Job`, it keeps its terminal `Completed` phase forever — so without this every smoke test would
@@ -98,6 +108,192 @@ Every mode restores the environment the entrypoint exported: `PI_CODING_AGENT_DI
 its models, and `GH_TOKEN` plus the git credential helper so `gh` and `git push` work. `kubectl
 exec` starts a new process from the pod spec and inherits none of it — which is why a bare
 `kubectl exec … -- pi` reports no models and a push asks for a username.
+
+## Task modes
+
+The four modes that do work, rather than give you a shell:
+
+```bash
+./start.sh developer 123      # issue #123 -> branch, change, tests, pull request
+./start.sh reviewer 136       # PR #136 -> one review with inline findings
+./start.sh fix 136            # apply the previous review's findings on the PR's branch
+./start.sh re-review 136      # verify the fixes; incremental when the previous SHA is an ancestor
+./start.sh re-review 136 --full   # force a full review
+./start.sh clean 136          # remove the prepared task text and session files for #136
+INSTANCE=2 ./start.sh clean 136   # only that instance's Pod
+```
+
+Each gets its own Pod and its own `/workspace`, so two developers cannot share a checkout.
+
+**The task modes need a checkout.** `pod.yaml` mounts an `emptyDir`, so the Pod starts empty; without
+a repository the task cannot be fetched and the session opens with role instructions only. Point the
+Pod at one, in `pod.yaml`:
+
+```yaml
+        - { name: REPOSITORY_URL,    value: "https://github.com/boundwright/boundwright.git" }
+        - { name: REPOSITORY_BRANCH, value: "main" }   # optional; the remote default otherwise
+```
+
+The entrypoint clones once and reuses the checkout afterwards, so a restart keeps the previous
+round's work. `gh` reaches the repository through the remote the clone leaves behind, which is also how
+`pi-task.sh` knows which project to read. A **fresh
+session is the default** — continuing a conversation about different code carries its stale
+conclusions into the new task. `RESUMED=1 ./start.sh developer 123` resumes that task's previous
+session, which is what you want when a terminal died, not when the task changed.
+
+### Naming a task in any repository
+
+A bare number means "in the repository this pod holds". Every other form names a task **anywhere**,
+which is what makes the workflow usable on a project other than this one:
+
+```bash
+./start.sh reviewer 136                                         # this pod's repository
+./start.sh reviewer '#136'                                      # the same
+./start.sh developer https://github.com/other/project/issues/42  # that project's issue
+./start.sh re-review https://github.com/other/project/pull/42    # that project's pull request
+./start.sh fix other/project#42                                  # the same, short form
+```
+
+A URL or an `owner/repo#n` reference reaches the Pod as `REPOSITORY_URL` and `GH_REPO`, so the pod
+clones **that** repository and `gh` reads it — not whatever `pod.yaml` defaulted to. A reference that is
+neither a number nor GitHub (`https://gitlab.com/…`, `owner/repo#x`) is refused rather than guessed at,
+because reviewing the wrong repository is the one substitution worth refusing outright.
+
+Two consequences worth knowing before using the URL form:
+
+- A checkout of a *different* repository is replaced only with `BOUNDWRIGHT_REPLACE_CHECKOUT=1`. Without
+  it the session exits `5` and says so, because deleting a checkout may discard uncommitted work. A fresh
+  Pod per task makes this a non-issue; it matters when reusing an instance.
+- The instance is still allocated per run, so a URL task and a bare-number task never share a workspace.
+
+### What a task mode does before the model starts
+
+Three things, deterministically, so the first model turn is already about the work:
+
+1. **Prints the limits.** `check.sh list` names the projects this container runs and the two it
+   delegates, and whether a Docker daemon is reachable. The same facts are in the system prompt, so
+   the model does not discover them by failing.
+2. **Fetches the task.** `pi-task.sh` makes bounded `gh --json` calls — the issue's body and recent
+   comments, or the PR's head SHA, changed files, linked issues, and previous reviews — and writes a
+   single `task.md`. It does **not** preload the diff, the specification, or the commit history: those
+   cost the most and are the most often wasted. Truncation is marked in the file, with the path to the
+   full text.
+3. **Writes the role prompt.** `pi-context.sh` copies the text from `prompts/` into a `0700`
+   directory: `shared.md` (what this session should know that the checkout does not say, ~680 tokens),
+   `roles/<role>.md` (~440), and `limits.md`. The text lives in files you can read, diff, and
+   spell-check on their own — the script only copies, so a prompt edit never means editing shell.
+   `limits.md` is always written; `task-session.sh` decides whether Pi receives it, which it does only
+   when the image does not already carry the same facts. They reach Pi through
+   `--append-system-prompt <path>`, so Pi's own system prompt, its tool guidance, and `AGENTS.md`
+   through context-file discovery all remain — the addendum replaces nothing.
+
+   The container's **limits** — no Docker daemon, no PostgreSQL — are not in that prompt. They belong
+   to the image, in [images/agent-pi/container-notes.md](../../images/agent-pi/container-notes.md),
+   which the entrypoint installs as `<agent-dir>/AGENTS.md`: a Pi context file that applies to every
+   working directory, so a developer of any other repository is told the same thing without editing
+   that repository. `task-session.sh` checks whether that file is present and, only when it is not (an
+   older image digest, or a supplied agent directory), appends a fallback paragraph.
+
+```
+/tmp/boundwright-sessions/reviewer-136-review/
+├── prompt/shared.md       the container's limits and working rules
+├── prompt/role.md         the reviewer's instructions
+├── task.md                the prepared task, as the first user message
+├── data/                  full gh responses, for the parts task.md truncated
+└── sessions/              Pi's own session files (only these are measurable)
+```
+
+Nothing is written into the checkout, so `git status` after a session shows only what the model did.
+
+### Developer, reviewer, fix, re-review
+
+- **developer** reads the issue's acceptance criteria, branches `issue-<n>-<slug>`, implements, runs
+  `check.sh all`, and opens the PR from the repository template.
+- **reviewer** fetches `refs/pull/<n>/head`, checks **that** revision out into a detached worktree under
+  the session's state directory, reviews it against the criteria, and takes CI's check for **that SHA**
+  as the evidence for what the container cannot run. The session exports `TASK_REVIEW_TREE`, so
+  `check.sh` builds the reviewed tree rather than the default branch — a gate on the wrong tree is
+  worse than no gate, because it looks like evidence. The ancestry test for an incremental re-review
+  reads the same fetch, which is why it can succeed at all.
+- **fix** reads the same review history — bodies **and** the inline findings, which is where this
+  repository's reviews actually put their work — but is told it is not a review: it applies the
+  findings to the PR's branch and pushes. A first review fetches no threads, because it has no
+  previous findings to read.
+- **re-review** checks whether the previous findings are fixed at the new head. It reads only the
+  intervening change (`git diff <prev-sha>..<head>`) when the previous SHA is an ancestor, and
+  **falls back to a full review** — saying which reason applied — when the previous review is
+  unavailable, the SHA is not an ancestor, the base moved under it, or the requirements changed. A
+  stale approval and a stale CI result are never reused.
+
+## Validating in the container
+
+```bash
+./examples/agent-pi-dotnet/check.sh all       # build, runnable tests, format, analyzers
+./examples/agent-pi-dotnet/check.sh list      # what runs here and what is delegated
+./examples/agent-pi-dotnet/check.sh log build # the full log of the last build, on demand
+```
+
+Measured, not assumed: of the six test projects, the four whose sources never reference PostgreSQL or
+Testcontainers run here — `Contracts`, `Integrations`, `Worker`, `Supervisor`. `ControlPlane` and
+`LlmGateway` use Testcontainers and need a Docker daemon, so they are **delegated to CI** and reported
+as delegated. A passing local run is evidence for the half it ran.
+
+The helper prints one line per step and keeps the full log in `${TMPDIR:-/tmp}/boundwright-check-<uid>`
+— not in `artifacts/`, not in the working tree. A failing step prints its error lines and the `log`
+command that yields the rest, so reading a failure does not mean reading the whole build. Exit codes
+are the commands' own.
+
+## Measuring a run
+
+```bash
+# Inside the pod (or from a directory that holds a copy of the sessions):
+./usage-report.sh                 # every session under /tmp/boundwright-sessions
+./usage-report.sh --json          # one JSON object per session
+
+# One task only, from the host, after copying its sessions out:
+kubectl --context docker-desktop cp agent-pi-dotnet-1:/tmp/boundwright-sessions/developer-123-review ./123
+./usage-report.sh --session-dir ./123/sessions
+```
+
+The default matches the producer: `task-session.sh` writes
+`/tmp/boundwright-sessions/<role>-<n>[-<intent>]/sessions`. Sessions started with `chat` use Pi's own
+default directory instead, so measure a task mode or pass `--session-dir`.
+
+Everything comes from Pi's own session files; nothing is estimated and no prompt text is printed.
+`rpc` and `once` run with `--no-session` and cannot be measured — that is stated rather than guessed.
+
+### Comparing the two workflows
+
+The comparison is a procedure, not a claim. Run it with the same model, the same task, and a warm
+provider cache, because a cold cache moves `in` more than any prompt change does.
+
+```bash
+# Baseline: the old way — a blank chat, the task described by hand.
+./start.sh chat                       # "Implement issue 123. Read AGENTS.md…" etc., then work
+./start.sh clean 123                  # then read the session's numbers
+
+# New: the prepared role session.
+./start.sh developer 123
+./usage-report.sh --session-dir /tmp/boundwright-sessions/developer-123-review/sessions
+```
+
+Three tasks make a useful set, and they are the ones the workflow targets: a **first
+implementation** (`developer 123`), a **first review** (`reviewer 136`), and a **re-review**
+(`re-review 136`) — the re-review is where the incremental path should show the largest difference,
+because it replaces "read the whole diff and rediscover the PR" with a bounded intervening diff.
+
+Record per run: `in`, `out`, `cache_r`, `tools`, `comp`, and wall-clock duration from `/session` in
+the TUI. Compare `in` and `tools` first: input tokens and tool calls are what the workflow reduces,
+and output tokens mostly follow the model's verbosity rather than the prompt.
+
+What is measured and what is estimated:
+
+- **Measured** — every column `usage-report.sh` prints, from Pi's own `usage` fields, and the tool
+  and compaction counts.
+- **Estimated, and labelled so** — prompt size in tokens (`sys_promptB` is characters; ≈ bytes ÷ 4),
+  and therefore any "the addendum costs N tokens" statement.
+- **Not measured here at all** — a saving on a task that was never run both ways. Do not extrapolate
+  from one run, and do not quote a number this procedure did not produce.
 
 ## Several agents at once
 
@@ -205,13 +401,32 @@ renders the command into a temp file instead. A Pod cannot be patched after crea
 - **Not the Lima cluster as written.** There `host.docker.internal` does not exist (use the VM's
   host gateway) and the private image needs an `imagePullSecrets` entry.
 - **Not amd64.** Verified on arm64 only.
+- **Not the Control Plane's loop.** `fix` and `re-review` are a human-driven sequence. The durable
+  iteration loop in [ADR-0049](../../docs/adr/0049-dev-review-loop.md) is the platform's, and this
+  example does not create iterations, assign roles, or read `task_iterations`.
+- **Not a measured saving yet.** `usage-report.sh` reads real numbers, but the before/after comparison
+  needs the same task run both ways; it has not been run against a provider here.
+- **Not the platform's credential boundary.** The token in this Pod is your own `gh` token, wider than
+  the installation token the platform issues to an attempt.
 
 ## Cleanup
 
 ```bash
 ./start.sh delete all
+./start.sh clean 136        # or `docker`/`kubectl exec` into the pod before deleting it
 kubectl --context docker-desktop get pods,secret
 ```
+
+Prepared task text and session files live in `/tmp` inside a pod, so `delete` removes them with it.
+`clean <n>` removes them while a pod still exists, which matters when the next session reuses the same
+task number and would otherwise read the previous round's text. It searches every pod this example
+owns, because a task mode allocates `agent-pi-dotnet-N` and the number is not recorded anywhere;
+`INSTANCE=<id>` narrows it to one.
+
+A `reviewer` session **refuses to start** if it had the pull request's head and could not check it out
+(exit 4): reviewing the default branch while believing it is the PR is the failure the checkout
+exists to prevent. A session that never had the head — an offline container, a merged PR — is degraded
+instead, and says which SHA it is using.
 
 A `Completed` Pod that is not deleted is normal but permanent: `restartPolicy: Never` plus no
 controller means nothing reaps it. Use `list` to find them.

@@ -180,6 +180,22 @@ ENV HOME=/home/agent \
 COPY --chmod=0755 entrypoint.sh /usr/local/bin/boundwright-entrypoint
 COPY --chmod=0755 lib.sh /usr/local/bin/boundwright-lib.sh
 
+# The one instruction that is true of every repository this image is used for: which infrastructure is
+# absent, and how to validate without it. The entrypoint copies it into the generated agent directory
+# as AGENTS.md, which Pi loads as a context file for every working directory — so a developer of a
+# different project is warned without editing that project.
+#
+# No `--chmod` on this COPY, deliberately: Docker applies the mode to every entry it creates, including
+# the parent directory, and `--chmod=0644` on `/opt/boundwright` would leave a directory nothing can
+# traverse — the agent app would stop being executable and the failure would look unrelated. A copied
+# file is already 0644, and the RUN below asserts it.
+COPY container-notes.md /opt/boundwright/container-notes.md
+RUN set -eu; \
+    chmod 0644 /opt/boundwright/container-notes.md; \
+    test "$(stat -c '%a' /opt/boundwright)" = 755; \
+    test "$(stat -c '%a' /opt/boundwright/container-notes.md)" = 644; \
+    grep -q 'No Docker daemon' /opt/boundwright/container-notes.md
+
 # verify-runtime LAUNCHER EXPECTED_PREFIX: the one runtime check every flavour shares.
 #
 # It rejects a launcher whose shared libraries do not resolve — the failure that otherwise appears at

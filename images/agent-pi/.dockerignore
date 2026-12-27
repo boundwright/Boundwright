@@ -6,5 +6,6 @@
 !Dockerfile
 !entrypoint.sh
 !lib.sh
+!container-notes.md
 !agent
 !agent/**

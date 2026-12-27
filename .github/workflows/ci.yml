@@ -40,6 +40,50 @@ jobs:
           # find the merge base and the gate would silently see no changes.
           fetch-depth: 0
 
+      # What actually needs the .NET gate? Nothing in this job may be `paths`-filtered — the job is the
+      # required status check "Build, test, format", and a filtered *workflow* reports no status at all on
+      # an unmatched change, leaving the check pending forever. So the workflow and job always run, and the
+      # expensive steps decide from this output whether they have anything to prove.
+      #
+      # `.NET` covers source, tests, projects, the solution, and the build configuration; `console` covers the
+      # React app, whose type-check, tests, and Vite build are separate steps with their own cost.
+      #
+      # Everything else — a document, a chart, a shell script in examples/, a workflow edit — skips the .NET
+      # steps. That is not a weaker gate: those files cannot change a .NET compilation, and the steps that do
+      # apply to them (frontmatter, the Node suites, the RBAC render) always run.
+      - name: Decide what changed
+        id: changes
+        uses: dorny/paths-filter@v4.0.3
+        with:
+          filters: |
+            dotnet:
+              - 'src/**'
+              - 'tests/**'
+              - '**/*.cs'
+              - '**/*.csproj'
+              - '**/*.sln'
+              - '**/*.props'
+              - '**/*.targets'
+              - 'Directory.Build.props'
+              - 'Directory.Packages.props'
+              - 'global.json'
+              - '**/appsettings*.json'
+              - '**/*.resx'
+              - 'nuget.config'
+              # `.editorconfig` sets analyzer severities, so it changes what `-warnaserror` and `dotnet
+              # format` enforce: a PR that edits only it can turn a rule off, or on, without touching a .cs.
+              - '**/*.editorconfig'
+              # The local-tool manifest decides which `dotnet format` runs.
+              - '.config/dotnet-tools.json'
+            console:
+              - 'src/Boundwright.Console/**'
+            # The agent-side Node app and the interactive workflow's tests: `node --test` needs Node, and
+            # both are shell/JS, so neither can affect a .NET build.
+            agentapp:
+              - 'images/agent-pi/agent/**'
+              - 'examples/agent-pi-dotnet/**'
+              - 'tests/agent-pi/**'
+
       - name: Set up .NET
         uses: actions/setup-dotnet@v6
         with:
@@ -53,6 +97,7 @@ jobs:
       # the required status check), and the console's Vite build is what the Control Plane image serves
       # as wwwroot. ADR-0003.
       - name: Set up Node
+        if: steps.changes.outputs.console == 'true' || steps.changes.outputs.agentapp == 'true'
         uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -60,25 +105,35 @@ jobs:
           cache-dependency-path: src/Boundwright.Console/package-lock.json
 
       - name: Install console dependencies
+        if: steps.changes.outputs.console == 'true'
         working-directory: src/Boundwright.Console
         run: npm ci
 
       - name: Type-check console
+        if: steps.changes.outputs.console == 'true'
         working-directory: src/Boundwright.Console
         run: npm run lint
 
       - name: Test console
+        if: steps.changes.outputs.console == 'true'
         working-directory: src/Boundwright.Console
         run: npm test
 
       - name: Build console
+        if: steps.changes.outputs.console == 'true'
         working-directory: src/Boundwright.Console
         run: npm run build
 
       # The agent container's Node app has guards a .NET test cannot see: which environment a start frame may name, and
       # which address the bridge binds. Node is already installed for the console, and these tests need no Docker, no
       # cluster, and no real Pi. ADR-0045.
-      - name: Test the agent-side bridge
+      #
+      # The second file covers the interactive workflow in examples/agent-pi-dotnet: which role prompt is generated,
+      # which task fields are fetched, how an argument survives the hop into the pod, and that a missing credential or
+      # unavailable infrastructure is reported rather than papered over. It stubs gh, kubectl, and pi, so it is the same
+      # three tools and no more.
+      - name: Test the agent-side bridge and the interactive workflow
+        if: steps.changes.outputs.agentapp == 'true'
         run: node --test tests/agent-pi/*.test.mjs
 
       # The agent and skill frontmatter is YAML that nothing else reads at build time. An
@@ -95,12 +150,15 @@ jobs:
         run: ruby scripts/ci/check-frontmatter.rb
 
       - name: Restore
+        if: steps.changes.outputs.dotnet == 'true'
         run: dotnet restore Boundwright.sln
 
       - name: Build (warnings are errors)
+        if: steps.changes.outputs.dotnet == 'true'
         run: dotnet build Boundwright.sln -warnaserror --no-restore
 
       - name: Verify formatting
+        if: steps.changes.outputs.dotnet == 'true'
         run: dotnet format Boundwright.sln --verify-no-changes --no-restore
 
       # The build above already fails on any analyzer finding solution-wide, because
@@ -109,10 +167,11 @@ jobs:
       # which is the view a contributor sees in the IDE via SonarLint. It is a separate step so a
       # failure names the changed files rather than a whole-solution build.
       - name: Analyze changed files
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && steps.changes.outputs.dotnet == 'true'
         run: ./scripts/ci/check-analyzers.sh "origin/${{ github.base_ref }}"
 
       - name: Test
+        if: steps.changes.outputs.dotnet == 'true'
         run: >
           dotnet test Boundwright.sln
           --no-build
@@ -120,9 +179,27 @@ jobs:
           --results-directory artifacts/test-results
           --collect:"XPlat Code Coverage"
 
+      # A skipped gate must say so. The job is the required check, so it reports success when .NET did not
+      # apply — and a reader who sees green should be able to tell that from "the gate ran and passed".
+      - name: Report what was gated
+        if: always()
+        run: |
+          {
+            echo "### Gate summary"
+            echo ""
+            echo "| group | ran |"
+            echo "| --- | --- |"
+            echo "| .NET build, tests, format, analyzers | ${{ steps.changes.outputs.dotnet == 'true' && 'yes' || 'skipped (no .NET inputs changed)' }} |"
+            echo "| console type-check, tests, build | ${{ steps.changes.outputs.console == 'true' && 'yes' || 'skipped (console unchanged)' }} |"
+            echo "| agent-side Node tests | ${{ steps.changes.outputs.agentapp == 'true' && 'yes' || 'skipped (agent app unchanged)' }} |"
+            echo "| Worker RBAC, frontmatter | always |"
+            echo ""
+            echo "A skipped group has nothing to prove for this change; it is not a weaker result."
+          } >> "$GITHUB_STEP_SUMMARY"
+
       # Keep evidence from failed runs; a green run needs no artifacts.
       - name: Upload test results
-        if: failure()
+        if: failure() && steps.changes.outputs.dotnet == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: test-results

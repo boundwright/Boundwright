@@ -64,6 +64,22 @@ case "$probe" in
     *) fail "the content root is not the shipped directory: $(tr '\n' ';' <<<"${probe:0:400}")" ;;
 esac
 
+echo "== the container notes are shipped at the path the settings name"
+# Both halves, read from the image: the file exists where appsettings.json points, and it carries the
+# absence facts. Without this, a rename inside the Dockerfile or the settings file degrades to a log
+# warning at run time with every unit test green — the tests inject the path, so they cannot see it.
+notes_path="$(docker run --rm --entrypoint sh "$image" -c \
+    "sed -n 's/.*\"ContainerNotesPath\": *\"\([^\"]*\)\".*/\1/p' /opt/boundwright/supervisor/appsettings.json" | head -1)"
+if [[ -z "$notes_path" ]]; then
+    fail "the shipped appsettings.json names no ContainerNotesPath"
+elif ! docker run --rm --entrypoint sh "$image" -c "test -f '$notes_path'" >/dev/null 2>&1; then
+    fail "ContainerNotesPath names '$notes_path', which the image does not contain"
+elif docker run --rm --entrypoint sh "$image" -c "grep -q 'No Docker daemon' '$notes_path'" >/dev/null 2>&1; then
+    pass "the image ships '$notes_path' with the absent-infrastructure note"
+else
+    fail "'$notes_path' does not carry the absent-infrastructure note"
+fi
+
 echo "== a Supervisor with no Control Plane fails closed"
 if docker run --rm "$image" >/dev/null 2>&1; then
     fail "started without a Control Plane (SPEC §19 LC-09)"
@@ -108,9 +124,10 @@ echo "== a scan finds a planted canary, so an empty result means something"
 # result above is also what a broken scanner prints.
 cat >"$workdir/canary.sh" <<'CANARY'
 set -u
-# The literal is assembled at run time: a value that looks like a key in this repository would be a false
-# positive for every scanner that reads it.
-key="sk-canarycanarycanarycanarycanary"
+# Assembled at run time, as the agent image's canary is: a literal shaped like a key in this repository
+# would be a false positive for every scanner that reads it. Only the shape matters here — the scan looks
+# for the prefix and a run of characters, and never validates a value.
+key="sk-$(printf 'c%.0s' $(seq 1 32))"
 mkdir -p /opt/canary
 printf 'token=%s\n' "$key" > /opt/canary/planted
 grep -rIlE 'BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}' /etc /opt /var 2>/dev/null | head -3

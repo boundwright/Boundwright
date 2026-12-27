@@ -388,6 +388,37 @@ printf 'owner=%s mode=%s\n' \
 exit 0
 IMMUTABLE
 
+cat >"$workdir/context-notes.sh" <<'NOTES'
+# Pi loads <agent-dir>/AGENTS.md as a context file for every working directory, which is how a
+# repository that never mentions this container still learns which infrastructure is absent.
+#
+# The inspection happens *inside* the child process: a generated agent directory is removed when the
+# entrypoint exits, by design, so a probe that read it afterwards would report a missing file that was
+# there for the whole session.
+set -u
+mkdir -p /tmp/shim
+cat >/tmp/shim/pi <<'SHIM'
+#!/bin/sh
+dir="${PI_CODING_AGENT_DIR:-unset}"
+if [ "$dir" = unset ] || [ ! -d "$dir" ]; then
+    echo "probe-failed: no agent directory in the child environment"
+    exit 0
+fi
+if [ ! -f "$dir/AGENTS.md" ]; then
+    echo "notes=missing"
+    exit 0
+fi
+echo "notes=present mode=$(stat -c '%a' "$dir/AGENTS.md")"
+grep -q 'No Docker daemon' "$dir/AGENTS.md" && echo "docker-limit=stated"
+grep -q 'No PostgreSQL server' "$dir/AGENTS.md" && echo "postgres-limit=stated"
+exit 0
+SHIM
+chmod +x /tmp/shim/pi
+
+PATH="/tmp/shim:$PATH" /usr/local/bin/boundwright-entrypoint pi --print hi 2>/dev/null
+exit 0
+NOTES
+
 cat >"$workdir/token.sh" <<'TOKEN'
 # Two credential classes: the installation token opens the repository, the provider key opens the
 # model. Wiring the installation token into Pi's provider config is the confusion #95 names.
@@ -743,6 +774,18 @@ if grep -qx -- '--no-approve' <<<"$argv_probe"; then
     pass "--no-approve present; argv: $(tr '\n' ' ' <<<"$argv_probe")"
 else
     fail "--no-approve missing; argv: $(tr '\n' ' ' <<<"$argv_probe")"
+fi
+
+echo "== every repository is told which infrastructure is absent, through Pi's context files"
+notes_probe="$(run_probe context-notes "$image_pi" -e PI_API_KEY=verify-key \
+    -e PI_BASE_URL=https://verify.invalid/v1 -e PI_MODEL=verify-model)"
+echo "$notes_probe" | sed 's/^/    /'
+if grep -qx 'notes=present mode=600' <<<"$notes_probe" \
+    && grep -qx 'docker-limit=stated' <<<"$notes_probe" \
+    && grep -qx 'postgres-limit=stated' <<<"$notes_probe"; then
+    pass "the generated agent directory carries AGENTS.md with the absent-infrastructure note"
+else
+    fail "the container notes are not installed as <agent-dir>/AGENTS.md"
 fi
 
 echo "== the agent cannot rewrite the entrypoint or its library"

@@ -16,35 +16,29 @@ spends 5–10× the output tokens for the same result.
 
 ## Your loop
 
-1. Read the issue, then only the files the change touches. Retrieve SPEC sections by heading
-   (`grep -n '^## 11' SPEC.md`), not by reading the whole file. Do not read another issue, another
-   feature's test class, or an ADR index — a sibling task is not context. Read a file once: `cat`
-   then `view` of the same path is a wasted read, and three greps for one question is one read.
-2. **After eight tool calls, checkpoint.** Count your tool calls, not files: eight is roughly eight
-   greps, and a reading loop does not feel long while it is running. At eight, one of two things must
-   be true, and you write it in chat before any further read:
-   - you have enough to write the three bullets below, or
-   - you state **one named question** and the single targeted read that answers it. Then make that
-     read and write the design.
+The reading budget is [AGENTS.md's working rhythm][working-rhythm] — binding as written, not restated
+here: read the issue and the files the change touches, retrieve SPEC sections by heading, checkpoint
+at eight tool calls, state the design in three bullets (files, the rule each change serves, the test
+that proves it), then edit without opening a second reading phase. A sibling issue is not context.
 
-   There is no third option, and "one more file to be sure" is not a checkpoint — it is the loop the
-   limit exists to break. A build or test failure that names a file is a targeted read too, at any
-   point.
-3. The design is **three bullets in chat**, before any edit: the files you will change, the rule
-   each change serves, and the test that proves it. If a real decision remains, state your choice
-   in one sentence and proceed rather than reading for it.
-4. **Then edit.** Do not open a new reading phase after the first edit. Reading after the edit is
-   allowed only when something points at a specific file: a compiler error, a failing test, or the
-   stale-claim sweep below — each of those is a targeted read of a named file, not a search for one.
-5. Run `dotnet build Boundwright.sln -warnaserror` **and** the narrowest `dotnet test` filter that
+In the agent container the checkpoint matters more, not less: there is no cluster and no database to
+explore, so a session that spends its first turns looking for one has spent them for nothing.
+
+## When the design is settled
+
+1. Run `dotnet build Boundwright.sln -warnaserror` **and** the narrowest `dotnet test` filter that
    covers your change, chained with `&&`. Fix what you broke; leave unrelated failures alone.
+   In the agent container — no Docker daemon, no PostgreSQL — that pair is
+   `./examples/agent-pi-dotnet/check.sh all`, which runs the same build plus the runnable projects,
+   and reports the two PostgreSQL-backed projects as delegated to CI rather than green
+   ([Constrained-Pi validation mode][constrained-pi]).
    [Proving the change][proving] is the checklist for this step: a branch your test does not reach,
    or a document still saying the capability is absent, is a defect the reviewer will find.
-6. Report: files changed, the SPEC requirement each change serves, and the exact commands you
+2. Report: files changed, the SPEC requirement each change serves, and the exact commands you
    ran with their result. Say plainly if something is unverified. When you open the pull request,
    write its body from [the template](../pull_request_template.md): every criterion mapped to the
    test that proves it, the gate output pasted, and the excluded parts stated.
-7. Keep the prose short ([Output][output-rule]). Do not narrate the steps, restate the issue, or
+3. Keep the prose short ([Output][output-rule]). Do not narrate the steps, restate the issue, or
    close with a summary of the summary. Each PR body section is one to three sentences or a bullet
    list; the evidence stays.
 
@@ -151,3 +145,5 @@ a migration, or an entity. It is binding, not advice. The three that bite:
 [output-rule]: ../../AGENTS.md#output-brief-prose-full-evidence
 [no-substitution]: ../../SPEC.md#163-steering-modes
 [proving]: #proving-the-change-not-describing-it
+[constrained-pi]: ../../AGENTS.md#the-constrained-pi-validation-mode
+[working-rhythm]: ../../AGENTS.md#working-rhythm-settle-the-design-then-write

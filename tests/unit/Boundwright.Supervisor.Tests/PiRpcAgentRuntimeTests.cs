@@ -124,6 +124,63 @@ public abstract class PiRpcAgentRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Start_InstallsTheContainerNotesAsAgentsMd_SoEveryRepositorySeesTheAbsentInfrastructure()
+    {
+        // Pi loads <agent-dir>/AGENTS.md as a context file for every working directory, which is what makes the
+        // container's limits reach a repository that never mentions them. The test observes the file in the directory
+        // Pi is pointed at, not the adapter's intent — a wrong name or location would be invisible otherwise.
+        var notes = Path.Combine(Path.GetTempPath(), $"container-notes-{Guid.NewGuid():N}.md");
+        await File.WriteAllTextAsync(notes, "# This container\n\nNo Docker daemon, no PostgreSQL server.");
+
+        using var pi = new FakePiExecutable();
+        var options = Options(pi);
+        options.ContainerNotesPath = notes;
+        var runtime = CreateRuntime(options);
+
+        try
+        {
+            var session = await runtime.StartAsync(AgentTaskFor(pi.Workspace), CancellationToken.None);
+            try
+            {
+                var installed = Path.Combine(pi.AgentDirectory(), "AGENTS.md");
+                Assert.True(File.Exists(installed), "the session directory has no AGENTS.md for Pi to load");
+                Assert.Contains("No Docker daemon", await File.ReadAllTextAsync(installed), StringComparison.Ordinal);
+            }
+            finally
+            {
+                await runtime.StopSessionAsync(session.SessionId, CancellationToken.None);
+            }
+        }
+        finally
+        {
+            File.Delete(notes);
+        }
+    }
+
+    [Fact]
+    public async Task Start_WhenTheContainerNotesAreMissing_StillStartsTheSession()
+    {
+        // A courtesy paragraph is not a reason to refuse a run: the session is useful without it, and a Supervisor
+        // deployed without the file would otherwise fail every attempt.
+        using var pi = new FakePiExecutable();
+        var options = Options(pi);
+        options.ContainerNotesPath = Path.Combine(Path.GetTempPath(), $"absent-{Guid.NewGuid():N}.md");
+        var runtime = CreateRuntime(options);
+        var session = await runtime.StartAsync(AgentTaskFor(pi.Workspace), CancellationToken.None);
+
+        try
+        {
+            Assert.True(Directory.Exists(pi.AgentDirectory()));
+            Assert.False(File.Exists(Path.Combine(pi.AgentDirectory(), "AGENTS.md")));
+            Assert.True(File.Exists(Path.Combine(pi.AgentDirectory(), "models.json")));
+        }
+        finally
+        {
+            await runtime.StopSessionAsync(session.SessionId, CancellationToken.None);
+        }
+    }
+
+    [Fact]
     public async Task Start_WhenPiExitsBeforeTheHandshake_IsRefusedAndLeavesNoAgentDirectoryBehind()
     {
         using var pi = new FakePiExecutable(new FakePiBehaviour { ExitWithoutAnswering = true });
