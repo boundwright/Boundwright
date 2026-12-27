@@ -237,6 +237,24 @@ test('the image carries the container notes Pi loads as a context file for every
     assert.doesNotMatch(notes, /\bBoundwright\b/);
 });
 
+test('the entrypoint trusts a workspace its uid does not own, or says it could not', (t) => {
+    // A volume arrives owned by root, and git then refuses the checkout: every `git rev-parse` returns
+    // nothing, so a task header read `Repository: unknown` with no hint why. `chown` needs root, which the
+    // agent does not have; `safe.directory` is git's own answer and needs only its own config.
+    const lib = fs.readFileSync(path.join(example, '../../images/agent-pi/lib.sh'), 'utf8');
+    const entrypoint = fs.readFileSync(path.join(example, '../../images/agent-pi/entrypoint.sh'), 'utf8');
+
+    // Scoped to the one directory, never `*`: a repository supplied another way stays distrusted.
+    assert.ok(lib.includes('--add safe.directory "$dir"'), 'the exception is not added for the directory');
+    assert.ok(!lib.includes('safe.directory" "*'), 'a wildcard exception would trust every repository');
+    // A failure is reported, because the symptom is a blank answer rather than a visible error.
+    assert.ok(lib.includes('could not trust $dir for git'), 'a failed trust is not reported');
+    // Called before the clone, so the checkout is readable the first time anything reads it.
+    assert.ok(entrypoint.includes('configure_git_ownership "$workspace"'), 'the helper is never called');
+    assert.ok(entrypoint.indexOf('configure_git_ownership') < entrypoint.indexOf('clone_workspace'),
+        'ownership is trusted after the clone, which is too late for the clone itself');
+});
+
 test('the entrypoint installs the notes into the generated agent directory as AGENTS.md', (t) => {
     // A grep, not a container: the assertion is that the install exists and is the Pi context-file
     // name, which is what makes it apply to every working directory without project trust.
