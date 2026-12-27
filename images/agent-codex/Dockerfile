@@ -126,6 +126,8 @@ codex app-server --listen stdio:// --help >/dev/null
 printf 'codex capability probes ok\n'
 EOF
 
+RUN install -d -m 0755 /opt/boundwright
+
 COPY --chmod=0644 container-notes.md /opt/boundwright/container-notes.md
 
 RUN set -eu; \

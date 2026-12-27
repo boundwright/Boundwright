@@ -81,11 +81,54 @@ docker run --rm --entrypoint bash "$image_base" -c '
 pass "runtime binary, probes, and container notes are not writable by the agent"
 
 echo "== language flavour runtimes"
+for image in "$image_dotnet" "$image_java"; do
+    uid="$(docker run --rm --entrypoint id "$image" -u)"
+    [ "$uid" = 10001 ] || fail "${image##*/} runs as uid ${uid}, expected 10001"
+    pass "${image##*/} runs as uid 10001"
+    docker run --rm --entrypoint bash "$image" -c '
+        set -eu
+        for tool in git gh; do command -v "$tool" >/dev/null || exit 1; done
+    ' || fail "git or gh is missing from ${image##*/}"
+    pass "${image##*/} includes git and gh"
+done
+
 dotnet_version="$(docker run --rm --entrypoint dotnet "$image_dotnet" --version)"
 [[ "$dotnet_version" == 11.* ]] || fail "Codex .NET flavour reports '${dotnet_version}'"
 pass "Codex .NET flavour reports ${dotnet_version}"
-java_version="$(docker run --rm --entrypoint java "$image_java" -version 2>&1 | head -1)"
+dotnet_probe="$(docker run --rm --entrypoint bash "$image_dotnet" -c '
+    set -eu
+    work="$(mktemp -d)"
+    trap "rm -rf \"$work\"" EXIT
+    cd "$work"
+    dotnet new console --framework net11.0 --no-restore >/dev/null
+    dotnet build --nologo -v:q >/dev/null
+    echo built=yes
+')"
+grep -qx 'built=yes' <<<"$dotnet_probe" || fail "Codex .NET flavour could not build a representative project"
+pass "Codex .NET flavour builds a representative project as uid 10001"
+
+java_all="$(docker run --rm --entrypoint java "$image_java" --version 2>&1)"
+java_version="${java_all%%$'\n'*}"
 [[ "$java_version" == *'openjdk 25.'* || "$java_version" == *'openjdk version "25.'* ]] || fail "Codex Java flavour reports '${java_version}'"
 pass "Codex Java flavour reports ${java_version}"
+java_probe="$(docker run --rm --entrypoint bash "$image_java" -c '
+    set -eu
+    work="$(mktemp -d)"
+    trap "rm -rf \"$work\"" EXIT
+    cd "$work"
+    printf "%s\\n" "public class Hello { public static void main(String[] args) {} }" > Hello.java
+    javac Hello.java
+    test -f Hello.class
+    echo built=yes
+')"
+grep -qx 'built=yes' <<<"$java_probe" || fail "Codex Java flavour could not build a representative project"
+pass "Codex Java flavour builds a representative project as uid 10001"
+
+echo "== documented flavour limitations"
+dotnet_notes="$(docker run --rm --entrypoint cat "$image_dotnet" /opt/boundwright/container-notes.md)"
+grep -q 'SDK 11.x' <<<"$dotnet_notes" || fail "Codex .NET flavour does not document its SDK boundary"
+java_notes="$(docker run --rm --entrypoint cat "$image_java" /opt/boundwright/container-notes.md)"
+grep -q 'OpenJDK 25' <<<"$java_notes" || fail "Codex Java flavour does not document its JDK boundary"
+pass "language version boundaries are documented in each flavour"
 
 echo "Codex base and language flavour verification passed."
