@@ -67,6 +67,10 @@ provider_id="${PI_PROVIDER_ID:-boundwright}"
 
 [ -d "$workspace" ] || mkdir -p "$workspace"
 
+# Before the clone and before anything reads the checkout: a volume-owned workspace is otherwise a
+# repository git refuses, and the symptom is a blank answer rather than an error.
+configure_git_ownership "$workspace"
+
 # Decide where Pi's configuration comes from before anything is written, so a supplied directory is
 # never touched and a generated one is only removed if this script created it.
 generated_dir=""

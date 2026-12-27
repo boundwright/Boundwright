@@ -57,6 +57,38 @@ clone_workspace() {
     fi
 }
 
+# configure_git_ownership trusts the workspace for this uid without needing root.
+#
+# A mounted volume — an `emptyDir`, a PVC, a bind mount — arrives owned by `root`, while the agent runs as
+# uid 10001. Git refuses a repository whose owner differs from the caller: "detected dubious ownership",
+# and every `git rev-parse` prints nothing, so a task header reads `Repository: unknown` while the
+# checkout is right there. The failure is a wrong answer, not an error, which is why it needs naming here.
+#
+# `chown` would be the direct fix and needs root; the agent does not have it. `safe.directory` is git's
+# own answer and needs only the ability to write the caller's config, so it works in every deployment
+# shape without a privileged container. Scoped to this one path, never `*`: a repository supplied some
+# other way is still distrusted.
+configure_git_ownership() {
+    local dir="${1:-}"
+
+    [ -n "$dir" ] && [ -d "$dir" ] || return 0
+    # Only when ownership actually differs: an ordinary clone by the agent needs no exception, and an
+    # unconditional one would hide a real misconfiguration instead of reporting it.
+    if [ "$(stat -c '%u' "$dir")" = "$(id -u)" ] && [ "$(stat -c '%u' "$dir/.git" 2>/dev/null || echo "$(id -u)")" = "$(id -u)" ]; then
+        return 0
+    fi
+
+    # Not `--replace-all`: a supplied config directory may already list this path, and adding a duplicate
+    # is harmless where replacing someone else's entry is not.
+    if git config --global --add safe.directory "$dir" 2>/dev/null; then
+        log "$dir is not owned by uid $(id -u); trusted it for git in this container only"
+    else
+        # A read-only HOME is the usual reason. Say so plainly: the consequence is that every git command
+        # in the checkout returns nothing, which is a wrong answer rather than a visible failure.
+        log "warning: could not trust $dir for git (uid $(stat -c '%u' "$dir")); git commands will refuse it"
+    fi
+}
+
 # configure_git_identity sets the author a commit is attributed to (SPEC §18.1). Values come from
 # configuration because an unattributed commit is not reviewable.
 configure_git_identity() {
