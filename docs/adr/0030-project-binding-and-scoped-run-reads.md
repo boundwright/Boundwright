@@ -2,7 +2,7 @@
 
 |                  |                                                                                                                                                                                                                                                                                                  |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Status**       | Accepted                                                                                                                                                                                                                                                                                         |
+| **Status**       | Accepted, superseded in part by [ADR-0050](0050-operator-surface.md) (a project may be listed)                                                                                                                                                                                                    |
 | **Date**         | 2026-12-06                                                                                                                                                                                                                                                                                       |
 | **Spec**         | [§9.1 Command authorization and precedence](../../SPEC.md#91-command-authorization-and-precedence) · [§10 Data model](../../SPEC.md#10-data-model) · [§12.3 Control Plane API](../../SPEC.md#123-control-plane-api--agent-runs) · [§20.2 Lifecycle LC](../../SPEC.md#202-lifecycle-lc)           |
 | **Related**      | [ADR index](README.md) · [ADR-0003](0003-development-jwt-authentication.md) authentication · [ADR-0004](0004-postgresql-storage.md) storage · [ADR-0020](0020-one-run-per-attempt.md) one run per attempt · [ADR-0025](0025-worker-registration-and-readiness.md) readiness judged on every read |
@@ -53,9 +53,11 @@ because [§9](../../SPEC.md#9-roles-and-authorization)'s roles are an authorizat
 would be the thing #43 has to replace. A membership row, and a project with more than one human
 acting in it, arrive with that policy work.
 
-`POST /v1/projects` creates a project owned by the caller. It is the only project write. Listing and
-deleting a project, and `RepositoryBinding`, are out of scope: nothing reads a project collection yet,
-and a binding needs the GitHub-installation model that does not exist.
+`POST /v1/projects` creates a project owned by the caller. It is the only project write. ~~Listing and
+deleting a project, and `RepositoryBinding`, are out of scope: nothing reads a project collection yet,~~
+(listing a project is superseded by [ADR-0050](0050-operator-surface.md): an operator may own many and
+`GET /v1/projects` returns the caller's own). Deleting a project and `RepositoryBinding` remain out of
+scope, because a binding needs the GitHub-installation model that does not exist.
 
 ### The token names the project; the database proves the membership
 

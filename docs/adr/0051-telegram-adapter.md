@@ -1,0 +1,333 @@
+# ADR-0051: The Telegram adapter is its own host that long-polls; the bot is a channel, the sender is the principal
+
+|                  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Status**       | Accepted (design only — no adapter exists)                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| **Date**         | 2026-12-27                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| **Spec**         | [§5 Core value scenario](../../SPEC.md#5-core-value-scenario) · [§6.1 What runs where](../../SPEC.md#61-what-runs-where) · [§6.3 Components](../../SPEC.md#63-components) · [§7 Deployment topology](../../SPEC.md#7-deployment-topology-and-sizing) · [§9.1 Command authorization](../../SPEC.md#91-command-authorization-and-precedence) · [§11.4 Message trust](../../SPEC.md#114-message-trust) · [§16.10 Telegram and UI](../../SPEC.md#1610-telegram-and-ui) · [§21.1 Lifecycle order](../../SPEC.md#211-lifecycle-implementation-order) · [§27 Contract status](../../SPEC.md#27-contract-status) |
+| **Related**      | [ADR index](README.md) · [ADR-0050](0050-operator-surface.md) the surface and confirmation model this consumes · [ADR-0003](0003-development-jwt-authentication.md) the Development issuer · [ADR-0030](0030-project-binding-and-scoped-run-reads.md) the project claim · [ADR-0031](0031-capabilities-as-authorization-policies.md) capabilities · [ADR-0034](0034-durable-audit-trail.md) the audit trail, and the capability/other distinction this uses · [ADR-0023](0023-durable-agent-event-log.md) events · [ADR-0011](0011-stateless-services-and-grant-persistence.md) statelessness · [#96](https://github.com/boundwright/Boundwright/issues/96) this record · [#97](https://github.com/boundwright/Boundwright/issues/97) and [#80](https://github.com/boundwright/Boundwright/issues/80) the work it constrains |
+| **Verification** | Nothing yet — design only, so this record claims no behavior. The gates it sets are the acceptance criteria of [#97](https://github.com/boundwright/Boundwright/issues/97) (intake, the refusal row, the replay marker) and [#80](https://github.com/boundwright/Boundwright/issues/80) (update → intake → reply against a fake `api.telegram.org`); the interpreter's gate needs a Gateway credential that does not exist yet |
+
+## Context
+
+[§6.3](../../SPEC.md#63-components) lists "Telegram adapter — cloud — resolves a message sender to a
+trusted numeric ID; never grants authority from message text", and [§5](../../SPEC.md#5-core-value-scenario)
+makes Telegram and GitHub interchangeable entry points for intake, resolving to the same authenticated
+actor and the same task revision. [§16.10](../../SPEC.md#1610-telegram-and-ui) adds two rules that bound
+what the adapter may ever become: identity is verified by trusted numeric ID, and forwarded message text
+is not authority to command.
+
+Nothing said **where** the adapter runs, **how** it receives updates, **where** a refusal is written,
+or **what binds a chat to a project**. Four facts make those expensive to leave to the first line of code:
+
+1. `Boundwright.Integrations` today is a `Microsoft.NET.Sdk` executable with
+   `Microsoft.Extensions.Hosting` and `Microsoft.Extensions.Http` — no ASP.NET Core, no database, and
+   a trust story of "a separate process for credentials" ([ADR-0010](0010-github-app-installation-tokens.md)).
+   `Boundwright.ControlPlane` references it as a library, so placing anything there lands inside the
+   Control Plane's process when the Control Plane builds.
+2. [ADR-0003](0003-development-jwt-authentication.md) registers no authentication scheme outside
+   Development. Any cross-process call to intake needs a credential the platform already accepts, and
+   "no scheme" is not one.
+3. [ADR-0030](0030-project-binding-and-scoped-run-reads.md) makes a token name exactly one project and
+   derives the project from the token, never from the body. A Telegram message's text proposes; it
+   cannot authorize.
+4. [§7](../../SPEC.md#7-deployment-topology-and-sizing) and [ADR-0011](0011-stateless-services-and-grant-persistence.md)
+   forbid per-instance state, and Telegram itself forbids a second `getUpdates` consumer on one bot
+   token: a second poller is answered `409 Conflict`.
+
+## Decision
+
+### The process: `src/Boundwright.Telegram`, a long-poll host, calling the Control Plane over HTTP
+
+The adapter is its own host project, `Boundwright.Telegram`, with `Microsoft.NET.Sdk` and
+`Microsoft.Extensions.Hosting` — the same shape `Boundwright.Integrations` has, and for the same
+reason: it holds a credential the agent must never see and it must not be able to authorize anything
+it is not told to. It reads configuration, polls Telegram, and calls the Control Plane's API. It
+holds no database connection and no `DbContext`: every durable fact it needs is a Control Plane
+request, so it cannot become a second writer of the state it is asking for.
+
+Rejected: **in-process in `Boundwright.ControlPlane`.** It is genuinely simpler — the sender becomes an
+in-process principal and no credential crosses a boundary — but it puts a parser of untrusted text and
+an outbound poller inside the process that makes authorization decisions, and it makes the Control
+Plane's startup depend on a bot token. Rejected: **in `Boundwright.Integrations`.** That project is
+referenced as a library by the Control Plane, so an adapter hosted there is also inside the Control
+Plane's process at build time, while its stated trust story is a separate credential host; and it would
+need either a database connection (widening the credential host) or the same HTTP call this design
+already makes.
+
+The concrete cost of a separate host, stated rather than hidden: one more deployable, one more token to
+provision, and a network path from it to the Control Plane that must be allowed. That is the price of
+keeping the poller and the authorizer in different processes.
+
+This is a **third** option [#96](https://github.com/boundwright/Boundwright/issues/96) did not offer:
+its criterion named only in-process in the Control Plane or in the existing `Integrations` host. Both
+were rejected for the reasons above, so the choice needs its own bookkeeping rather than a quiet
+reading of that criterion:
+
+- a new project under `src/` is an addition to [§22](../../SPEC.md#22-repository-layout-and-engineering-approach)'s
+  layout block, which is a SPEC edit carried by the code issue, not by this record;
+- one new row in the [component map](../architecture/component-map.md), because "what runs where"
+  now includes it;
+- a deployable and a token to provision, which [#98](https://github.com/boundwright/Boundwright/issues/98)
+  does not cover today.
+
+### The credential: a bot token the platform mints, and the sender it attests
+
+The adapter authenticates as **its own actor**, `telegram-bot`, with a Development token its
+`--actor-id` names ([`TokenCommand`](../../src/Boundwright.ControlPlane/Auth/TokenCommand.cs)), carrying
+one new capability, `telegram`. It names **no** project: the bot belongs to the platform, not to a
+tenant, exactly as a worker does ([ADR-0030](0030-project-binding-and-scoped-run-reads.md)).
+
+`telegram` is added to
+[`ControlPlaneCapabilities`](../../src/Boundwright.ControlPlane/Authorization/ControlPlaneCapabilities.cs)
+and therefore to the closed vocabulary the `token` and `users` commands expand, exactly as `workers`
+([ADR-0033](0033-worker-list-is-a-platform-wide-read.md)) and `metrics`
+([ADR-0037](0037-metrics-from-durable-tables.md)) were added without a SPEC §9.1 edit — §9.1 names
+capabilities as a class ("forced operations each require a separate capability"), not as a fixed list,
+and the class comment already says so. The bot's token is minted the way a worker's is: by the host's
+own `token` verb, redirected into a `0600` file the adapter mounts, never as an argument in a
+Deployment and never logged.
+
+The bot's request therefore names a sender, and that is where the trust question actually sits:
+
+- **The bot is the channel.** Its capability buys it the right to say "Telegram user 12345 said
+  this". A token without `telegram` cannot speak for a numeric id, so an operator token presenting a
+  numeric id is refused `403` — the refusal is a capability refusal and is audited
+  ([ADR-0034](0034-durable-audit-trail.md)).
+- **The sender is the principal.** The Control Plane resolves the numeric id to an `ActorId` by
+  reading the allowlist's configured owners and then proving membership the same way
+  `ProjectIdentity` proves a token's claim: the resolved actor must equal `projects.OwnerActorId` of
+  the project the task is filed into ([`ProjectIdentity`](../../src/Boundwright.ControlPlane/Projects/ProjectIdentity.cs)).
+  The actor on the change is that human, never the bot.
+
+  One honest gap: `Task` has no creator column today (an operator token is the only intake path, so
+  who asked is implied). The audit row is therefore what records the human for a Telegram-created
+  task, and a `CreatedByActorId` column would be the durable answer if a task ever needs its
+  originator without reading the audit trail. This record does not add the column; it records that the
+  audit row is the answer until something needs it.
+- **The bot's credential is never forwarded to anything else.** It is presented to the Control Plane
+  and to nothing else; the bot token from BotFather is presented to `api.telegram.org` and to nothing
+  else. Two credentials, two hosts, no cross-use.
+
+Two subjects therefore appear on one change, and the audit row must not blur them. The **change** is
+the human's: the task, its revision, and the `Allowed` audit row written with them name the resolved
+`ActorId`, and the capability on that row is `tasks` — the authority `POST /v1/projects/{id}/tasks`
+requires ([ADR-0031](0031-capabilities-as-authorization-policies.md)). A sender holds `tasks` by
+**owning** the target project, proved with `FindOwnedAsync` exactly as a token's `project` claim is
+proved, not by carrying a claims list a chat message could not produce. A sender who does not own it
+is the attribution refusal below, so the row is never written claiming an authority the human lacked.
+
+That leaves exactly **one** row per creation, which [ADR-0034](0034-durable-audit-trail.md) needs and
+which the two-allowance shape would otherwise break:
+
+- The bot's `telegram` allow persists nothing — holding it is permission to *ask*, not a change — so
+  by ADR-0034's own rule ("an allow that persists no change writes no row") it writes none.
+- The change is written once, by the store call that inserts the task and its revision, with the
+  human's `ActorId` and `tasks`. There is no second allowance, so no second save after the handler.
+- The bot's *refusal* — a token without `telegram` — is an ordinary capability refusal and is audited
+  under `telegram-bot`, because there the thing refused *is* the caller's stated capability.
+
+A sender has no credential and therefore no claims list, which is why ownership is the predicate and
+not a claim: it is exactly what `ProjectIdentity` proves for a token's `project` claim, applied to the
+actor the allowlist resolves instead of the actor a `sub` names.
+
+Outside Development this fails closed with everything else: no scheme is registered, so the bot's call
+is `401` and intake does not happen. That is the honest state, and it is why the *sender* rule above is
+stated as the shape a production issuer must meet rather than as something that already works
+([ADR-0050](0050-operator-surface.md)).
+
+### The channel: long-poll, with a durable poller lease and a durable offset
+
+The bot long-polls `getUpdates`. A webhook was rejected because it needs a public HTTPS URL, a
+certificate, and an ingress for a host that must run on a developer's machine for the recorded
+end-to-end run ([#83](https://github.com/boundwright/Boundwright/issues/83)) — three pieces of
+infrastructure in exchange for avoiding a loop. It also would turn the adapter into a web host, which
+is precisely the ASP.NET Core surface this design keeps out of it.
+
+The loop's two pieces of state are rows, not fields, because Telegram allows one consumer and
+[§7](../../SPEC.md#7-deployment-topology-and-sizing) allows several instances. The adapter holds no
+database connection, so both rows are the Control Plane's and the adapter reaches them as requests:
+
+- `control_plane.telegram_poll_leases` — one row per bot, with a holder and an expiry. The adapter
+  claims and renews it through `POST /v1/telegram/poll-lease`, which is the same claim/heartbeat/release
+  shape a worker lease has ([ADR-0021](0021-lease-lifecycle-and-expiry.md)). An instance that cannot
+  claim it does not poll and exits idle. This is what turns Telegram's `409` into a platform decision
+  instead of a surprise, and what makes "several instances" safe.
+- `control_plane.telegram_offsets` — the last acknowledged `update_id` per bot, advanced by the intake
+  endpoint as part of the request that consumed the update, so an offset never moves past an update
+  whose task did not commit. The poll returns the stored offset with the lease, so a restart resumes
+  from the row. A replay is still expected and absorbed by the idempotency key below, not by a memory
+  of what was seen.
+
+The poll interval and the long-poll timeout are configuration with a documented default, and a failed
+poll backs off rather than spinning: an unreachable `api.telegram.org` must not become a busy loop.
+
+### Intake: one endpoint, an idempotency key, and a marker instead of a second reply
+
+`POST /v1/telegram/intake`, capability `telegram`, takes the delivery id, the sender's numeric id, the
+chat id, the message id, and the text. It returns `201` with the task id and state on a creation, and
+`200` with a `replay: true` marker and the same task id on a replay. Only `implement <what>` is
+parsed; the rest of the text is stored verbatim as untrusted data and never executed, interpolated, or
+treated as a command ([§11.4](../../SPEC.md#114-message-trust)). A forwarded message's text is ignored.
+
+The endpoint is an addition to [§12.3](../../SPEC.md#123-control-plane-api--agent-runs)'s table, and
+[§16.10](../../SPEC.md#1610-telegram-and-ui) is what authorizes the rule it enforces — "Telegram
+identity is verified by trusted numeric ID" — not this record. The [§12.3](../../SPEC.md#123-control-plane-api--agent-runs)
+row, and the [§27](../../SPEC.md#27-contract-status) row that would claim it works, land with the code
+in [#97](https://github.com/boundwright/Boundwright/issues/97), not here.
+
+The idempotency key is a unique index on `(BotId, ChatId, UpdateId)` on
+`control_plane.telegram_updates`, so two chats' coincident update ids cannot collide and a Telegram
+retry inserts no second row — a database guarantee, not an in-memory set ([§7](../../SPEC.md#7-deployment-topology-and-sizing)).
+
+### Where the sender refusal is written: its own table, and why that is not a contradiction
+
+This is the one place [ADR-0034](0034-durable-audit-trail.md) needs care, because its rule is precise:
+every capability refusal is audited, an allow that persists a change is committed with the change, and
+"a `403` that is not a capability decision ... is not audited".
+
+An unknown numeric id and an owner of a *different* project are the second kind. The **capability
+decision** was `Allowed`: the caller was `telegram-bot`, it held `telegram`, and it was authorized to
+ask. What was refused is **attribution** — whether the platform will record a change as that human's.
+That is the same shape as [ADR-0034](0034-durable-audit-trail.md)'s cross-project `404`: a scoping
+answer inside an authorized request, not a capability refusal. So the audit trail keeps its own
+meaning, and the attribution decision gets its own table:
+
+- A new table holds `RefusalId`, `BotId`, `ChatId`, `SenderNumericId`, `Decision`, `Reason`,
+  `MessageId`, and `OccurredAt`; it declares no foreign key to `projects` or `tasks`, because a refusal
+  names a sender that may own nothing, and `Reason` is bounded by a closed `TelegramRefusalReason`
+  constant in `Contracts` for the same reason `AuditDecisionReason` is code
+  ([ADR-0034](0034-durable-audit-trail.md)).
+- **One decision, a closed set of reasons.** Both cases are `Decision: Refused` and differ only by
+  `Reason`: an unknown numeric id is `SenderNotAllowlisted`, and a sender who does not own the project
+  the proposal names is `SenderDoesNotOwnProject`. Each writes exactly one row
+  ([#97](https://github.com/boundwright/Boundwright/issues/97)). A third reason, `NoProposableProject`,
+  covers a sender whose allowlist entry resolves to an `ActorId` that owns no project at all.
+- **The sender is told nothing usable.** No reply, no error text, no distinguishable timing: #80
+  asserts the sender sees nothing, so the row — not the chat — is the only evidence. That is what stops
+  the bot becoming a probe for which numeric ids exist.
+- **The row is read.** A durable refusal nobody can read is a log with a schema. Unlike
+  `GET /v1/audit-events`, which is project-scoped, a refusal names a sender who may own nothing, so the
+  read is **platform-wide** and is gated by a platform-wide capability in the shape
+  [ADR-0033](0033-worker-list-is-a-platform-wide-read.md) chose — the same reason the worker registry
+  is gated rather than scoped. The exact capability name belongs to that read's issue, not here; the
+  decision that it is platform-wide is this record's, made now so the read is not designed as
+  project-scoped and then have to be re-scoped.
+
+The cost is stated plainly: one refusal concept now has two readers, and an operator asking "was this
+person allowed?" must look in the refusal table while "was this token allowed?" is in
+`audit_events`. The alternative — folding attribution into `audit_events` — would make an
+`Allowed` row mean "the bot may ask" and a `Refused` row mean "the human may not", which is two
+different subjects in one column and exactly the ambiguity [ADR-0034](0034-durable-audit-trail.md)'s
+`ActorId` rule exists to avoid.
+
+### The sender, the chat, and the project
+
+Three mappings, three different lifetimes:
+
+- **Numeric id → `OwnerActorId`.** Configured at startup, validated like
+  `GitHubIntegrationOptionsValidator` validates the GitHub integration: an omitted, placeholder, or
+  duplicated numeric id fails startup naming the value. This is the allowlist, and it is the only
+  place a Telegram identity becomes a platform actor.
+- **Chat → (project, repository URL, branch).** Recorded in startup configuration and validated the
+  way the numeric-id allowlist is ([#98](https://github.com/boundwright/Boundwright/issues/98)). All
+  three are needed because `TaskRevision` requires a repository URL and a branch, and the message body
+  may never supply either. The triple is a *default* that makes the confirmation card's proposal more
+  likely to be right: it is not a grant, and it is not what decides which project the task lands in.
+- **The project an instruction lands in.** Resolved per message, then **pinned into the confirmation
+  row** ([ADR-0050](0050-operator-surface.md) question 3) and only then filed. The flow the operator
+  asked for is: the sender writes free text; an interpreter using the sender's own project metadata
+  proposes "implement issue #96 in `boundwright`"; the bot replies with a card naming the project,
+  repository URL, and branch; the sender confirms; the task is created.
+
+  The rule that keeps this inside [§9.1](../../SPEC.md#91-command-authorization-and-precedence) and
+  [§11.4](../../SPEC.md#114-message-trust): **the interpreter proposes and the binding disposes.** The
+  proposal is accepted only when the proposed project is one the resolved sender owns; the repository
+  URL and branch come from the chat's configuration triple for that project, never from the message
+  text, because `TaskRevision` requires both and no `RepositoryBinding` exists yet
+  ([#97](https://github.com/boundwright/Boundwright/issues/97)). The confirm is the authority, and the
+  capability gate still runs on the submit: a confirmation is not a capability.
+
+  A chat is **not** where tenancy is decided. Two people in one group chat may own different projects,
+  so the binding is per chat for the *default* and the task's project is the confirmed one: sender A's
+  instruction lands in a project sender A owns, and sender B's in sender B's, in the same chat. That is
+  what makes a group chat safe — a shared chat shares a conversation, never an ownership.
+
+The unbound cases resolve the same way — **refused and recorded**, never defaulted:
+
+- An unknown numeric id: `Refused(SenderNotAllowlisted)`, one refusal row, and the sender sees nothing.
+- A sender whose actor owns no project: `Refused(NoProposableProject)`, one refusal row.
+- A chat with no default project is **not** a refusal on its own: the interpreter proposes from the
+  sender's own projects, the card names the proposal, and the confirm decides.
+- A proposal naming a project the sender does not own — including a proposal that contradicts the
+  chat's default — is `Refused(SenderDoesNotOwnProject)`, one row, and no card.
+
+There is no default row, no "the only project that exists", and no falling back to the chat's
+configuration when the sender disowned the proposal — the same refusal-not-default rule
+[ADR-0030](0030-project-binding-and-scoped-run-reads.md) states for a token.
+
+### The interpreter spends through the Gateway, and needs a scope that does not exist
+
+The interpretation is a model call, and [§15](../../SPEC.md#15-llm-gateway-and-budget-accounting) is
+the only path to a model: provider keys live in the Gateway and nowhere else. But every existing
+credential is an **attempt-scoped** grant ([`GrantScope`](../../src/Boundwright.Contracts/Llm/GrantScope.cs):
+`Ordinary` and `Finalization`, both over one attempt's ledger). The bot is not an attempt.
+
+So this record decides the shape and refuses to invent the mechanism: the Gateway needs a
+**platform-workload** credential — a grant bound to the bot's actor, with its own budget and request
+cap, that can never touch an attempt's ledger — and until that exists, the interpreter path is
+**refused with an explicit code** rather than answered by a second provider client in the adapter
+([§16.3](../../SPEC.md#163-steering-modes): never downgrade quietly). That credential is a follow-up
+issue, and it is a [SPEC §15](../../SPEC.md#15-llm-gateway-and-budget-accounting) change before it is a
+decision — which is why this record does not make it.
+
+The consequence to state honestly: with `implement <what>` as the only parsed form
+([#80](https://github.com/boundwright/Boundwright/issues/80)), intake works today without the
+interpreter. The card-and-confirm flow is additive, and blocked on that credential.
+
+### What the adapter is not
+
+- **Not a second authorization authority.** It resolves a sender and proposes a project. The Control
+  Plane proves ownership, gates the capability, and writes the audit row. Nothing the adapter asserts
+  is a grant.
+- **Not the command channel of [§16.10](../../SPEC.md#1610-telegram-and-ui).** Steering, pause,
+  finalize, and kill stay on the API and the console for this milestone; the run card's actions over
+  Telegram, and inline buttons for them, are [ADR-0050](0050-operator-surface.md) question 3's surface
+  work and a later issue; #80 says so in scope.
+- **Not the surface decision.** Where the operator surface lives, how a browser surface authenticates,
+  and how a confirmation binds to an actor are [ADR-0050](0050-operator-surface.md)'s, consumed here.
+  This record adds no second tenancy model: one operator may own many projects, an action happens in
+  one.
+- **Not a bot registration.** The token, the numeric id, the allowlist, and the chat bindings are
+  provisioned in configuration ([#98](https://github.com/boundwright/Boundwright/issues/98)); this
+  record only says where they are read and what a missing one causes.
+
+## Consequences
+
+- One new deployable, one new capability (`telegram`), one new actor (`telegram-bot`), and four new
+  durable things: the poller lease, the offset, the per-update idempotency row, and the refusal row.
+  The adapter persists nothing itself.
+- Two refusal readers instead of one, deliberately, for the reason above.
+- A Telegram retry produces at most one task and at most one reply because the row is unique, not
+  because the poller remembers.
+- Nothing proves any of this until #97 and #80 land against a fake `api.telegram.org`; until then this
+  is a decision, not a capability, and [§27](../../SPEC.md#27-contract-status) does not move.
+- The flow the operator described — free text in, a proposed project and a card, confirm, then
+  implement → review → QA with updates posted back — is recorded here as the target, and only its
+  intake half is unblocked. The interpreter waits on the platform-workload credential; the card,
+  buttons, and progress updates are unfiled follow-ups, except the outbound consensus message, which
+  is [#82](https://github.com/boundwright/Boundwright/issues/82).
+
+## Verification
+
+Nothing is implemented, so nothing verifies this record yet, and the Status row says so.
+The gates it sets:
+
+| Claim | The test that would prove it | Issue |
+| --- | --- | --- |
+| One delivery id, one task, one row | `201`, then a replay is `200` with the same id and no second row, asserted against the real unique index | [#97](https://github.com/boundwright/Boundwright/issues/97) |
+| Unknown sender and foreign project each write one refusal row | Two cases against `PostgresFixture`, asserting the decision and reason | [#97](https://github.com/boundwright/Boundwright/issues/97) |
+| A sender sees nothing on refusal | No reply, no error text, no distinguishable timing | [#80](https://github.com/boundwright/Boundwright/issues/80) |
+| Two pollers, one consumer | A second instance cannot claim the poller lease | The poller, filed with #97's host work |
+| The bot token leaks nowhere | No token in a log line or a response body, asserted with `CapturingLoggerProvider` | [#80](https://github.com/boundwright/Boundwright/issues/80) |
+| The interpreter cannot downgrade | A missing platform-workload credential is an explicit refusal, not a direct provider call | The interpreter, once the Gateway credential exists |
