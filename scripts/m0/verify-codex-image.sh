@@ -45,6 +45,8 @@ echo "== no Pi dependency and no embedded credentials"
 docker run --rm --entrypoint bash "$image_base" -c '
     set -eu
     ! command -v pi >/dev/null
+    ! command -v docker >/dev/null
+    ! command -v psql >/dev/null
     ! test -e /opt/boundwright/agent
     ! find /home /root /opt /workspace \( -name auth.json -o -name models.json \) -print -quit | grep -q .
     ! env | grep -qE "^(CODEX_API_KEY|OPENAI_API_KEY|PI_API_KEY)="

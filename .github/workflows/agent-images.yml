@@ -147,6 +147,7 @@ jobs:
               # list runs no verification at all: PR #103 fixed a SIGPIPE that made the gate exit
               # 141 after every check passed, and the job reported success having run nothing.
               - 'scripts/m0/verify-agent-image.sh'
+              - 'scripts/m0/verify-multiarch.sh'
             dotnet:
               - 'images/agent-pi-dotnet/**'
             java:
@@ -154,6 +155,7 @@ jobs:
             codex_base:
               - 'images/agent-codex/**'
               - 'scripts/m0/verify-codex-image.sh'
+              - 'scripts/m0/verify-multiarch.sh'
             codex_dotnet:
               - 'images/agent-codex-dotnet/**'
             codex_java:
@@ -292,8 +294,7 @@ jobs:
           PI_MODEL: ${{ vars.PI_MODEL }}
         run: ./scripts/m0/verify-agent-image.sh --with-completion
 
-  # The Supervisor is published before any agent image because every agent image installs its binary. Like the
-  # flavours, it always runs so a skipped job cannot skip its dependants; the first step is what decides.
+  # The Supervisor is published before any agent image because every agent image installs its binary.
   publish-supervisor:
     name: Publish supervisor
     needs: [changes, verify-supervisor]
@@ -309,10 +310,6 @@ jobs:
     outputs:
       digest: ${{ steps.build.outputs.digest }}
     steps:
-      - name: Skip when nothing changed
-        if: needs.changes.outputs.supervisor != 'true'
-        run: echo "::notice::supervisor inputs did not change; nothing is published."
-
       - name: Checkout
         if: needs.changes.outputs.supervisor == 'true'
         uses: actions/checkout@v7
@@ -380,10 +377,6 @@ jobs:
     outputs:
       digest: ${{ steps.build.outputs.digest }}
     steps:
-      - name: Skip when nothing changed
-        if: needs.changes.outputs.worker != 'true'
-        run: echo "::notice::worker inputs did not change; nothing is published."
-
       - name: Checkout
         if: needs.changes.outputs.worker == 'true'
         uses: actions/checkout@v7
