@@ -246,9 +246,9 @@ Three mappings, three different lifetimes:
   The rule that keeps this inside [§9.1](../../SPEC.md#91-command-authorization-and-precedence) and
   [§11.4](../../SPEC.md#114-message-trust): **the interpreter proposes and the binding disposes.** Four
   checks run **in this order, and the first failure decides** — one refusal, one reason, one row. The
-  order is part of the contract, not an implementation detail, because three of the four can be true of
-  one request and [#97](https://github.com/boundwright/Boundwright/issues/97) asserts a single reason
-  per case:
+  order is part of the contract, not an implementation detail, because more than one check can fail for
+  one request and [#97](https://github.com/boundwright/Boundwright/issues/97) asserts a single reason per
+  case — so two implementations must reach the same one:
 
   1. **Identity.** The numeric id is in the allowlist — otherwise `Refused(SenderNotAllowlisted)`.
   2. **Capacity to propose.** The resolved actor owns at least one project — otherwise
@@ -259,10 +259,13 @@ Three mappings, three different lifetimes:
   4. **The chat's binding.** This chat has a binding for that project — otherwise
      `Refused(ChatProjectUnbound)`.
 
-  Check 3 precedes check 4 deliberately: a sender who does not own a project is refused for that reason
-  and never learns whether this chat is bound to it, so the two reasons together cannot be used to
-  enumerate a chat's bindings ([§16.10](../../SPEC.md#1610-telegram-and-ui), "forwarded message text is
-  not authority to command").
+  Check 3 precedes check 4 because a proposal can fail both and the record has to name one winner:
+  ownership is the stronger claim — a project this sender does not own is not theirs to file into even
+  when the chat happens to be bound to it — so the ownership refusal is the truthful one. The order is
+  **determinism, not a security boundary**: the sender is told nothing either way, so the order cannot
+  reveal a binding, and no implementation may add a distinguishable response "to enforce" it — that
+  would reintroduce exactly the probe the refusal table exists to prevent
+  ([§16.10](../../SPEC.md#1610-telegram-and-ui)).
 
   Only after all four does a card exist. The confirm is the authority, and the capability gate still
   runs on the submit: a confirmation is not a capability.
