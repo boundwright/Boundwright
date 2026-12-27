@@ -123,8 +123,12 @@ must not be repeated after one.
 - A run cannot be created without a project, and no read can see a run in another project.
 - A token must carry one `project` claim; a token with none is refused, so Development setup now
   includes creating a project and adding `--claim project=<id>` ([dev setup](../dev-setup.md)).
-- The claim is single-valued. A person acting in two projects needs two tokens until a membership
-  model exists, which is recorded rather than solved here.
+- ~~The claim is single-valued. A person acting in two projects needs two tokens until a membership
+  model exists, which is recorded rather than solved here.~~ (superseded by
+  [ADR-0050](0050-operator-surface.md) question 4: a token still names exactly one project, but
+  `POST /v1/auth/session/project` re-mints the cookie after `FindOwnedAsync` proves ownership, so an
+  operator who owns several projects switches between them without a second token. The **membership**
+  model — two people acting in one project — is still unbuilt and still [#43](https://github.com/boundwright/Boundwright/issues/43)'s.)
 - Runs created before this change are readable by nobody through the API. Nothing is deployed, so
   there is no data to lose; if that changes, an owner has to be assigned explicitly.
 - Worker and lease surfaces are not tenant-isolated yet, so a worker token can still act on another

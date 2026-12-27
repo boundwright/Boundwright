@@ -141,8 +141,8 @@ statements and this is the change [ADR-0030](0030-project-binding-and-scoped-run
 
   So [ADR-0030](0030-project-binding-and-scoped-run-reads.md)'s "exactly one `project` claim", and
   every store's project predicate, are untouched. The console shows the picker after sign-in and
-  re-mints on a change; the Telegram adapter resolves the project from the confirmed proposal
-  ([ADR-0051](0051-telegram-adapter.md)).
+  re-mints on a change; the Telegram adapter resolves the project from the confirmed proposal, and
+  `(chat, project)` binding ([ADR-0051](0051-telegram-adapter.md)).
 - A caller with no project, or a token naming a project it does not own, is still refused exactly as
   [ADR-0030](0030-project-binding-and-scoped-run-reads.md) says. Selection adds a way to choose a
   project; it does not add a way to act in one the caller does not own.

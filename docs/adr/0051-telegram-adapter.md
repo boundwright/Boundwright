@@ -198,11 +198,11 @@ meaning, and the attribution decision gets its own table:
   names a sender that may own nothing, and `Reason` is bounded by a closed `TelegramRefusalReason`
   constant in `Contracts` for the same reason `AuditDecisionReason` is code
   ([ADR-0034](0034-durable-audit-trail.md)).
-- **One decision, a closed set of reasons.** Both cases are `Decision: Refused` and differ only by
-  `Reason`: an unknown numeric id is `SenderNotAllowlisted`, and a sender who does not own the project
-  the proposal names is `SenderDoesNotOwnProject`. Each writes exactly one row
-  ([#97](https://github.com/boundwright/Boundwright/issues/97)). A third reason, `NoProposableProject`,
-  covers a sender whose allowlist entry resolves to an `ActorId` that owns no project at all.
+- **One decision, a closed set of reasons.** Every case is `Decision: Refused` and differs only by
+  `Reason` — `SenderNotAllowlisted`, `NoOwnedProject`, `SenderDoesNotOwnProject`, or
+  `ChatProjectUnbound` (defined under "The sender, the chat, and the project") — and each writes
+  exactly one row ([#97](https://github.com/boundwright/Boundwright/issues/97)). The set is closed in
+  `Contracts`, so a fifth outcome cannot be invented by the first writer that needs one.
 - **The sender is told nothing usable.** No reply, no error text, no distinguishable timing: #80
   asserts the sender sees nothing, so the row — not the chat — is the only evidence. That is what stops
   the bot becoming a probe for which numeric ids exist.
@@ -229,11 +229,12 @@ Three mappings, three different lifetimes:
   `GitHubIntegrationOptionsValidator` validates the GitHub integration: an omitted, placeholder, or
   duplicated numeric id fails startup naming the value. This is the allowlist, and it is the only
   place a Telegram identity becomes a platform actor.
-- **Chat → (project, repository URL, branch).** Recorded in startup configuration and validated the
-  way the numeric-id allowlist is ([#98](https://github.com/boundwright/Boundwright/issues/98)). All
-  three are needed because `TaskRevision` requires a repository URL and a branch, and the message body
-  may never supply either. The triple is a *default* that makes the confirmation card's proposal more
-  likely to be right: it is not a grant, and it is not what decides which project the task lands in.
+- **Chat × project → (repository URL, branch).** A binding is a row per `(ChatId, ProjectId)` in
+  startup configuration, validated the way the numeric-id allowlist is
+  ([#98](https://github.com/boundwright/Boundwright/issues/98)). It is keyed by the pair, not by the
+  chat, and it is what every `TaskRevision` needs: `repositoryUrl` and `branch` are required and no
+  `RepositoryBinding` exists yet, so the binding is their **only** source and the message body may
+  never supply either ([#97](https://github.com/boundwright/Boundwright/issues/97)).
 - **The project an instruction lands in.** Resolved per message, then **pinned into the confirmation
   row** ([ADR-0050](0050-operator-surface.md) question 3) and only then filed. The flow the operator
   asked for is: the sender writes free text; an interpreter using the sender's own project metadata
@@ -241,30 +242,35 @@ Three mappings, three different lifetimes:
   repository URL, and branch; the sender confirms; the task is created.
 
   The rule that keeps this inside [§9.1](../../SPEC.md#91-command-authorization-and-precedence) and
-  [§11.4](../../SPEC.md#114-message-trust): **the interpreter proposes and the binding disposes.** The
-  proposal is accepted only when the proposed project is one the resolved sender owns; the repository
-  URL and branch come from the chat's configuration triple for that project, never from the message
-  text, because `TaskRevision` requires both and no `RepositoryBinding` exists yet
-  ([#97](https://github.com/boundwright/Boundwright/issues/97)). The confirm is the authority, and the
-  capability gate still runs on the submit: a confirmation is not a capability.
+  [§11.4](../../SPEC.md#114-message-trust): **the interpreter proposes and the binding disposes.** A
+  proposal is filed only when **both** hold, and each failure has its own reason:
+
+  1. the proposed project is one the resolved sender owns — otherwise `Refused(SenderDoesNotOwnProject)`;
+  2. this chat has a binding for that project — otherwise `Refused(ChatProjectUnbound)`.
+
+  The confirm is the authority, and the capability gate still runs on the submit: a confirmation is
+  not a capability.
 
   A chat is **not** where tenancy is decided. Two people in one group chat may own different projects,
-  so the binding is per chat for the *default* and the task's project is the confirmed one: sender A's
-  instruction lands in a project sender A owns, and sender B's in sender B's, in the same chat. That is
-  what makes a group chat safe — a shared chat shares a conversation, never an ownership.
+  so one chat may hold several bindings and each sender's instruction lands in a project that sender
+  owns *and* that this chat is bound to — sender A's in A's project, sender B's in B's, in the same
+  chat. A group chat therefore shares a conversation, never an ownership, and adding a project to a
+  chat is a configuration edit rather than an implicit grant.
 
-The unbound cases resolve the same way — **refused and recorded**, never defaulted:
+There is no default project for a chat, and nothing is inferred from "the only binding that exists":
+a proposal is against a project this chat is bound to, or it is refused. The unbound cases are
+**refused and recorded**, never defaulted:
 
 - An unknown numeric id: `Refused(SenderNotAllowlisted)`, one refusal row, and the sender sees nothing.
-- A sender whose actor owns no project: `Refused(NoProposableProject)`, one refusal row.
-- A chat with no default project is **not** a refusal on its own: the interpreter proposes from the
-  sender's own projects, the card names the proposal, and the confirm decides.
-- A proposal naming a project the sender does not own — including a proposal that contradicts the
-  chat's default — is `Refused(SenderDoesNotOwnProject)`, one row, and no card.
+- A sender whose actor owns no project: `Refused(NoOwnedProject)`, one refusal row.
+- A proposal naming a project the sender does not own: `Refused(SenderDoesNotOwnProject)`, one row.
+- A proposal naming a project this chat is not bound to, including a project the sender owns elsewhere:
+  `Refused(ChatProjectUnbound)`, one row, and no card — so the binding is a refusal rather than a
+  silent substitution of the project that *is* bound ([§16.3](../../SPEC.md#163-steering-modes)).
 
-There is no default row, no "the only project that exists", and no falling back to the chat's
-configuration when the sender disowned the proposal — the same refusal-not-default rule
-[ADR-0030](0030-project-binding-and-scoped-run-reads.md) states for a token.
+This is the same refusal-not-default rule [ADR-0030](0030-project-binding-and-scoped-run-reads.md)
+states for a token, and it is what [#97](https://github.com/boundwright/Boundwright/issues/97) asserts
+when it says a chat with no binding is refused rather than defaulted.
 
 ### The interpreter spends through the Gateway, and needs a scope that does not exist
 
@@ -298,9 +304,9 @@ interpreter. The card-and-confirm flow is additive, and blocked on that credenti
   and how a confirmation binds to an actor are [ADR-0050](0050-operator-surface.md)'s, consumed here.
   This record adds no second tenancy model: one operator may own many projects, an action happens in
   one.
-- **Not a bot registration.** The token, the numeric id, the allowlist, and the chat bindings are
-  provisioned in configuration ([#98](https://github.com/boundwright/Boundwright/issues/98)); this
-  record only says where they are read and what a missing one causes.
+- **Not a bot registration.** The token, the numeric id, the allowlist, and the `(chat, project)`
+  bindings are provisioned in configuration ([#98](https://github.com/boundwright/Boundwright/issues/98));
+  this record only says where they are read and what a missing one causes.
 
 ## Consequences
 
@@ -315,7 +321,7 @@ interpreter. The card-and-confirm flow is additive, and blocked on that credenti
 - The flow the operator described — free text in, a proposed project and a card, confirm, then
   implement → review → QA with updates posted back — is recorded here as the target, and only its
   intake half is unblocked. The interpreter waits on the platform-workload credential; the card,
-  buttons, and progress updates are unfiled follow-ups, except the outbound consensus message, which
+  buttons, and progress updates are follow-ups not yet filed, except the outbound consensus message, which
   is [#82](https://github.com/boundwright/Boundwright/issues/82).
 
 ## Verification
@@ -326,7 +332,8 @@ The gates it sets:
 | Claim | The test that would prove it | Issue |
 | --- | --- | --- |
 | One delivery id, one task, one row | `201`, then a replay is `200` with the same id and no second row, asserted against the real unique index | [#97](https://github.com/boundwright/Boundwright/issues/97) |
-| Unknown sender and foreign project each write one refusal row | Two cases against `PostgresFixture`, asserting the decision and reason | [#97](https://github.com/boundwright/Boundwright/issues/97) |
+| Unknown sender, foreign project, and unbound project each write one refusal row | Four cases against `PostgresFixture`, asserting `Decision`, `Reason`, and exactly one row each — including a project the sender owns but this chat is not bound to, which must be `ChatProjectUnbound` and not `SenderDoesNotOwnProject` | [#97](https://github.com/boundwright/Boundwright/issues/97) |
+| A confirmed project always has a repository URL and branch | Two bindings in one chat, one per project, each resolving its own pair; no path reaches `TaskRevision` without both | [#97](https://github.com/boundwright/Boundwright/issues/97), [#98](https://github.com/boundwright/Boundwright/issues/98) |
 | A sender sees nothing on refusal | No reply, no error text, no distinguishable timing | [#80](https://github.com/boundwright/Boundwright/issues/80) |
 | Two pollers, one consumer | A second instance cannot claim the poller lease | The poller, filed with #97's host work |
 | The bot token leaks nowhere | No token in a log line or a response body, asserted with `CapturingLoggerProvider` | [#80](https://github.com/boundwright/Boundwright/issues/80) |
