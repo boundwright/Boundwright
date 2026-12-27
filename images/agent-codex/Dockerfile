@@ -88,10 +88,10 @@ RUN set -eu; \
     echo "${expected_codex}  /tmp/${codex_asset}" | sha256sum -c -; \
     mkdir -p /tmp/codex-extract; \
     tar -xzf "/tmp/${codex_asset}" -C /tmp/codex-extract; \
-    codex_binary="$(find /tmp/codex-extract -type f -path "*/package/vendor/${codex_arch}-unknown-linux-musl/codex/codex" -print -quit)"; \
-    if [ -z "${codex_binary}" ]; then codex_binary="$(find /tmp/codex-extract -type f -name "codex-${codex_arch}-unknown-linux-musl" -print -quit)"; fi; \
-    test -n "${codex_binary}"; \
-    install -m 0555 "${codex_binary}" /usr/local/bin/codex; \
+    test -f /tmp/codex-extract/bin/codex; \
+    install -d -m 0755 /opt/codex; \
+    cp -a /tmp/codex-extract/. /opt/codex/; \
+    ln -s /opt/codex/bin/codex /usr/local/bin/codex; \
     rm -rf /tmp/codex-extract /tmp/codex-* /tmp/cosign-* /tmp/${cosign_bin} /tmp/gh_* /tmp/helm-* /tmp/linux-${TARGETARCH} /usr/local/bin/cosign; \
     groupadd --gid 10001 agent; \
     useradd --uid 10001 --gid 10001 --create-home --shell /bin/bash agent; \
@@ -129,7 +129,7 @@ EOF
 COPY --chmod=0644 container-notes.md /opt/boundwright/container-notes.md
 
 RUN set -eu; \
-    verify-runtime /usr/local/bin/codex "${CODEX_VERSION}"; \
+    verify-runtime /usr/local/bin/codex "codex-cli ${CODEX_VERSION}"; \
     verify-codex-capabilities; \
     test "$(stat -c '%a' /opt/boundwright/container-notes.md)" = 644; \
     grep -q 'No Docker daemon' /opt/boundwright/container-notes.md; \

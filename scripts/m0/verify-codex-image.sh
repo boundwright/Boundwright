@@ -30,8 +30,9 @@ uid="$(docker run --rm --entrypoint id "$image_base" -u)"
 [ "$uid" = 10001 ] || fail "image runs as uid ${uid}, expected 10001"
 pass "image runs as uid 10001"
 installed="$(docker run --rm --entrypoint codex "$image_base" --version)"
-[ "$installed" = "$pin" ] || fail "codex --version reports '${installed}', Dockerfile pins '${pin}'"
-pass "codex --version reports ${pin}"
+expected="codex-cli ${pin}"
+[ "$installed" = "$expected" ] || fail "codex --version reports '${installed}', Dockerfile pins '${expected}'"
+pass "codex --version reports ${expected}"
 
 echo "== shared development utilities"
 docker run --rm --entrypoint bash "$image_base" -c '
@@ -82,7 +83,7 @@ dotnet_version="$(docker run --rm --entrypoint dotnet "$image_dotnet" --version)
 [[ "$dotnet_version" == 11.* ]] || fail "Codex .NET flavour reports '${dotnet_version}'"
 pass "Codex .NET flavour reports ${dotnet_version}"
 java_version="$(docker run --rm --entrypoint java "$image_java" -version 2>&1 | head -1)"
-[[ "$java_version" == *'openjdk 25.'* ]] || fail "Codex Java flavour reports '${java_version}'"
+[[ "$java_version" == *'openjdk 25.'* || "$java_version" == *'openjdk version "25.'* ]] || fail "Codex Java flavour reports '${java_version}'"
 pass "Codex Java flavour reports ${java_version}"
 
 echo "Codex base and language flavour verification passed."
