@@ -91,7 +91,8 @@ control-surface capability in `Supervisor:ControlSurface:CapabilityFile`.
   ([SPEC §19 LC-09](../../SPEC.md#202-lifecycle-lc)).
 - The shipped `appsettings.json` selects the Pi adapter and the host logs that directory as its content root, so a
   container cannot silently run the fake.
-- A token mounted as a file gets the host past the "Token is required" startup check, and its value appears in no log
-  line; `SupervisorControlPlaneTokenFileTests` covers the read, the trim, and the precedence over `Token`.
+- A capability mounted as a file gets the host past its capability check, and its value appears in no log line;
+  `SupervisorControlSurfaceOptionsTests` covers the read, the trim, and the precedence over the inline value, and
+  `SupervisorAssignmentOptionsTests` covers the same for the attempt token and steer key.
 - `./scripts/m0/verify-multiarch.sh --supervisor` builds the image for `linux/amd64` and `linux/arm64` and asserts both
   in the produced OCI index.

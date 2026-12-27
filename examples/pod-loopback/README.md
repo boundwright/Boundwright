@@ -58,8 +58,10 @@ probe proves the same file is reachable under the path the frame carries.
 
 ## What it does not prove
 
-- **Nothing in the Pod talks to the Control Plane.** This recipe starts no Worker, so the Supervisor's
-  assigned mode and the Worker's control surface are the sibling slices, not this one.
+- **Nothing in the Pod talks to the Control Plane.** This recipe starts no Worker, so the Supervisor has no live
+  assignment: the manifest supplies a placeholder assignment and a loopback control-surface address, and the first
+  heartbeat is expected to fail. The Worker control surface is tested by `WorkerControlSurfaceTests` and the hand-over
+  by `AssignedHandoverTests`, not here ([ADR-0045](../adr/0045-lease-owner-and-supervisor-transport.md)).
 - **No model call.** The probe sends a `get_state` handshake and never prompts. A real completion needs a
   provider, which the opt-in `scripts/m0/verify-agent-image.sh --with-completion` already covers.
 - **The .NET Supervisor host is not driven here.** `PiRpcAgentRuntimeBridgeTests` is what proves the

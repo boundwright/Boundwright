@@ -14,7 +14,9 @@
       "AttemptId": "<attempt id from the Worker's lease>",
       "RepositoryUrl": "https://github.com/<owner>/<repository>.git",
       "Branch": "<branch the run works on>",
-      "Instruction": "<the task revision's instruction>"
+      "Instruction": "<the task revision's instruction>",
+      "AttemptTokenFile": "/var/run/boundwright/attempt/attempt-token",
+      "SteerKeyFile": "/var/run/boundwright/attempt/steer-key"
     },
     "Runtime": {
       "Adapter": "Pi",

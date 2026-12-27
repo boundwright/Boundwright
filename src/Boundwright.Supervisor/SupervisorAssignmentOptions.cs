@@ -45,8 +45,22 @@ public sealed class SupervisorAssignmentOptions
     /// <summary>The attempt-scoped Gateway credential. Never the provider key. LLM-01.</summary>
     public string? AttemptToken { get; set; }
 
+    /// <summary>
+    /// A file whose contents are the attempt token, read once at startup and preferred over
+    /// <see cref="AttemptToken"/>. The Worker projects the token through the per-attempt Secret, so the assigned
+    /// Supervisor receives it as a file rather than the environment. SPEC §17 SEC-06, ADR-0045.
+    /// </summary>
+    public string? AttemptTokenFile { get; set; }
+
     /// <summary>The attempt-scoped steering key written into the session's agent directory. ADR-0043.</summary>
     public string? SteerKey { get; set; }
+
+    /// <summary>
+    /// A file whose contents are the attempt's steering key, read once at startup and preferred over
+    /// <see cref="SteerKey"/>. It is written to the session's agent directory for the Pi extension. ADR-0043,
+    /// ADR-0045.
+    /// </summary>
+    public string? SteerKeyFile { get; set; }
 
     /// <summary>The run's absolute deadline, when the lease carries one. SPEC §16.8, ADR-0027.</summary>
     public DateTimeOffset? Deadline { get; set; }
@@ -61,6 +75,19 @@ public sealed class SupervisorAssignmentOptions
 
         var options = configuration.GetSection(SectionName).Get<SupervisorAssignmentOptions>()
             ?? new SupervisorAssignmentOptions();
+
+        // Credential files win over inline values for the same reason the capability file does: a mounted Secret is
+        // not in /proc/<pid>/environ, cannot be inherited by a child, and appears in no `docker inspect` output.
+        // SPEC §17 SEC-06, ADR-0045.
+        if (!string.IsNullOrWhiteSpace(options.AttemptTokenFile))
+        {
+            options.AttemptToken = ReadSecret(options.AttemptTokenFile);
+        }
+
+        if (!string.IsNullOrWhiteSpace(options.SteerKeyFile))
+        {
+            options.SteerKey = ReadSecret(options.SteerKeyFile);
+        }
 
         var missing = new List<string>();
         if (options.RunId <= 0)
@@ -98,6 +125,9 @@ public sealed class SupervisorAssignmentOptions
 
         return options;
     }
+
+    private static string ReadSecret(string path) =>
+        File.ReadAllText(path, System.Text.Encoding.UTF8).Trim();
 
     /// <summary>
     /// The assignment as the lease the Worker holds. The tuple is what every Worker-surface call presents, and the

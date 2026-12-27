@@ -56,27 +56,13 @@ public sealed class ControlPlaneCommandClient(
                 return new CommandPullOutcome.Unavailable();
             }
 
-            var body = await response.Content.ReadFromJsonAsync<BatchBody>(Json, cancellationToken);
+            var body = await response.Content.ReadFromJsonAsync<CommandPullBody>(Json, cancellationToken);
 
             // An empty batch is a normal answer, so a null body would be a broken contract rather than a
             // quiet idle. Treating it as unavailable keeps the loop from assuming it caught up.
             return body is null
                 ? new CommandPullOutcome.Unavailable()
-                : new CommandPullOutcome.Pulled(new CommandBatch(
-                    [.. body.Commands.Select(c => new WorkerCommand(
-                        c.CommandId,
-                        c.RunId,
-                        c.Sequence,
-                        c.Type,
-                        c.Attempt,
-                        c.FinalizationToken,
-                        c.CredentialExpiresAt,
-                        c.Mode,
-                        c.Message,
-                        c.GracePeriodSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : null,
-                        c.Actions ?? []))],
-                    body.NextSequence,
-                    body.HasMore));
+                : new CommandPullOutcome.Pulled(body.ToBatch());
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {
@@ -145,19 +131,4 @@ public sealed class ControlPlaneCommandClient(
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", options.Token);
         return request;
     }
-
-    private sealed record BatchBody(long NextSequence, bool HasMore, IReadOnlyList<CommandBody> Commands);
-
-    private sealed record CommandBody(
-        long CommandId,
-        long RunId,
-        long Sequence,
-        AgentCommandType Type,
-        int Attempt,
-        string? FinalizationToken,
-        DateTimeOffset? CredentialExpiresAt,
-        DeliveryMode Mode,
-        string? Message,
-        long? GracePeriodSeconds,
-        IReadOnlyList<FinalizationAction>? Actions);
 }

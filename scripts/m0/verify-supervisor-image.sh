@@ -101,15 +101,21 @@ echo "== the control-surface capability is read from a file, not the environment
 mkdir -p "$workdir/capability"
 printf 'mounted-capability\n' > "$workdir/capability/capability"
 chmod 0644 "$workdir/capability/capability"
-capability_probe="$(docker run --rm "${assignment_env[@]}" \
+capability_probe="$(timeout 20 docker run --rm "${assignment_env[@]}" \
     -v "$workdir/capability:/var/run/secrets/control-surface:ro" \
     -e Supervisor__ControlSurface__BaseUrl=http://127.0.0.1:9 \
     -e Supervisor__ControlSurface__CapabilityFile=/var/run/secrets/control-surface/capability \
-    "$image" 2>&1 | head -20 || true)"
-case "$capability_probe" in
-    *"Unhandled exception"*"Capability"*) fail "the capability file was not read before the startup check" ;;
-    *) pass "the capability file was read and the host started" ;;
-esac
+    "$image" 2>&1 | head -40 || true)"
+# The host must get past Bind and reach the Worker call. A missing file throws from
+# SupervisorControlSurfaceOptions.Bind, so its frame is the negative control; a host that never reached the
+# loop (a Docker failure, a timeout, a startup refusal) has no SupervisorLoop frame and also fails.
+if grep -q 'SupervisorControlSurfaceOptions' <<<"$capability_probe"; then
+    fail "the capability file was not read before the startup check: $(tr '\n' ';' <<<"${capability_probe:0:400}")"
+elif ! grep -q 'SupervisorLoop' <<<"$capability_probe"; then
+    fail "the capability probe never reached the Worker call: $(tr '\n' ';' <<<"${capability_probe:0:400}")"
+else
+    pass "the capability file was read and the host reached the Worker call"
+fi
 if grep -q 'mounted-capability' <<<"$capability_probe"; then
     fail "the capability value appeared in the log"
 else

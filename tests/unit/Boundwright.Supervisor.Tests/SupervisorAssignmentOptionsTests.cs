@@ -72,6 +72,35 @@ public sealed class SupervisorAssignmentOptionsTests
     }
 
     [Fact]
+    public void CredentialFiles_AreReadAndTrimmed_AndWinOverInlineValues()
+    {
+        var tokenPath = Path.Combine(Path.GetTempPath(), $"boundwright-attempt-{Guid.NewGuid():N}");
+        var steerPath = Path.Combine(Path.GetTempPath(), $"boundwright-steer-{Guid.NewGuid():N}");
+        File.WriteAllText(tokenPath, "  token-from-file\n");
+        File.WriteAllText(steerPath, "  steer-from-file\n");
+
+        try
+        {
+            var settings = Complete()
+                .Append(("Supervisor:Assignment:AttemptTokenFile", tokenPath))
+                .Append(("Supervisor:Assignment:SteerKeyFile", steerPath))
+                .ToArray();
+
+            var lease = SupervisorAssignmentOptions.Bind(Configured(settings)).ToLease();
+
+            // The Worker projects both through the per-attempt Secret; a file is not in /proc/<pid>/environ and
+            // is not inherited by a child. SPEC §17 SEC-06, ADR-0045.
+            Assert.Equal("token-from-file", lease.AttemptToken);
+            Assert.Equal("steer-from-file", lease.SteerKey);
+        }
+        finally
+        {
+            File.Delete(tokenPath);
+            File.Delete(steerPath);
+        }
+    }
+
+    [Fact]
     public void AnAssignmentWithoutAnExpiry_Throws()
     {
         var settings = Complete()

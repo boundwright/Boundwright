@@ -169,24 +169,10 @@ public sealed class WorkerControlSurfaceClient(
                 return new CommandPullOutcome.Unavailable();
             }
 
-            var body = await response.Content.ReadFromJsonAsync<BatchBody>(Json, cancellationToken);
+            var body = await response.Content.ReadFromJsonAsync<CommandPullBody>(Json, cancellationToken);
             return body is null
                 ? new CommandPullOutcome.Unavailable()
-                : new CommandPullOutcome.Pulled(new CommandBatch(
-                    [.. body.Commands.Select(c => new WorkerCommand(
-                        c.CommandId,
-                        c.RunId,
-                        c.Sequence,
-                        c.Type,
-                        c.Attempt,
-                        c.FinalizationToken,
-                        c.CredentialExpiresAt,
-                        c.Mode,
-                        c.Message,
-                        c.GracePeriodSeconds is { } seconds ? TimeSpan.FromSeconds(seconds) : null,
-                        c.Actions ?? []))],
-                    body.NextSequence,
-                    body.HasMore));
+                : new CommandPullOutcome.Pulled(body.ToBatch());
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {
@@ -234,6 +220,10 @@ public sealed class WorkerControlSurfaceClient(
                 return CommandAcknowledgementOutcome.Fenced;
             }
 
+            // The shared wire shape is the Control Plane's, but this transport policy is the Worker surface's: a
+            // validated body the Control Plane declined (400/422) is a refusal, not an unknown answer. The direct
+            // Control Plane client treats the same statuses as unavailable because it has no second validator in
+            // front of it. SPEC §16.4, ADR-0045.
             if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity)
             {
                 return CommandAcknowledgementOutcome.Refused;
@@ -337,19 +327,4 @@ public sealed class WorkerControlSurfaceClient(
             : capability;
 
     private sealed record WorkerBody(string State);
-
-    private sealed record BatchBody(long NextSequence, bool HasMore, IReadOnlyList<CommandBody> Commands);
-
-    private sealed record CommandBody(
-        long CommandId,
-        long RunId,
-        long Sequence,
-        AgentCommandType Type,
-        int Attempt,
-        string? FinalizationToken,
-        DateTimeOffset? CredentialExpiresAt,
-        DeliveryMode Mode,
-        string? Message,
-        long? GracePeriodSeconds,
-        IReadOnlyList<FinalizationAction>? Actions);
 }
