@@ -242,18 +242,22 @@ repo_slug() {
     esac
 }
 
-# fetch_review_threads OUT: page GraphQL `reviewThreads` into OUT and print a one-line outcome.
+# fetch_review_threads OUT [count]: page GraphQL `reviewThreads` into OUT and print a one-line outcome.
 #
 # One source for the count and the rendered list, because two queries could disagree: the incremental
 # decision counts unresolved threads, and the fix or re-review works them. Resolved state, outdated state,
 # and resolution only exist here — the REST comment view carries none of them — so the REST fetch is gone.
 # A failed page is *incomplete coverage*, never an empty list: a fixer who reads a failure as "no findings"
-# stops early, which is worse than a loud gap. Printed outcomes:
+# stops early, which is worse than a loud gap.
+#
+# `count` requests only `isResolved` per thread: a first review renders no list, but the incremental decision
+# still needs the open count, and base fetched it for every intent. Skipping it here would report a fetch that
+# never ran as one that failed, and silently change the mode. Printed outcomes:
 #   complete:N                 every page read, N threads in total
 #   incomplete:PAGE:ERR        page PAGE failed (ERR is the first line gh printed)
 #   truncated:N                the page bound was hit after N threads; coverage is partial
 fetch_review_threads() {
-    local out="$1" slug owner repo
+    local out="$1" mode="${2:-full}" slug owner repo
     slug="$(repo_slug)"
     : >"$out"
     if [[ -z "$slug" ]]; then
@@ -263,6 +267,23 @@ fetch_review_threads() {
     owner="${slug%%/*}"
     repo="${slug##*/}"
 
+    # The node selection, built once so a count-only walk and the full one cannot drift apart.
+    local node_selection='isResolved'
+    if [[ "$mode" != "count" ]]; then
+        # `totalCount` is the thread's real comment count: `first: 10` caps the nodes, and counting over the
+        # capped page made the remainder line claim replies the file does not hold.
+        node_selection='id isResolved isOutdated path line originalLine
+                        comments(first: 10) {
+                          totalCount
+                          nodes {
+                            author { login }
+                            body
+                            createdAt
+                            originalCommit { oid }
+                          }
+                        }'
+    fi
+
     local cursor="" page=1 total=0 json err
     while (( page <= max_thread_pages )); do
         # `cursor` is empty on the first page; GraphQL takes null there, and a repeated `--field` would
@@ -270,27 +291,23 @@ fetch_review_threads() {
         local -a cursor_args=()
         [[ -n "$cursor" ]] && cursor_args=(-f cursor="$cursor")
 
-        if ! json="$(gh api graphql \
-            -f query='query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
-                repository(owner: $owner, name: $repo) {
-                  pullRequest(number: $number) {
-                    reviewThreads(first: 100, after: $cursor) {
+        # Built per call because the node selection is the one part that varies between a count walk and a
+        # full one. `-f query="$query"` still passes it as one argv element, so no shell splitting applies.
+        local query
+        query="query(\$owner: String!, \$repo: String!, \$number: Int!, \$cursor: String) {
+                repository(owner: \$owner, name: \$repo) {
+                  pullRequest(number: \$number) {
+                    reviewThreads(first: 100, after: \$cursor) {
                       pageInfo { hasNextPage endCursor }
                       nodes {
-                        id isResolved isOutdated path line originalLine
-                        comments(first: 10) {
-                          nodes {
-                            author { login }
-                            body
-                            createdAt
-                            originalCommit { oid }
-                          }
-                        }
+                        ${node_selection}
                       }
                     }
                   }
                 }
-              }' \
+              }"
+        if ! json="$(gh api graphql \
+            -f query="$query" \
             -F owner="$owner" -F repo="$repo" -F number="$number" ${cursor_args[@]+"${cursor_args[@]}"} 2>&1)"; then
             err="$(head -1 <<<"$json")"
             printf 'incomplete:%s:%s' "$page" "${err:-gh api graphql failed}"
@@ -331,11 +348,11 @@ threads_as_array() {
 
 # render_findings THREADS OUTCOME: print the actionable list from the paginated fetch.
 #
-# The three states are distinct on purpose. `complete:0` is a clean pull request; `complete:N` is a list;
-# `incomplete:*` and `truncated:*` are a *gap*, and a fixer who reads a gap as "no findings" stops early —
-# the failure this section exists to prevent. Resolved threads are summarized by count because the work list
-# is the open ones; their bodies stay in THREADS, which lives in the session's data directory, outside the
-# checkout.
+# The states are distinct on purpose. `complete:0` is a clean pull request; `complete:N` is a list;
+# `notfetched:*` is a first review, which fetched the count but no bodies; `incomplete:*` and `truncated:*` are
+# a *gap*, and a fixer who reads a gap as "no findings" stops early — the failure this section exists to
+# prevent. Resolved threads are summarized by count because the work list is the open ones; their bodies stay
+# in THREADS, which lives in the session's data directory, outside the checkout.
 render_findings() {
     local threads="$1" outcome="$2" json total unresolved resolved
     [[ -f "$threads" ]] || : >"$threads"
@@ -363,10 +380,11 @@ is partial in the report.
 
 EOF
             ;;
-        skipped:*)
-            cat <<'EOF'
-(none fetched — this is a first review, so there are no previous inline threads to read. Do not read this
-as "no findings": check the review bodies above.)
+        notfetched:*)
+            cat <<EOF
+(none fetched — this is a first review, so no previous inline threads are read. The open count,
+${outcome#notfetched:}, still came from the same paginated query a fix or re-review uses, so the mode is
+not changed by the skip. Do not read this as "no findings": check the review bodies above.)
 
 EOF
             return 0
@@ -409,7 +427,14 @@ EOF
           + (if ($c | length) > 1 then
                "\n" + ([ $c[1:][0:$replies][] | "  ↳ @\(.author.login // "unknown"): \((.body // "")[0:600])" ] | join("\n")) + "\n"
              else "" end)
-          + (if ($c | length) > (1 + $replies) then "  ↳ … \(($c | length) - 1 - $replies) more repl(y/ies) in the file above\n" else "" end)
+          + (($t.comments.totalCount // ($c | length)) as $total
+             | if $total > (1 + $replies) then
+                 if ($c | length) < $total then
+                   "  ↳ … \(($c | length) - 1) shown of \($total - 1) repl(y/ies); the older ones are not retrieved — read the thread on the pull request\n"
+                 else
+                   "  ↳ … \($total - 1 - $replies) more repl(y/ies) in the file above\n"
+                 end
+               else "" end)
           + "\n"
     ' <<<"$json"
 
@@ -660,24 +685,28 @@ EOF
 
     # The findings themselves. A review's body is often empty — this repository's pr-review skill posts
     # one summary plus inline threads — so a fix or re-review built from bodies alone gets no work list.
-    # Fetched only for the intents that need it: a first review has no previous findings to read.
+    #
+    # A first review renders no list, but the incremental decision still needs the open count: base fetched
+    # it for every intent, and skipping the fetch would report a query that never ran as one that failed and
+    # change the mode. So a review intent does a count-only walk, and a fix or re-review fetches the bodies.
     #
     # `threads` holds one JSON array per GraphQL page; `thread_outcome` is `complete:N`, `truncated:N`, or
-    # `incomplete:PAGE:ERROR`. The count rendered below and the count the incremental decision uses both come
-    # from this one fetch, so they cannot disagree.
+    # `incomplete:PAGE:ERROR`. Whether the list is rendered and the count the incremental decision uses both
+    # come from this one fetch, and only a complete walk yields a count: a truncated prefix is an under-count.
     local threads="$out/data/review-threads.jsonl" thread_outcome="" unresolved_count=""
-    if [[ "$intent" != "review" ]]; then
-        thread_outcome="$(fetch_review_threads "$threads")"
-        # Only a completed page walk can bound the open list. A truncated one retrieved a prefix, so its count
-        # is a lower bound: using it as the total is the same silent under-count as a single page, and the
-        # incremental gate is told the count is unknown.
-        case "$thread_outcome" in
-            complete:*) unresolved_count="$(threads_as_array "$threads" | jq -r '[.[] | select(.isResolved | not)] | length')" ;;
-            *) unresolved_count="" ;;
-        esac
+    if [[ "$intent" == "review" ]]; then
+        thread_outcome="$(fetch_review_threads "$threads" count)"
     else
-        : >"$threads"
-        thread_outcome="skipped:first review fetches no threads"
+        thread_outcome="$(fetch_review_threads "$threads")"
+    fi
+    case "$thread_outcome" in
+        complete:*) unresolved_count="$(threads_as_array "$threads" | jq -r '[.[] | select(.isResolved | not)] | length')" ;;
+        *) unresolved_count="" ;;
+    esac
+    if [[ "$intent" == "review" ]]; then
+        # The count walk wrote `isResolved` only; that is all the rendered section needs, and it says the list
+        # was not fetched rather than rendering an empty one as "no findings".
+        thread_outcome="notfetched:${unresolved_count:-unknown}"
     fi
 
     cat >>"$task" <<EOF

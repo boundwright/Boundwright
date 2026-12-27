@@ -161,6 +161,13 @@ function reviewThreadsBody(fixtureDir) {
            [[ -f "$count_file" ]] && n="$(cat "$count_file")"
            n=$(( n + 1 ))
            printf '%s' "$n" > "$count_file"
+           # Record whether the query asked for bodies: a count-only walk selects isResolved and no path,
+           # which is what a first review must send so the mode does not change and the count is real.
+           if [[ "$*" == *"path"* ]]; then
+             printf 'full' > "${fixtureDir}/review-threads-mode"
+           else
+             printf 'count' > "${fixtureDir}/review-threads-mode"
+           fi
            if [[ -f "${fixtureDir}/review-threads.json" ]]; then
              jq -c --argjson n "$n" 'if length == 0 then null else (.[([$n - 1, (length - 1)] | min)]) end' "${fixtureDir}/review-threads.json"
            else
@@ -930,6 +937,68 @@ test('a successful empty query is distinguishable from a failed one', (t) => {
     // The clean answer is stated as such, and the incomplete-coverage wording is absent.
     assert.match(task, /no inline review threads on this pull request — the query returned an empty list/);
     assert.doesNotMatch(task, /Coverage is (INCOMPLETE|PARTIAL)/);
+});
+
+test('a first review reads the open count without fetching bodies, and does not claim a failure', (t) => {
+    // The regression: a review-intent session skipped the fetch, left the count empty, and the incremental
+    // decision read that empty count as a failed query — so it said the threads could not be read when no
+    // query had run, and changed an incremental re-review into a full one. Base fetched the count for every
+    // intent, so the count walk must run here too.
+    const box = sandbox(t);
+    const head = preparePullRef(box);
+    const reviewed = spawnSync('git', ['-C', box.workspace, 'rev-parse', 'origin/pr-136^'], { encoding: 'utf8' }).stdout.trim();
+    const dir = fixture({
+        'pr.json': pullRequest({
+            headRefOid: head,
+            baseRefOid: reviewed,
+            // A previous review by this account on the ancestor, which is what reaches the count check.
+            reviews: [{ author: { login: 'reviewer-login' }, state: 'COMMENTED', submittedAt: '2026-01-01T00:00:00Z', commit: { oid: reviewed }, body: 'P1' }],
+        }),
+        'pr-files.json': { files: [] },
+        'review-threads.json': [threadsPage([reviewThread()])],
+    });
+    installGh(box, dir);
+
+    const out = path.join(box.root, 'task');
+    // A first review: `--intent review` is the default, so it is not passed.
+    const result = spawnSync(script('pi-task.sh'),
+        ['--role', 'reviewer', '--number', '136', '--out', out],
+        { cwd: box.workspace, env: box.env, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+
+    // The count walk sent a selection with no bodies, and the task reports the count without a false failure.
+    assert.equal(fs.readFileSync(path.join(dir, 'review-threads-mode'), 'utf8'), 'count');
+    const task = fs.readFileSync(path.join(out, 'task.md'), 'utf8');
+    assert.match(task, /\*\*incremental re-review/);
+    assert.doesNotMatch(task, /could not be read completely/);
+    assert.match(task, /The open count,\s*1, still came from the same paginated query/);
+});
+
+test('replies beyond the fetched page are reported as not retrieved, not as in the file', (t) => {
+    // `comments(first: 10)` caps what is fetched. Counting the remainder over the capped set claimed replies
+    // the file does not hold; the remainder is now derived from the thread's real totalCount.
+    const long = Array.from({ length: 10 }, (_, i) => ({
+        author: { login: i === 0 ? 'reviewer-login' : 'author' },
+        body: `comment ${i + 1}`,
+        createdAt: `2026-01-0${(i % 9) + 1}T00:00:00Z`,
+        originalCommit: { oid: 'a'.repeat(40) },
+    }));
+    const dir = fixture({
+        'pr.json': pullRequest(),
+        'pr-files.json': files,
+        'review-threads.json': [threadsPage([
+            // 13 comments, of which GitHub returns the first 10; `totalCount` says 13.
+            reviewThread({ id: 'PRRT_long', comments: { totalCount: 13, nodes: long } }),
+        ])],
+    });
+    const box = sandbox(t, { gh: ghStub(dir) });
+    const out = path.join(box.root, 'task');
+    assert.equal(run(box, script('pi-task.sh'), ['--role', 'developer', '--intent', 'fix', '--number', '136', '--out', out]).status, 0);
+
+    const task = fs.readFileSync(path.join(out, 'task.md'), 'utf8');
+    // Nine replies were fetched (root + 8); the other three exist only on GitHub.
+    assert.match(task, /9 shown of 12 repl\(y\/ies\); the older ones are not retrieved — read the thread on the pull request/);
+    assert.doesNotMatch(task, /more repl\(y\/ies\) in the file above/);
 });
 
 test('the page bound is a stated partial list, not a silent truncation', (t) => {
