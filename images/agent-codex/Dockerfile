@@ -129,15 +129,16 @@ EOF
 RUN install -d -m 0755 /opt/boundwright
 
 COPY --chmod=0644 container-notes.md /opt/boundwright/container-notes.md
+COPY --chmod=0755 entrypoint.sh /usr/local/bin/boundwright-entrypoint
 
 RUN set -eu; \
     verify-runtime /usr/local/bin/codex "codex-cli ${CODEX_VERSION}"; \
     verify-codex-capabilities; \
     test "$(stat -c '%a' /opt/boundwright/container-notes.md)" = 644; \
     grep -q 'No Docker daemon' /opt/boundwright/container-notes.md; \
-    chmod a-w /usr/local/bin/codex /usr/local/bin/verify-runtime /usr/local/bin/verify-codex-capabilities /opt/boundwright/container-notes.md
+    chmod a-w /usr/local/bin/codex /usr/local/bin/verify-runtime /usr/local/bin/verify-codex-capabilities /usr/local/bin/boundwright-entrypoint /opt/boundwright/container-notes.md
 
 USER 10001:10001
 
-ENTRYPOINT ["/usr/bin/tini", "--"]
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/boundwright-entrypoint"]
 CMD ["codex"]

@@ -19,7 +19,7 @@ on:
   pull_request:
     paths:
       - images/gateway/**
-      - scripts/m0/**
+      - scripts/m0/verify-multiarch.sh
       - src/Boundwright.LlmGateway/**
       - src/Boundwright.Contracts/**
       - src/Shared/**
@@ -31,7 +31,7 @@ on:
     branches: [main]
     paths:
       - images/gateway/**
-      - scripts/m0/**
+      - scripts/m0/verify-multiarch.sh
       - src/Boundwright.LlmGateway/**
       - src/Boundwright.Contracts/**
       - src/Shared/**
