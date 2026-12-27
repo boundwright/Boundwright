@@ -1,9 +1,20 @@
 {
   "Supervisor": {
-    "ControlPlane": {
-      "BaseUrl": "http://localhost:5031",
-      "WorkerId": "supervisor-local",
-      "Token": "<dotnet user-jwts token whose subject is supervisor-local>"
+    "ControlSurface": {
+      "BaseUrl": "http://localhost:8081",
+      "CapabilityFile": "/var/run/boundwright/supervisor/control-surface-capability"
+    },
+    "Assignment": {
+      "RunId": 0,
+      "LeaseId": 0,
+      "LeaseEpoch": 0,
+      "LeaseExpiresAt": "2026-12-01T12:01:00+00:00",
+      "TaskId": 0,
+      "RequirementsRevision": 0,
+      "AttemptId": "<attempt id from the Worker's lease>",
+      "RepositoryUrl": "https://github.com/<owner>/<repository>.git",
+      "Branch": "<branch the run works on>",
+      "Instruction": "<the task revision's instruction>"
     },
     "Runtime": {
       "Adapter": "Pi",

@@ -13,7 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Boundwright.ControlPlane.Tests;
 
 /// <summary>
-/// The acceptance path issue #34 names: a Supervisor claims a run, starts its adapter, reports running, and inspection
+/// The acceptance path issue #34 names: the Worker claims a run, the Supervisor reports it started through the Worker, and inspection
 /// shows <c>Running</c>; once the run's deadline passes the reconciler ends it and it reaches <c>Finished</c>. The
 /// second half is the point — the report is what lets a run leave <c>Running</c> again, so a new way to get stuck would
 /// fail here. SPEC §11.2, §16.5, LC-09.
@@ -53,7 +53,7 @@ public sealed class SupervisorAcceptanceTests(PostgresFixture fixture)
             Json(new { leaseId, leaseEpoch = epoch }));
         Assert.Equal(HttpStatusCode.OK, report.StatusCode);
 
-        // Claim -> start -> report -> Running, visible through the operator API. SPEC §11.2.
+        // Claim by the Worker -> start report by the Supervisor -> Running, visible through the operator API. SPEC §11.2.
         var running = await _client.GetFromJsonAsync<JsonObject>($"/v1/agent-runs/{runId.ToString(CultureInfo.InvariantCulture)}");
         Assert.Equal("Running", running!["state"]!.GetValue<string>());
 

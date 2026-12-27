@@ -1,3 +1,4 @@
+using Boundwright.ControlPlaneClients;
 using k8s.Models;
 
 namespace Boundwright.Worker;

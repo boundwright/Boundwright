@@ -341,9 +341,10 @@ docker build --build-arg BASE_IMAGE=boundwright/agent-pi-base:local \
   -t agent-pi-java images/agent-pi-java
 ```
 
-The Supervisor reads its Control Plane bearer token from a file (`Supervisor:ControlPlane:TokenFile`), not
-an environment variable: a mounted Secret is not in `/proc/<pid>/environ`, is not inherited by a child, and
-does not appear in `docker inspect`.
+The assigned Supervisor reads its per-run control-surface capability from a file
+(`Supervisor:ControlSurface:CapabilityFile`), not an environment variable: a mounted Secret is not in
+`/proc/<pid>/environ`, is not inherited by a child, and does not appear in `docker inspect`. It holds no Control
+Plane credential; the Worker makes those calls with its own.
 
 The image ships **no provider configuration** — no key, endpoint, model id, or vendor name. Supply it
 at start, either as a mounted directory or through environment variables:
