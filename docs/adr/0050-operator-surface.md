@@ -92,19 +92,43 @@ that says "yes":
 - A surface that needs confirmation asks the platform to *prepare* the action; the platform persists
   the row and returns the nonce and its expiry. The confirmation card carries **the nonce, nothing
   else** — not the decision, not the target, not the payload. Telegram's `callback_data` is 64 bytes,
-  so a nonce is a compact random value and the row is the only place the action lives.
+  so a nonce is compact and the row is the only place the action lives.
+- **The nonce comes from a cryptographic random source: at least 128 bits from
+  `RandomNumberGenerator`, never `Random`, a timestamp, or a counter**, base64url-encoded so it fits
+  `callback_data`. Only its hash is stored (`NonceHash`), for the same reason
+  [`AttemptToken`](../../src/Boundwright.Contracts/Llm/AttemptToken.cs) stores a hash rather than the
+  credential. Four properties are often collapsed into "the nonce is secure"; they are separate and
+  each is enforced by a different mechanism:
+
+  | Property | What it stops | How it is enforced |
+  | --- | --- | --- |
+  | **Unpredictability** | guessing a live nonce | ≥128 bits from a CSPRNG |
+  | **Database uniqueness** | two live challenges sharing a nonce | filtered unique index on `NonceHash` where `ConsumedAt IS NULL` |
+  | **Actor binding** | a stranger using a forwarded card | the row's `ActorId`, compared at consume |
+  | **Atomic single-use** | a replay racing the first tap | `UPDATE … SET ConsumedAt = now() WHERE NonceHash = @h AND ConsumedAt IS NULL` in the same transaction as the action |
+
+  Entropy alone does not make a challenge single-use, uniqueness alone does not make it unguessable, and
+  neither binds it to a person. A missing property is a distinct bug, so a test asserts each one
+  rather than the combination.
 - Consuming the nonce is one statement that sets `ConsumedAt` under the same lock that performs the
   action, so a replayed tap is refused rather than performed twice. An expired nonce is refused, never
   silently re-issued as the same action.
 - **A tap by anyone other than the row's `ActorId` is refused and does not consume the row.** The row
   names the intended actor, so a card forwarded into another chat does nothing for the forwarder and
-  leaves the intended actor's challenge intact until it expires. The nonce is unguessable and unshareable
-  because of its uniqueness, not because a stranger's failure burns it.
+  leaves the intended actor's challenge intact until it expires. That is actor binding doing its job;
+  it is not the nonce's entropy and not its uniqueness, and neither of those can substitute for it.
 - **A consume by the intended actor that then fails a revalidation *does* consume.** The challenge was
   answered by the person it was prepared for, so leaving it live would let the same card be retried
   until the authority it lacked returns; the actor must ask for a new challenge instead. This is the
   difference between "not your card" (refused, not consumed) and "your card, but the world changed"
   (refused, consumed).
+
+**Not every write is confirmed.** A command that is fully determined by the caller is not: Telegram's
+`/implement <project-alias> <reference>` creates a `Proposed` task and schedules nothing, so the intent is
+explicit and there is no irreversible effect to confirm. Confirmation exists for where the platform
+chose on the operator's behalf — a model-inferred proposal — and for the consequential `AgentCommandType`
+rows below. [ADR-0051](0051-telegram-adapter.md) ("Confirmation semantics") owns that line; this record
+owns the row that proves a confirmation happened.
 
 A confirmation proves *who* asked for the action; it is not an authorization decision — which is why
 consumption **revalidates** current authority over the row's pinned project, and why a prepared row
@@ -225,6 +249,7 @@ Not implemented, so this record does not claim it works; each row is a future ga
 | `GET /v1/projects` lists only the caller's own projects, cursor-paged | `ProjectScopingTests`-style: two actors, one list each, no cross-tenant row |
 | Switching project re-mints only for an owned project | `POST /v1/auth/session/project` with an owned id is `200` and a new cookie; an unowned id is `403` and no cookie |
 | A stale tab cannot act in the session's project | A mutation carrying a project other than the cookie's is `409 ProjectMismatch`; the same mutation with the matching project succeeds |
+| A nonce is unpredictable, ≥128 bits, and stored only as a hash | A generated nonce is base64url of at least 16 CSPRNG bytes; no row stores the raw value; two challenges cannot collide (filtered unique index) |
 | A confirmation is single-use, expiring, and revalidated | Two consumes of one nonce: the second is `409`; a consume after expiry is `409`; a consume after an ownership change is `409` |
 | A different actor's tap does not void the intended actor's challenge | A tap by another actor is `403`, the row stays unconsumed, and the intended actor can still consume it; a tap **by** the intended actor that fails revalidation is `409` and *does* consume it |
 

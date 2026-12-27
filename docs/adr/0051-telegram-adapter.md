@@ -378,31 +378,43 @@ when it says a chat with no binding is refused rather than defaulted.
 
 ### Authorization parity: ownership is the one policy, and it is evaluated at the write
 
-Three surfaces resolve a human and an action: the REST API, the console, and Telegram. They must reach
-**the same answer for the same actor and the same action**, or a refusal is a property of the channel
-rather than of the authority. Four things are easy to conflate, so this record separates them:
+Three surfaces resolve a human and an action: the REST API, the console, and Telegram. They share **one
+ownership predicate** and one audit row, and they differ in exactly one place — how the capability is
+obtained — which is stated below rather than smoothed over. Four things are easy to conflate, so this
+record separates them:
 
 | Concept | What it is | Where it comes from | What it buys |
 | --- | --- | --- | --- |
 | Bot permission to submit | `telegram` capability on the `telegram-bot` token | the host's `token` verb | the right to ask on a chat's behalf; never a grant |
 | Sender identity | numeric id → `ActorId` | startup allowlist | says *who* is asking; still not authority |
-| Project ownership | `projects.OwnerActorId == ActorId` | the `projects` row | **the** policy: this actor may write in this project |
+| Project ownership | `projects.OwnerActorId == ActorId` | the `projects` row | the predicate every surface shares; the whole of a Telegram sender's authority |
 | Human task authority | the `tasks` capability | the actor's capabilities | what the write persists and audits as `tasks` |
 
-**The authoritative policy is ownership, and a sender holds `tasks` by owning the target** — exactly the
-predicate `ProjectIdentity` already proves for a token's `project` claim. Telegram is not a special
-case with a weaker rule: `POST /v1/projects/{projectId}/tasks` requires `tasks`, and a token gets it
-from its capability claim while a Telegram sender gets the same verdict from ownership. One predicate,
-three surfaces — a sender allowed on Telegram is allowed at the API for that project, and a console
-operator without a project's ownership is refused there too.
+**Ownership is the predicate every surface shares; the capability is how a token surface adds to it.**
+`POST /v1/projects/{projectId}/tasks` is refused unless **both** hold: the token carries `tasks` (the
+policy, [ADR-0031](0031-capabilities-as-authorization-policies.md)) **and** the actor owns the project
+(`ProjectIdentity` → `FindOwnedAsync`). A Telegram sender has no claims list, so ownership is the whole
+of the authority the platform can derive for them.
 
-**Ownership alone is not literally the capability, and this record does not pretend it is.** An
-operator's token can carry `tasks` for a project it does not own (that is how a token is minted today),
-so the two are not interchangeable in the *token* world. What this record fixes is the Telegram side:
-a sender has no claims list, so the platform derives `tasks` from ownership and nothing else. If
-capability-based scheduling later grants `tasks` to a non-owner on another surface, that is a policy
-change owned by [#43](https://github.com/boundwright/Boundwright/issues/43), not a quiet divergence
-here.
+**So the two do not always agree, deliberately, and this record states the case rather than claiming
+parity it does not have.** An allowlisted sender who owns project P but whose operator credential lacks
+`tasks` can create a task in P over Telegram and is refused `403` at REST. That asymmetry is intended
+for this milestone:
+
+- Telegram's channel cannot express a claims list, so requiring one would make intake unusable until a
+  production issuer exists — the same reason the whole surface fails closed outside Development.
+- The refusal a token surface gives is not about the project; it is about a credential the sender does
+  not present on Telegram. Refusing there would copy a token-shape rule onto a channel that has no
+  token.
+- The asymmetry is **narrow and named**: a sender who owns P, has `tasks`, and is allowlisted gets the
+  same `201` on both; a sender who does not own P is refused on both; only the "owns P, lacks `tasks`"
+  cell differs. It disappears when a production issuer can mint a Telegram-bound credential carrying
+  `tasks`, and that is a follow-up, not a divergence to be fixed here.
+
+The write is still audited as `tasks` in every case ([ADR-0034](0034-durable-audit-trail.md)): that is
+the authority the route requires, and ownership is how this channel establishes it. A reader who needs
+to know *how* a Telegram creation was authorized reads the sender and the project, not a capabilities
+column — the sender never presented one.
 
 **A revoked permission applies at the next evaluation, not at the next token.** Three revocations exist
 and behave differently, and the difference is stated rather than left to be discovered:
@@ -439,10 +451,9 @@ section prevents:
   — two cards, two nonces — but consuming either runs the same operation against the same update row,
   so the second finds it resolved and returns the same task. The single-use property of a nonce stops a
   *replay of one card*; the idempotency row stops *two cards for one operation*. Neither replaces the
-  other, and the nonce's uniqueness (one live nonce per challenge) and its atomic conditional consume
-  (`ConsumedAt IS NULL` in the `UPDATE` that performs the action) serve different purposes: the first
-  makes a challenge unguessable and unshareable, the second makes consumption race-free. Uniqueness is
-  also what keeps two *different* challenges from being mistaken for one: two rows are two decisions.
+  other. [ADR-0050](0050-operator-surface.md) question 3 owns the nonce's own properties — CSPRNG
+  entropy, uniqueness, actor binding, atomic consume — and each is a separate guarantee there; this
+  section adds only that *two different challenges* are not one operation.
 - **A prepared confirmation goes stale** when any of these changes after it was prepared: its nonce
   expires; the actor's authority over the project changes; the chat's binding changes; the repository
   URL or branch for that `(chat, project)` changes; or the relevant target state changes (a task
@@ -557,8 +568,8 @@ The gates it sets:
 | The interpreter cannot downgrade | A missing platform-workload credential is an explicit refusal, not a direct provider call | The interpreter, once the Gateway credential exists |
 | The grammar is the only thing intake accepts | `/implement <alias> <reference>` creates one task; `/implement` with a bad alias, a missing reference, free text, and a forwarded message each create none and leave the offset advancing | [#80](https://github.com/boundwright/Boundwright/issues/80) |
 | An alias never authorizes | A sender with no ownership of a valid alias's project is `SenderDoesNotOwnProject`; the same alias from its owner is `201` | [#97](https://github.com/boundwright/Boundwright/issues/97) |
-| Only a contiguous terminal run advances the offset | A table-driven test over the lifecycle outcomes asserts the class and the offset per case, and a retryable id 10 followed by a successful 11 leaves the offset at 10 | [#97](https://github.com/boundwright/Boundwright/issues/97) |
+| Only a contiguous terminal run advances the offset | A table-driven test over the lifecycle outcomes asserts the class and the offset per case. Regression: 10 succeeds, **11 is retryable**, 12 succeeds → the next offset is **11**, not 13; after 11 is retried the offset is 13 and 12 is not created twice | [#97](https://github.com/boundwright/Boundwright/issues/97) |
 | A stale poller cannot commit | A poller whose generation is no longer current is refused `409` on intake and on offset advance, asserted against the lease row | #97's host work |
 | Confirmation consumption revalidates | A row prepared before an ownership change, a binding change, or a revision change is `409` at consume and is spent; two cards for one update create one task; a stranger's tap is `403` and leaves the nonce live | A follow-up issue, not yet filed |
 | Reply delivery is at most once and makes no stronger claim | One `sendMessage` per creation; a send failure leaves the task created; no delivery row is asserted | [#80](https://github.com/boundwright/Boundwright/issues/80) |
-| Parity with the token path | The same actor, project, and action reach the same verdict through intake and through `POST /v1/projects/{id}/tasks` | [#97](https://github.com/boundwright/Boundwright/issues/97) |
+| Parity, including the one intended difference | A sender owning P with `tasks` gets `201` on intake and on `POST /v1/projects/{id}/tasks`; a sender not owning P is refused on both; a sender owning P whose token lacks `tasks` gets `201` on intake and `403` at REST — the asymmetry asserted, not assumed away | [#97](https://github.com/boundwright/Boundwright/issues/97) |
