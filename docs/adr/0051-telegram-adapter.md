@@ -2,7 +2,7 @@
 
 |                  |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Status**       | Accepted (design only — no adapter exists)                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| **Status**       | Accepted (design only — no adapter exists; deterministic grammar ships with #80, free-text interpretation gated)                                                                                                                                                                                                                                                                                                               |
 | **Date**         | 2026-12-27                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | **Spec**         | [§5 Core value scenario](../../SPEC.md#5-core-value-scenario) · [§6.1 What runs where](../../SPEC.md#61-what-runs-where) · [§6.3 Components](../../SPEC.md#63-components) · [§7 Deployment topology](../../SPEC.md#7-deployment-topology-and-sizing) · [§9.1 Command authorization](../../SPEC.md#91-command-authorization-and-precedence) · [§11.4 Message trust](../../SPEC.md#114-message-trust) · [§16.10 Telegram and UI](../../SPEC.md#1610-telegram-and-ui) · [§21.1 Lifecycle order](../../SPEC.md#211-lifecycle-implementation-order) · [§27 Contract status](../../SPEC.md#27-contract-status) |
 | **Related**      | [ADR index](README.md) · [ADR-0050](0050-operator-surface.md) the surface and confirmation model this consumes · [ADR-0003](0003-development-jwt-authentication.md) the Development issuer · [ADR-0030](0030-project-binding-and-scoped-run-reads.md) the project claim · [ADR-0031](0031-capabilities-as-authorization-policies.md) capabilities · [ADR-0034](0034-durable-audit-trail.md) the audit trail, and the capability/other distinction this uses · [ADR-0023](0023-durable-agent-event-log.md) events · [ADR-0011](0011-stateless-services-and-grant-persistence.md) statelessness · [#96](https://github.com/boundwright/Boundwright/issues/96) this record · [#97](https://github.com/boundwright/Boundwright/issues/97) and [#80](https://github.com/boundwright/Boundwright/issues/80) the work it constrains |
@@ -136,7 +136,7 @@ is `401` and intake does not happen. That is the honest state, and it is why the
 stated as the shape a production issuer must meet rather than as something that already works
 ([ADR-0050](0050-operator-surface.md)).
 
-### The channel: long-poll, with a durable poller lease and a durable offset
+### The channel: long-poll, with a durable poller lease, a fenced generation, and a durable offset
 
 The bot long-polls `getUpdates`. A webhook was rejected because it needs a public HTTPS URL, a
 certificate, and an ingress for a host that must run on a developer's machine for the recorded
@@ -144,41 +144,119 @@ end-to-end run ([#83](https://github.com/boundwright/Boundwright/issues/83)) —
 infrastructure in exchange for avoiding a loop. It also would turn the adapter into a web host, which
 is precisely the ASP.NET Core surface this design keeps out of it.
 
-The loop's two pieces of state are rows, not fields, because Telegram allows one consumer and
-[§7](../../SPEC.md#7-deployment-topology-and-sizing) allows several instances. The adapter holds no
-database connection, so both rows are the Control Plane's and the adapter reaches them as requests:
+The loop's state is rows, not fields, because [§7](../../SPEC.md#7-deployment-topology-and-sizing)
+allows several instances and the adapter holds no database connection. Both rows are the Control
+Plane's and the adapter reaches them as requests:
 
-- `control_plane.telegram_poll_leases` — one row per bot, with a holder and an expiry. The adapter
-  claims and renews it through `POST /v1/telegram/poll-lease`, which is the same claim/heartbeat/release
-  shape a worker lease has ([ADR-0021](0021-lease-lifecycle-and-expiry.md)). An instance that cannot
-  claim it does not poll and exits idle. This is what turns Telegram's `409` into a platform decision
-  instead of a surprise, and what makes "several instances" safe.
-- `control_plane.telegram_offsets` — the last acknowledged `update_id` per bot, advanced by the intake
-  endpoint as part of the request that consumed the update, so an offset never moves past an update
-  whose task did not commit. The poll returns the stored offset with the lease, so a restart resumes
-  from the row. A replay is still expected and absorbed by the idempotency key below, not by a memory
-  of what was seen.
+- `control_plane.telegram_poll_leases` — one row per bot with a holder, a **generation**, and an
+  expiry, claimed and renewed through `POST /v1/telegram/poll-lease` in the shape a worker lease has
+  ([ADR-0021](0021-lease-lifecycle-and-expiry.md)). Every poller request carries the generation it
+  claimed, and the Control Plane refuses one that is not the current holder — so a poller that stalled
+  past its expiry cannot commit an offset or a task after a second instance took the lease. Fencing by
+  generation, not only by "is there a row", is what makes that safe: the loser wakes up with a stale
+  value rather than no value.
+- `control_plane.telegram_offsets` — the offset to send on the next `getUpdates`, per bot, advanced by
+  the intake endpoint in the request that resolved each update. An instance that cannot claim the lease
+  does not poll and exits idle, which turns Telegram's single-consumer rule into a platform decision
+  instead of a surprise.
 
-The poll interval and the long-poll timeout are configuration with a documented default, and a failed
-poll backs off rather than spinning: an unreachable `api.telegram.org` must not become a busy loop.
+**Telegram's `update_id` contract, checked rather than assumed**
+([`getUpdates`](https://core.telegram.org/bots/api#getupdates),
+[`Update`](https://core.telegram.org/bots/api#update)):
 
-### Intake: one endpoint, an idempotency key, and a marker instead of a second reply
+- `update_id` is unique **per bot**, not per chat, and the API confirms an update only when
+  `getUpdates` is called with an `offset` **greater than** its id. An optimistic advance therefore
+  *loses* updates rather than replaying them, so the offset advances only past a *terminal* update and
+  never past a retryable one (the lifecycle rule below).
+- Ids increase sequentially **until the bot sees no update for at least a week**, after which the next
+  id is chosen **randomly**. Two consequences the first implementation must honour: `last + 1` is
+  unsafe (a random jump would skip everything between), so the offset is computed from ids actually
+  observed, never by arithmetic on the previous one; and a large gap does not mean updates were missed.
+- Telegram keeps updates at most **24 hours**. A poller down longer cannot recover what it missed, and
+  no design here pretends otherwise — the operator re-sends, and the 24-hour bound is a documented
+  availability limit rather than a gap this record leaves open.
 
-`POST /v1/telegram/intake`, capability `telegram`, takes the delivery id, the sender's numeric id, the
-chat id, the message id, and the text. It returns `201` with the task id and state on a creation, and
-`200` with a `replay: true` marker and the same task id on a replay. Only `implement <what>` is
-parsed; the rest of the text is stored verbatim as untrusted data and never executed, interpolated, or
-treated as a command ([§11.4](../../SPEC.md#114-message-trust)). A forwarded message's text is ignored.
+The poll interval and long-poll timeout are configuration with a documented default, and a failed poll
+backs off rather than spinning: an unreachable `api.telegram.org` must not become a busy loop.
 
-The endpoint is an addition to [§12.3](../../SPEC.md#123-control-plane-api--agent-runs)'s table, and
-[§16.10](../../SPEC.md#1610-telegram-and-ui) is what authorizes the rule it enforces — "Telegram
-identity is verified by trusted numeric ID" — not this record. The [§12.3](../../SPEC.md#123-control-plane-api--agent-runs)
-row, and the [§27](../../SPEC.md#27-contract-status) row that would claim it works, land with the code
-in [#97](https://github.com/boundwright/Boundwright/issues/97), not here.
+### Update lifecycle: every outcome is terminal or retryable, and only a terminal one moves the offset
 
-The idempotency key is a unique index on `(BotId, ChatId, UpdateId)` on
-`control_plane.telegram_updates`, so two chats' coincident update ids cannot collide and a Telegram
-retry inserts no second row — a database guarantee, not an in-memory set ([§7](../../SPEC.md#7-deployment-topology-and-sizing)).
+Each update ends in exactly one of the states below. The distinction the table exists to make is
+**terminal versus retryable**, and the offset rule is the strict one: it advances **contiguously**, over
+the leading run of terminal updates only, and stops at the first retryable one. That is what makes both
+properties hold at once — an ignored or refused message can never block the bot, and no update is ever
+passed by an offset while it is still unprocessed:
+
+| Outcome | Class | Record | Offset |
+| --- | --- | --- | --- |
+| Accepted, task created | terminal | `telegram_updates` row + task | advances past it |
+| Accepted, replay of a resolved update | terminal | existing row, replay marker | advances past it |
+| Unauthorized sender (the four refusals) | terminal | one refusal row | advances past it |
+| Unsupported message — not the grammar below | terminal | **nothing**; it is not a request | advances past it |
+| Malformed update — no message, no text, no chat | terminal | nothing | advances past it |
+| Forwarded message | terminal | nothing; its text is never read ([§11.4](../../SPEC.md#114-message-trust)) | advances past it |
+| Duplicate delivery of one `update_id` | terminal | the idempotency row is the hit | advances past it |
+| Temporary storage failure | **retryable** | nothing committed | **does not advance**; back off and retry the same offset |
+| Lease lost or stale generation | **retryable** | nothing | not advanced by the loser; the new holder resumes from the durable row |
+| Poller down longer than 24 h | terminal | nothing; they are gone | resumes at the stored offset; Telegram simply returns what it still holds |
+
+Two rules fall out and are part of the contract:
+
+- **Silence is not consent, and silence is not a blocker.** An unsupported or forwarded message writes
+  no row at all, because "ignored" is not a decision the platform made about a person — it made no
+  decision. Only a refusal (a sender the platform evaluated) is durable.
+- **A retryable failure never advances the offset, and neither does a later success skip past it.** The
+  offset is *not* `max(resolved) + 1`: if update 10 is retryable and update 11 succeeds, committing 12
+  would confirm 10 and lose it. The adapter resolves updates **in id order** and advances the offset to
+  one past the last id in the leading terminal run; a later update that has already been processed is
+  held in its idempotency row, so replaying it after the retry costs nothing and creates nothing.
+
+### Intake: one endpoint, one deterministic grammar, and two independent keys
+
+`POST /v1/telegram/intake`, capability `telegram`, carries the bot id, the sender's numeric id, the
+chat id, the `update_id`, the poller generation it was processed under, and the text. It returns `201`
+with the task id and state on a creation, `200` with a `replay: true` marker and the same task id on a
+replay, and `409` for a stale generation. It is an addition to
+[§12.3](../../SPEC.md#123-control-plane-api--agent-runs)'s table; that row and the
+[§27](../../SPEC.md#27-contract-status) row land with the code in
+[#97](https://github.com/boundwright/Boundwright/issues/97), not here.
+
+**The grammar is deterministic, because the interpreter does not exist yet.** The first form is
+
+```
+/implement <project-alias> <reference>
+```
+
+- `<project-alias>` is a **server-configured** name for a project id, validated at startup like the
+  allowlist. The adapter never derives a project from free text, and the sender cannot name one.
+- `<reference>` is an opaque string — an issue number, a URL, a sentence. It becomes the task's
+  instruction, stored verbatim as untrusted data
+  ([§11.4](../../SPEC.md#114-message-trust), [§9.1](../../SPEC.md#91-command-authorization-and-precedence)).
+  It selects nothing.
+- `repositoryUrl` and `branch` are still not the sender's: they come from the `(chat, project)`
+  binding, so the message cannot choose where code lands.
+- **Selecting a project never authorizes it.** The alias only *names* a candidate; the checks below
+  decide whether this sender may act in it. A stranger who guesses a valid alias gets the same refusal
+  as one who guesses a wrong one.
+- A text that is not exactly this form is an **unsupported message**: ignored, no reply, no row, offset
+  advances. That is what makes intake work without an interpreter — the grammar is explicit, so no model
+  is consulted and none is needed.
+
+Free-text interpretation is **additive and gated**: it starts only when the Gateway has a
+platform-workload credential, and it produces a *proposal* rather than a command. That credential does
+not exist, so the interpreter path refuses explicitly today
+([§16.3](../../SPEC.md#163-steering-modes)) — see "The interpreter spends through the Gateway", below.
+
+**Two keys, doing two different jobs**, and neither substitutes for the other:
+
+- **Transport dedup** is the pair (`BotId`, `UpdateId`) on `control_plane.telegram_updates` — a unique
+  index, so one delivery is processed once however many times Telegram hands it over. It deliberately
+  does **not** include the chat: Telegram's `update_id` is unique per bot across every chat, so a
+  chat column would narrow a key that cannot collide in the first place. A `message_id` would be the
+  wrong key — it *is* per chat and repeats.
+- **Logical idempotency** is the intent, not the delivery: a confirmed free-text proposal carries the
+  confirmation id, but the task's uniqueness still rests on the update row, so preparing two cards for
+  one message cannot create two tasks.
 
 ### Where the sender refusal is written: its own table, and why that is not a contradiction
 
@@ -237,11 +315,14 @@ Three mappings, three different lifetimes:
   chat, and it is what every `TaskRevision` needs: `repositoryUrl` and `branch` are required and no
   `RepositoryBinding` exists yet, so the binding is their **only** source and the message body may
   never supply either ([#97](https://github.com/boundwright/Boundwright/issues/97)).
-- **The project an instruction lands in.** Resolved per message, then **pinned into the confirmation
-  row** ([ADR-0050](0050-operator-surface.md) question 3) and only then filed. The flow the operator
-  asked for is: the sender writes free text; an interpreter using the sender's own project metadata
-  proposes "implement issue #96 in `boundwright`"; the bot replies with a card naming the project,
-  repository URL, and branch; the sender confirms; the task is created.
+- **Project alias → project id.** Server-configured, validated at startup with the allowlist, and the
+  only way a message names a project (the grammar above). An unknown alias is an unsupported message —
+  ignored, not refused — because a typo is a malformed command rather than an authorization attempt,
+  and the difference matters: the refusal table records people, not keystrokes.
+- **The project an instruction lands in.** Resolved per message: the alias names a candidate, the four
+  checks below decide, and the resolved `(project, repository URL, branch)` triple is filed. A
+  free-text proposal, once an interpreter exists, is **pinned into the confirmation row** before the
+  same four checks run ([ADR-0050](0050-operator-surface.md) question 3).
 
   The rule that keeps this inside [§9.1](../../SPEC.md#91-command-authorization-and-precedence) and
   [§11.4](../../SPEC.md#114-message-trust): **the interpreter proposes and the binding disposes.** Four
@@ -254,10 +335,13 @@ Three mappings, three different lifetimes:
   2. **Capacity to propose.** The resolved actor owns at least one project — otherwise
      `Refused(NoOwnedProject)`. This precedes any judgement of the proposal, because an actor who owns
      nothing cannot produce one the platform would ever accept.
-  3. **Ownership of the target.** The proposed project is one the sender owns — otherwise
-     `Refused(SenderDoesNotOwnProject)`.
+  3. **Ownership of the target.** The project the alias or proposal names is one the sender owns —
+     otherwise `Refused(SenderDoesNotOwnProject)`.
   4. **The chat's binding.** This chat has a binding for that project — otherwise
      `Refused(ChatProjectUnbound)`.
+
+  Each check is evaluated against **current** state at the moment of the write, not against what a
+  card or an allowlist said when it was prepared; "Authorization parity" below is where that is bound.
 
   Check 3 precedes check 4 because a proposal can fail both and the record has to name one winner:
   ownership is the stronger claim — a project this sender does not own is not theirs to file into even
@@ -292,6 +376,113 @@ This is the same refusal-not-default rule [ADR-0030](0030-project-binding-and-sc
 states for a token, and it is what [#97](https://github.com/boundwright/Boundwright/issues/97) asserts
 when it says a chat with no binding is refused rather than defaulted.
 
+### Authorization parity: ownership is the one policy, and it is evaluated at the write
+
+Three surfaces resolve a human and an action: the REST API, the console, and Telegram. They must reach
+**the same answer for the same actor and the same action**, or a refusal is a property of the channel
+rather than of the authority. Four things are easy to conflate, so this record separates them:
+
+| Concept | What it is | Where it comes from | What it buys |
+| --- | --- | --- | --- |
+| Bot permission to submit | `telegram` capability on the `telegram-bot` token | the host's `token` verb | the right to ask on a chat's behalf; never a grant |
+| Sender identity | numeric id → `ActorId` | startup allowlist | says *who* is asking; still not authority |
+| Project ownership | `projects.OwnerActorId == ActorId` | the `projects` row | **the** policy: this actor may write in this project |
+| Human task authority | the `tasks` capability | the actor's capabilities | what the write persists and audits as `tasks` |
+
+**The authoritative policy is ownership, and a sender holds `tasks` by owning the target** — exactly the
+predicate `ProjectIdentity` already proves for a token's `project` claim. Telegram is not a special
+case with a weaker rule: `POST /v1/projects/{projectId}/tasks` requires `tasks`, and a token gets it
+from its capability claim while a Telegram sender gets the same verdict from ownership. One predicate,
+three surfaces — a sender allowed on Telegram is allowed at the API for that project, and a console
+operator without a project's ownership is refused there too.
+
+**Ownership alone is not literally the capability, and this record does not pretend it is.** An
+operator's token can carry `tasks` for a project it does not own (that is how a token is minted today),
+so the two are not interchangeable in the *token* world. What this record fixes is the Telegram side:
+a sender has no claims list, so the platform derives `tasks` from ownership and nothing else. If
+capability-based scheduling later grants `tasks` to a non-owner on another surface, that is a policy
+change owned by [#43](https://github.com/boundwright/Boundwright/issues/43), not a quiet divergence
+here.
+
+**A revoked permission applies at the next evaluation, not at the next token.** Three revocations exist
+and behave differently, and the difference is stated rather than left to be discovered:
+
+- **Deleting a console user** removes the row, so a later sign-in fails — but a token it already minted
+  stays valid until it expires (`ControlPlane:Auth:Lifetime`, one hour by default). The `users delete`
+  verb says so in its own output. So a console action can succeed for up to an hour after the row is
+  gone, and no surface may claim otherwise.
+- **Changing a project's owner** (`OwnerActorId`) takes effect immediately, because every write reads
+  it with `FindOwnedAsync` rather than trusting a claim. An actor who no longer owns a project is
+  refused on the **next** request, on every surface — this is the strongest revocation the platform
+  has, and it is why ownership, not a claims list, is the policy for Telegram. No endpoint changes an
+  owner yet; the property is a consequence of where the predicate is read, and it holds whenever one
+  does.
+- **Removing a numeric id from the allowlist** is a configuration change and needs a restart, because
+  it is read at startup. Until the adapter restarts, that sender is still resolved; this record accepts
+  that and names it, rather than implying the allowlist is live.
+
+No surface may cache an authorization decision across a request. The confirmation row records *who*
+asked; the authority to perform the action is re-derived at consumption ("Confirmation semantics").
+
+### Confirmation semantics: delivery dedup, logical idempotency, and a single-use challenge
+
+Three mechanisms answer three different questions, and treating any one as another is the bug this
+section prevents:
+
+| Question | Mechanism | Answers |
+| --- | --- | --- |
+| Did we already process this delivery? | `(BotId, UpdateId)` unique row | transport dedup — one Telegram hand-over, one processing |
+| Is this the same logical operation again? | the `(BotId, UpdateId)` row + the resolved `(chat, project)` triple | logical idempotency — one message, at most one task |
+| May this actor perform this action now? | the confirmation row + a live capability/ownership check | authority, at this instant |
+
+- **Two confirmations for one logical operation cannot execute it twice.** They can both be *prepared*
+  — two cards, two nonces — but consuming either runs the same operation against the same update row,
+  so the second finds it resolved and returns the same task. The single-use property of a nonce stops a
+  *replay of one card*; the idempotency row stops *two cards for one operation*. Neither replaces the
+  other, and the nonce's uniqueness (one live nonce per challenge) and its atomic conditional consume
+  (`ConsumedAt IS NULL` in the `UPDATE` that performs the action) serve different purposes: the first
+  makes a challenge unguessable and unshareable, the second makes consumption race-free. Uniqueness is
+  also what keeps two *different* challenges from being mistaken for one: two rows are two decisions.
+- **A prepared confirmation goes stale** when any of these changes after it was prepared: its nonce
+  expires; the actor's authority over the project changes; the chat's binding changes; the repository
+  URL or branch for that `(chat, project)` changes; or the relevant target state changes (a task
+  revision it named is no longer current). Staleness is *checked*, not assumed to be impossible —
+  consuming revalidates **current** authority, ownership, binding, repository, branch, and target
+  state, and a mismatch is `409` with a reason, not a silent success against the old values.
+- **A different actor tapping a confirmation does not void the intended actor's challenge, and cannot
+  use it.** The row records the intended `ActorId`; a tap from anyone else is refused, and the row is
+  **not** consumed by that refusal, so the intended actor's card still works until it expires. The nonce
+  *is* spent by an attempt **by the intended actor** that then fails a revalidation — a card answered by
+  the person it was prepared for cannot be retried until their authority returns
+  ([ADR-0050](0050-operator-surface.md) question 3 states both halves). A card forwarded into another
+  chat therefore does nothing for the forwarder and nothing to the original.
+- **When confirmation is required.** Deterministic `/implement` commands are idempotent and reversible
+  by construction — they create a `Proposed` task and schedule nothing — so they are **not**
+  confirmed: the command is explicit, the intent is unambiguous, and a confirmation step would add a
+  round trip without adding a decision. A **free-text proposal** is confirmed, because the platform, not
+  the sender, chose the project and the reference. A consequential `AgentCommandType` keeps ADR-0050's
+  table (`Finalize`, `Cancel`, `Kill`, `ExtendBudget` confirmed). The line is "did a model infer the
+  intent", not "did the sender send a message".
+
+### Reply delivery: at most once, with no exactly-once promise
+
+Task creation and the reply are **separate** facts with separate guarantees:
+
+- **Task creation** is at-most-once per update, by the unique row — it is the only thing the platform
+  must not repeat.
+- **Reply delivery** is the adapter's own problem, and the first implementation chooses **at-most-once
+  with no retry**: one `sendMessage`, and a failure is logged and dropped. That is a deliberate choice
+  over a retry queue, because a duplicate "task 42 created" message is a small annoyance while a reply
+  queue is a second durable subsystem, and the task already exists and is visible in the console. The
+  record states the guarantee rather than implying exactly-once, which Telegram provides no mechanism
+  for.
+- **Crash behaviour** is stated, because it is where a claim would be false: a crash **before** sending
+  sends nothing (the update is resolved and the reply is lost — accepted); a crash **after** sending but
+  **before** recording anything loses nothing, because the first implementation records no delivery row
+  at all; and that is why it does not claim a delivery record it does not have. If a later change adds a
+  delivery row for retries, the guarantee becomes at-least-once and the duplicate-reply case must be
+  handled then — not asserted now.
+
 ### The interpreter spends through the Gateway, and needs a scope that does not exist
 
 The interpretation is a model call, and [§15](../../SPEC.md#15-llm-gateway-and-budget-accounting) is
@@ -307,9 +498,10 @@ cap, that can never touch an attempt's ledger — and until that exists, the int
 issue, and it is a [SPEC §15](../../SPEC.md#15-llm-gateway-and-budget-accounting) change before it is a
 decision — which is why this record does not make it.
 
-The consequence to state honestly: with `implement <what>` as the only parsed form
-([#80](https://github.com/boundwright/Boundwright/issues/80)), intake works today without the
-interpreter. The card-and-confirm flow is additive, and blocked on that credential.
+The consequence to state honestly: with `/implement <alias> <reference>` as the only parsed form,
+intake works today without the interpreter ([#80](https://github.com/boundwright/Boundwright/issues/80)).
+The proposal-and-card flow is additive, blocked on that credential, and — because the deterministic form
+is already unconfirmed — it is an enhancement to intake rather than a prerequisite for it.
 
 ### What the adapter is not
 
@@ -334,13 +526,18 @@ interpreter. The card-and-confirm flow is additive, and blocked on that credenti
   durable things: the poller lease, the offset, the per-update idempotency row, and the refusal row.
   The adapter persists nothing itself.
 - Two refusal readers instead of one, deliberately, for the reason above.
-- A Telegram retry produces at most one task and at most one reply because the row is unique, not
-  because the poller remembers.
+- One new predicate on writes: the session's project must equal the project a mutation names
+  (`409 ProjectMismatch`), which is [ADR-0050](0050-operator-surface.md)'s rule consumed by the
+  adapter's intake as it is by the console.
+- A Telegram retry produces at most one task, because the update row is unique — not because the
+  poller remembers. The **reply** is at most once with no retry, which is a weaker guarantee and is
+  stated as such: a duplicate reply is possible only if a retry row is added later, and the task
+  itself never duplicates.
 - Nothing proves any of this until #97 and #80 land against a fake `api.telegram.org`; until then this
   is a decision, not a capability, and [§27](../../SPEC.md#27-contract-status) does not move.
 - The flow the operator described — free text in, a proposed project and a card, confirm, then
-  implement → review → QA with updates posted back — is recorded here as the target, and only its
-  intake half is unblocked. The interpreter waits on the platform-workload credential; the card,
+  implement → review → QA with updates posted back — is recorded here as the target. Its intake half
+  is unblocked by the deterministic grammar, which needs no model; the free-text half is not. The interpreter waits on the platform-workload credential; the card,
   buttons, and progress updates are follow-ups not yet filed, except the outbound consensus message, which
   is [#82](https://github.com/boundwright/Boundwright/issues/82).
 
@@ -358,3 +555,10 @@ The gates it sets:
 | Two pollers, one consumer | A second instance cannot claim the poller lease | The poller, filed with #97's host work |
 | The bot token leaks nowhere | No token in a log line or a response body, asserted with `CapturingLoggerProvider` | [#80](https://github.com/boundwright/Boundwright/issues/80) |
 | The interpreter cannot downgrade | A missing platform-workload credential is an explicit refusal, not a direct provider call | The interpreter, once the Gateway credential exists |
+| The grammar is the only thing intake accepts | `/implement <alias> <reference>` creates one task; `/implement` with a bad alias, a missing reference, free text, and a forwarded message each create none and leave the offset advancing | [#80](https://github.com/boundwright/Boundwright/issues/80) |
+| An alias never authorizes | A sender with no ownership of a valid alias's project is `SenderDoesNotOwnProject`; the same alias from its owner is `201` | [#97](https://github.com/boundwright/Boundwright/issues/97) |
+| Only a contiguous terminal run advances the offset | A table-driven test over the lifecycle outcomes asserts the class and the offset per case, and a retryable id 10 followed by a successful 11 leaves the offset at 10 | [#97](https://github.com/boundwright/Boundwright/issues/97) |
+| A stale poller cannot commit | A poller whose generation is no longer current is refused `409` on intake and on offset advance, asserted against the lease row | #97's host work |
+| Confirmation consumption revalidates | A row prepared before an ownership change, a binding change, or a revision change is `409` at consume and is spent; two cards for one update create one task; a stranger's tap is `403` and leaves the nonce live | A follow-up issue, not yet filed |
+| Reply delivery is at most once and makes no stronger claim | One `sendMessage` per creation; a send failure leaves the task created; no delivery row is asserted | [#80](https://github.com/boundwright/Boundwright/issues/80) |
+| Parity with the token path | The same actor, project, and action reach the same verdict through intake and through `POST /v1/projects/{id}/tasks` | [#97](https://github.com/boundwright/Boundwright/issues/97) |

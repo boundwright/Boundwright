@@ -95,14 +95,23 @@ that says "yes":
   so a nonce is a compact random value and the row is the only place the action lives.
 - Consuming the nonce is one statement that sets `ConsumedAt` under the same lock that performs the
   action, so a replayed tap is refused rather than performed twice. An expired nonce is refused, never
-  silently re-issued as the same action. A consume whose capability check fails still consumes: the
-  nonce is spent by the attempt, so a caller who lacks the authority cannot retry the same nonce after
-  acquiring it.
-- The confirming actor is the actor the surface authenticated **at consume time**, not the actor the
-  row was prepared for: a card forwarded into another chat is confirmed by whoever taps, and the row's
-  `ActorId` makes that a refusal.
+  silently re-issued as the same action.
+- **A tap by anyone other than the row's `ActorId` is refused and does not consume the row.** The row
+  names the intended actor, so a card forwarded into another chat does nothing for the forwarder and
+  leaves the intended actor's challenge intact until it expires. The nonce is unguessable and unshareable
+  because of its uniqueness, not because a stranger's failure burns it.
+- **A consume by the intended actor that then fails a revalidation *does* consume.** The challenge was
+  answered by the person it was prepared for, so leaving it live would let the same card be retried
+  until the authority it lacked returns; the actor must ask for a new challenge instead. This is the
+  difference between "not your card" (refused, not consumed) and "your card, but the world changed"
+  (refused, consumed).
 
-A confirmation proves *who* asked for the action; it is not an authorization decision. The capability
+A confirmation proves *who* asked for the action; it is not an authorization decision — which is why
+consumption **revalidates** current authority over the row's pinned project, and why a prepared row
+goes stale when that authority, the target's state, or the pinned repository and branch change.
+[ADR-0051](0051-telegram-adapter.md) ("Confirmation semantics") owns the per-field staleness list and
+the difference between a nonce's uniqueness and its atomic conditional consume; this record owns the
+row. The capability
 gate ([ADR-0031](0031-capabilities-as-authorization-policies.md)) runs on the submit as it always
 did, and an audit row for an allow still joins the mutation ([ADR-0034](0034-durable-audit-trail.md)).
 This matters: [§16.10](../../SPEC.md#1610-telegram-and-ui)'s "Kill during a security incident may be
@@ -147,6 +156,26 @@ statements and this is the change [ADR-0030](0030-project-binding-and-scoped-run
   [ADR-0030](0030-project-binding-and-scoped-run-reads.md) says. Selection adds a way to choose a
   project; it does not add a way to act in one the caller does not own.
 
+**A stale tab cannot act in the project it was not signed into.** The cookie is shared by every tab of
+one origin, so switching project in tab A changes the session tab B submits under — a real hazard, and
+the reason the project is not simply read from the cookie at submit time:
+
+- The console keeps the project it opened with in its own state and sends it on every mutation that
+  names or implies a project (`POST /v1/projects/{projectId}/tasks`, `POST /v1/agent-runs`, a command
+  submission, a confirmation consume).
+- **The server compares that value with the session's `project` claim on every such mutation** and
+  refuses a mismatch `409` with `reason: ProjectMismatch` — not `403`, because the caller *is*
+  authenticated and *may* act in the named project; the session is simply for a different one. The
+  console responds by re-reading `GET /v1/auth/me` and asking the operator to confirm the action again
+  in the project it has actually become.
+- The check is server-side because a tab is client state and client state is not a guard. A read needs
+  no such check — it is already scoped by the token's project — so this adds a predicate to writes
+  only, where a wrong-project action is a tenant error rather than a stale view.
+- A confirmation prepared in tab A and consumed in tab B after a switch therefore fails twice over:
+  the `ProjectMismatch` gate, and the consumption-time revalidation in [ADR-0051](0051-telegram-adapter.md)
+  ("Confirmation semantics") which re-derives authority for the row's pinned project. Either refusal
+  is enough; both existing is deliberate.
+
 Multi-project **reads in one view** — one timeline spanning two projects — is not decided here and is
 not a small extension: it would need a project list on every read predicate. It is a SPEC change, not
 a second opinion in this ADR.
@@ -189,7 +218,15 @@ and its confirmation dialog binds to the command and the authenticated actor and
 submitting (`LoginPage.test.tsx`, `TaskDetailPage.test.tsx`); a run in another project is `404` for
 every read and write (`ProjectScopingTests`).
 
-Not implemented, so this record does not claim it works: `GET /v1/projects` with the project picker,
-and a confirmation table with its single-use consume. Each is a separate issue, not
-part of this record. [§27](../../SPEC.md#27-contract-status) is unchanged by this ADR; those issues are
-what turn a row there from `PoC` to `Implemented`.
+Not implemented, so this record does not claim it works; each row is a future gate:
+
+| Claim | The test that would prove it |
+| --- | --- |
+| `GET /v1/projects` lists only the caller's own projects, cursor-paged | `ProjectScopingTests`-style: two actors, one list each, no cross-tenant row |
+| Switching project re-mints only for an owned project | `POST /v1/auth/session/project` with an owned id is `200` and a new cookie; an unowned id is `403` and no cookie |
+| A stale tab cannot act in the session's project | A mutation carrying a project other than the cookie's is `409 ProjectMismatch`; the same mutation with the matching project succeeds |
+| A confirmation is single-use, expiring, and revalidated | Two consumes of one nonce: the second is `409`; a consume after expiry is `409`; a consume after an ownership change is `409` |
+| A different actor's tap does not void the intended actor's challenge | A tap by another actor is `403`, the row stays unconsumed, and the intended actor can still consume it; a tap **by** the intended actor that fails revalidation is `409` and *does* consume it |
+
+Each is a separate issue, not part of this record. [§27](../../SPEC.md#27-contract-status) is unchanged
+by this ADR; those issues are what turn a row there from `PoC` to `Implemented`.
