@@ -2,7 +2,7 @@
 
 |                  |                                                                                                                                                                                                                                                                                                  |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Status**       | Accepted                                                                                                                                                                                                                                                                                         |
+| **Status**       | Accepted, superseded in part by [ADR-0050](0050-operator-surface.md) (a project may be listed)                                                                                                                                                                                                    |
 | **Date**         | 2026-12-06                                                                                                                                                                                                                                                                                       |
 | **Spec**         | [§9.1 Command authorization and precedence](../../SPEC.md#91-command-authorization-and-precedence) · [§10 Data model](../../SPEC.md#10-data-model) · [§12.3 Control Plane API](../../SPEC.md#123-control-plane-api--agent-runs) · [§20.2 Lifecycle LC](../../SPEC.md#202-lifecycle-lc)           |
 | **Related**      | [ADR index](README.md) · [ADR-0003](0003-development-jwt-authentication.md) authentication · [ADR-0004](0004-postgresql-storage.md) storage · [ADR-0020](0020-one-run-per-attempt.md) one run per attempt · [ADR-0025](0025-worker-registration-and-readiness.md) readiness judged on every read |
@@ -53,9 +53,11 @@ because [§9](../../SPEC.md#9-roles-and-authorization)'s roles are an authorizat
 would be the thing #43 has to replace. A membership row, and a project with more than one human
 acting in it, arrive with that policy work.
 
-`POST /v1/projects` creates a project owned by the caller. It is the only project write. Listing and
-deleting a project, and `RepositoryBinding`, are out of scope: nothing reads a project collection yet,
-and a binding needs the GitHub-installation model that does not exist.
+`POST /v1/projects` creates a project owned by the caller. It is the only project write. ~~Listing and
+deleting a project, and `RepositoryBinding`, are out of scope: nothing reads a project collection yet,~~
+(listing a project is superseded by [ADR-0050](0050-operator-surface.md): an operator may own many and
+`GET /v1/projects` returns the caller's own). Deleting a project and `RepositoryBinding` remain out of
+scope, because a binding needs the GitHub-installation model that does not exist.
 
 ### The token names the project; the database proves the membership
 
@@ -121,8 +123,12 @@ must not be repeated after one.
 - A run cannot be created without a project, and no read can see a run in another project.
 - A token must carry one `project` claim; a token with none is refused, so Development setup now
   includes creating a project and adding `--claim project=<id>` ([dev setup](../dev-setup.md)).
-- The claim is single-valued. A person acting in two projects needs two tokens until a membership
-  model exists, which is recorded rather than solved here.
+- ~~The claim is single-valued. A person acting in two projects needs two tokens until a membership
+  model exists, which is recorded rather than solved here.~~ (superseded by
+  [ADR-0050](0050-operator-surface.md) question 4: a token still names exactly one project, but
+  `POST /v1/auth/session/project` re-mints the cookie after `FindOwnedAsync` proves ownership, so an
+  operator who owns several projects switches between them without a second token. The **membership**
+  model — two people acting in one project — is still unbuilt and still [#43](https://github.com/boundwright/Boundwright/issues/43)'s.)
 - Runs created before this change are readable by nobody through the API. Nothing is deployed, so
   there is no data to lose; if that changes, an owner has to be assigned explicitly.
 - Worker and lease surfaces are not tenant-isolated yet, so a worker token can still act on another

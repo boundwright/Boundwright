@@ -40,7 +40,7 @@ See [AGENTS.md](../../AGENTS.md) for how the repository is worked in and
 | [0027](0027-run-deadline-reconciler.md)                     | A deadline reconciler terminates a run; finalization is bounded by a grace                   | Accepted (PoC)                                                         |
 | [0028](0028-worker-workspace-reconciler.md)                 | The Worker provisions the attempt namespace from a fixed template; the Control Plane records | Accepted (PoC), superseded in part by 0040                             |
 | [0029](0029-supervisor-fake-runtime-adapter.md)             | The Supervisor, a fake runtime adapter, and the fenced start report                          | Accepted (PoC), superseded in part by 0045                             |
-| [0030](0030-project-binding-and-scoped-run-reads.md)        | A project is a row with an owner; a run is bound to it and reads are scoped                  | Accepted (PoC)                                                         |
+| [0030](0030-project-binding-and-scoped-run-reads.md)        | A project is a row with an owner; a run is bound to it and reads are scoped                  | Accepted (PoC), superseded in part by 0050                             |
 | [0031](0031-capabilities-as-authorization-policies.md)      | Capabilities are named authorization policies; a missing one is `403`                        | Accepted (PoC), extended for `tasks`; superseded in part by 0033, 0034 |
 | [0032](0032-run-list-cursor-paging.md)                      | A run list pages by run-id keyset over a `(ProjectId, RunId)` index                          | Accepted (PoC)                                                         |
 | [0033](0033-worker-list-is-a-platform-wide-read.md)         | The worker list is a platform-wide read gated by a `workers` capability                      | Accepted (PoC), supersedes 0031 in part                                |
@@ -60,6 +60,8 @@ See [AGENTS.md](../../AGENTS.md) for how the repository is worked in and
 | [0047](0047-console-users-in-identity.md)                   | Console users are Identity rows in PostgreSQL, managed by a host command                     | Accepted (PoC)                                                         |
 | [0048](0048-console-session-cookie.md)                      | The console session is an HttpOnly cookie, not a token in the body                           | Accepted (PoC)                                                         |
 | [0049](0049-dev-review-loop.md)                             | The dev↔review loop is a durable iteration table with SHA-bound consensus                    | Accepted (PoC)                                                         |
+| [0050](0050-operator-surface.md)                            | The console SPA is the operator surface; many projects, one per action                       | Accepted (console built; picker and confirm row designed)              |
+| [0051](0051-telegram-adapter.md)                            | The Telegram adapter is its own long-poll host; the bot is a channel, not a principal        | Accepted (design only)                                                 |
 
 The backlog these come from is [SPEC §25](../../SPEC.md#25-open-decisions-and-adr-backlog); the
 ordering follows [SPEC §22](../../SPEC.md#22-repository-layout-and-engineering-approach) ("Write
