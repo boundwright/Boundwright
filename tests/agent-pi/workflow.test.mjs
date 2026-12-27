@@ -971,7 +971,40 @@ test('a first review reads the open count without fetching bodies, and does not 
     const task = fs.readFileSync(path.join(out, 'task.md'), 'utf8');
     assert.match(task, /\*\*incremental re-review/);
     assert.doesNotMatch(task, /could not be read completely/);
-    assert.match(task, /The open count,\s*1, still came from the same paginated query/);
+    // The section describes what was skipped, not "this is a first review": the mode can be incremental.
+    assert.match(task, /The open count\s*\(1\) came from the same paginated query/);
+    assert.doesNotMatch(task, /this is a first review/);
+});
+
+test('a review intent whose count walk fails says so, and does not claim a bounded list', (t) => {
+    // The count walk can itself fail on a review intent. The section must not present that as a clean skip
+    // with a count it does not have — the reason the walk failed is named instead.
+    const box = sandbox(t);
+    const head = preparePullRef(box);
+    const reviewed = spawnSync('git', ['-C', box.workspace, 'rev-parse', 'origin/pr-136^'], { encoding: 'utf8' }).stdout.trim();
+    const dir = fixture({
+        'pr.json': pullRequest({
+            headRefOid: head,
+            baseRefOid: reviewed,
+            reviews: [{ author: { login: 'reviewer-login' }, state: 'COMMENTED', submittedAt: '2026-01-01T00:00:00Z', commit: { oid: reviewed }, body: 'P1' }],
+        }),
+        'pr-files.json': { files: [] },
+        'review-threads-fail': '',
+    });
+    installGh(box, dir);
+
+    const out = path.join(box.root, 'task');
+    const result = spawnSync(script('pi-task.sh'),
+        ['--role', 'reviewer', '--number', '136', '--out', out],
+        { cwd: box.workspace, env: box.env, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+
+    const task = fs.readFileSync(path.join(out, 'task.md'), 'utf8');
+    assert.match(task, /the open count could not be read\s*either \(incomplete:1:Could not resolve to a PullRequest\)/);
+    assert.match(task, /no bounded work list/);
+    // And the mode does not silently become incremental on an unknown count.
+    assert.doesNotMatch(task, /\*\*incremental re-review/);
+    assert.match(task, /\*\*full review \(the review threads could not be read completely/);
 });
 
 test('replies beyond the fetched page are reported as not retrieved, not as in the file', (t) => {
@@ -997,7 +1030,8 @@ test('replies beyond the fetched page are reported as not retrieved, not as in t
 
     const task = fs.readFileSync(path.join(out, 'task.md'), 'utf8');
     // Nine replies were fetched (root + 8); the other three exist only on GitHub.
-    assert.match(task, /9 shown of 12 repl\(y\/ies\); the older ones are not retrieved — read the thread on the pull request/);
+    // `first: 10` keeps the oldest, so the unretrieved replies are the newest ones and the text says so.
+    assert.match(task, /9 oldest of 12 repl\(y\/ies\) shown; the newer ones are not retrieved — read the thread on the pull request/);
     assert.doesNotMatch(task, /more repl\(y\/ies\) in the file above/);
 });
 

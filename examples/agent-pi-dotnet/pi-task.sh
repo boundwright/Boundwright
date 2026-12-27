@@ -381,12 +381,27 @@ is partial in the report.
 EOF
             ;;
         notfetched:*)
-            cat <<EOF
-(none fetched — this is a first review, so no previous inline threads are read. The open count,
-${outcome#notfetched:}, still came from the same paginated query a fix or re-review uses, so the mode is
-not changed by the skip. Do not read this as "no findings": check the review bodies above.)
+            # Bodies are not fetched for this intent, but it is not necessarily a first review: a previous
+            # review by this account can make the mode incremental, so the section must not claim "first".
+            local detail="${outcome#notfetched:}"
+            case "$detail" in
+                count=*)
+                    cat <<EOF
+(none fetched — no thread bodies are fetched for a review intent, so no inline findings are listed here.
+The open count (${detail#count=}) came from the same paginated query a fix or re-review uses. Do not read
+this as "no findings": check the review bodies above.)
 
 EOF
+                    ;;
+                *)
+                    cat <<EOF
+(none fetched — no thread bodies are fetched for a review intent, and the open count could not be read
+either (${detail#unavailable(}), so this session has no bounded work list. Do not read this as "no
+findings": check the review bodies above, and treat each as a claim to verify.)
+
+EOF
+                    ;;
+            esac
             return 0
             ;;
     esac
@@ -430,7 +445,7 @@ EOF
           + (($t.comments.totalCount // ($c | length)) as $total
              | if $total > (1 + $replies) then
                  if ($c | length) < $total then
-                   "  ↳ … \(($c | length) - 1) shown of \($total - 1) repl(y/ies); the older ones are not retrieved — read the thread on the pull request\n"
+                   "  ↳ … \(($c | length) - 1) oldest of \($total - 1) repl(y/ies) shown; the newer ones are not retrieved — read the thread on the pull request\n"
                  else
                    "  ↳ … \($total - 1 - $replies) more repl(y/ies) in the file above\n"
                  end
@@ -704,9 +719,14 @@ EOF
         *) unresolved_count="" ;;
     esac
     if [[ "$intent" == "review" ]]; then
-        # The count walk wrote `isResolved` only; that is all the rendered section needs, and it says the list
-        # was not fetched rather than rendering an empty one as "no findings".
-        thread_outcome="notfetched:${unresolved_count:-unknown}"
+        # The count walk wrote `isResolved` only; that is all the rendered section needs. The outcome carries
+        # the count when there is one, or the reason the walk did not produce it, so the section can say which
+        # without claiming a first review or a count it does not have.
+        if [[ -n "$unresolved_count" ]]; then
+            thread_outcome="notfetched:count=$unresolved_count"
+        else
+            thread_outcome="notfetched:unavailable(${thread_outcome})"
+        fi
     fi
 
     cat >>"$task" <<EOF
