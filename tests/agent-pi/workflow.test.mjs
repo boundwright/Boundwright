@@ -205,6 +205,9 @@ test('the role prompt points at the delegated validation without restating the i
 
     assert.match(shared, /delegated to CI/i);
     assert.match(shared, /bw-check/);
+    // Unattended sessions must prefer acting to asking, and must work inside their own tree.
+    assert.match(shared, /Prefer deciding to asking/);
+    assert.match(shared, /stay inside it/);
     // The prompt must never point at a repository-relative helper: another repository has none, an old
     // branch has an old one, and a PR could change the helper that validates it.
     assert.doesNotMatch(shared, /examples\/agent-pi-dotnet\/check\.sh/);

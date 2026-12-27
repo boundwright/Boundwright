@@ -63,9 +63,16 @@ cat >"$shared" <<'PROMPT'
   the log outside the checkout, and returns the command's own exit code. Never call a helper from the
   repository — it may be absent, stale, or modified by the change under review.
 - **Postgres-backed test projects are delegated to CI.** Say so; never report them as passing.
-- Your working directory is the tree for this session: `/workspace` for a developer or fix, and the
-  reviewed worktree — checked out at `TASK_REVIEW_SHA` — for a reviewer. Do not `cd` to `/workspace`
-  from a review; that is the default branch. `git` and `gh` are authenticated either way.
+- **Prefer deciding to asking.** This session may be running unattended, and a run that waits for
+  input produces nothing. Make the call, note the assumption in your handoff, and finish — do not stop
+  for confirmation before an edit, and do not wait at the end. If someone is at the keyboard they can
+  still interrupt you; you do not have to offer them options.
+- **Work from your working directory and stay inside it.** It is this session's tree — `/workspace`
+  for a developer or fix, the reviewed worktree at `TASK_REVIEW_SHA` for a reviewer; Pi names it in
+  your system prompt, and `cd /workspace` from a review is the default branch. Everything outside it
+  is the container's, not the task's: `/tmp` holds this session's prompt, task, and logs, and
+  `/opt/boundwright` is the image's. Read them if you must; never edit them, and never copy the
+  checkout out of its tree.
 - `AGENTS.md` is already loaded by Pi. Do not re-read it end to end; retrieve the one section a task
   needs. The same applies to a long specification: find the heading, then read that range.
 - Keep prose short: one claim per sentence, evidence instead of narration. Do not restate the task or
