@@ -163,7 +163,7 @@ Two consequences worth knowing before using the URL form:
 
 - A reused Pod that holds a **different** repository refuses the task (exit `5`) and names the command
   that works. Its checkout is never deleted: a Pod's environment is fixed at creation, so it cannot be
-  repointed, and the one action that could destroy work nobody can recover is the one this does not take.
+  re-pointed, and the one action that could destroy work nobody can recover is the one this does not take.
   A fresh Pod per task makes this a non-issue; it only matters when you set `INSTANCE`.
 - The instance is still allocated per run, so a URL task and a bare-number task never share a workspace.
 
@@ -192,8 +192,10 @@ Three things, deterministically, so the first model turn is already about the wo
    to the image, in [images/agent-pi/container-notes.md](../../images/agent-pi/container-notes.md),
    which the entrypoint installs as `<agent-dir>/AGENTS.md`: a Pi context file that applies to every
    working directory, so a developer of any other repository is told the same thing without editing
-   that repository. `task-session.sh` checks whether that file is present and, only when it is not (an
-   older image digest, or a supplied agent directory), appends a fallback paragraph.
+   that repository. `task-session.sh` checks whether that file is present and, only when it is not,
+   appends a fallback paragraph. The pinned digest now carries it, so that path is dormant for the
+   example as written; it still runs for a supplied `PI_CODING_AGENT_DIR`, and for an older digest if
+   you re-pin backwards.
 
 ```
 /tmp/boundwright-sessions/reviewer-136-review/
