@@ -90,6 +90,9 @@ function preparePullRef(box, number = 136) {
     spawnSync('git', ['-C', box.workspace, 'remote', 'remove', 'origin']);
     spawnSync('git', ['-C', box.workspace, 'remote', 'add', 'origin', remote]);
     spawnSync('git', ['-C', box.workspace, 'fetch', '-q', 'origin', 'main']);
+    // The pull ref as well: a session fetches it before any ancestry test, and a fixture that omits it makes
+    // every reviewed SHA look like "history was rewritten".
+    spawnSync('git', ['-C', box.workspace, 'fetch', '-q', 'origin', `pull/${number}/head:refs/remotes/origin/pr-${number}`]);
     spawnSync('git', ['-C', box.workspace, 'checkout', '-q', '-B', 'main', 'FETCH_HEAD']);
 
     box.prHead = head;
@@ -118,6 +121,9 @@ function ghStub(fixtureDir) {
     // The `pr view` arms must be distinguishable: the head query asks for `--json headRefOid --jq …`, while
     // the full view asks for a field list that also contains `headRefOid`. Matching on `--jq` is what tells
     // them apart; matching on the field name would answer the full view with a bare SHA.
+    //
+    // The last arm matches the whole line because `--paginate` sits between `api` and the URL, so a
+    // `"$1 $2"` match cannot see it. Comments and timeline are distinct URLs and are ordered first.
     return `case "$1 $2" in
   "auth status") exit 0 ;;
   "api user") echo reviewer-login ;;
@@ -127,13 +133,16 @@ function ghStub(fixtureDir) {
       *"--json files"*) cat "${fixtureDir}/pr-files.json" 2>/dev/null || echo '{"files":[]}' ;;
       *) cat "${fixtureDir}/pr.json" ;;
     esac ;;
-  api*pulls*comments*) cat "${fixtureDir}/review-comments.json" 2>/dev/null || echo "[]" ;;
   "issue view")
     case "$*" in
       *comments*) cat "${fixtureDir}/issue-comments.json" ;;
       *) cat "${fixtureDir}/issue.json" ;;
     esac ;;
-  *) echo "unexpected gh: $*" >&2; exit 1 ;;
+  *) case "$*" in
+       *"pulls/"*"/comments"*) cat "${fixtureDir}/review-comments.json" 2>/dev/null || echo "[]" ;;
+       *"issues/"*"/timeline"*) cat "${fixtureDir}/timeline.json" 2>/dev/null || echo "[]" ;;
+       *) echo "unexpected gh: $*" >&2; exit 1 ;;
+     esac ;;
 esac`;
 }
 
@@ -395,6 +404,75 @@ test('a re-review whose previous SHA is not an ancestor falls back to a full rev
     assert.match(task, /\*\*full review \(the reviewed commit `f{40}` is not in this checkout/);
     // A stale approval is quoted as history, never inherited as a verdict.
     assert.match(task, /never inherited|not reused/);
+});
+
+test('a base change before the previous review keeps it applicable; a later one does not', (t) => {
+    // The distinction the check exists for: a base change *after* the review means that review judged a
+    // different target, so the review must be redone. One that happened before it was reviewed against the
+    // branch still in use, so ancestry plus an unchanged base keeps an incremental pass safe.
+    const reviewedAt = '2026-01-05T12:00:00Z';
+
+    const runWith = (reTargetAt) => {
+        const box = sandbox(t);
+        const head = preparePullRef(box);
+        // The base commit as a SHA. `rev-parse main` answers the literal `main` on some git versions when the
+        // branch was created from `FETCH_HEAD`, which made every comparison here nonsense.
+        const reviewed = spawnSync('git', ['-C', box.workspace, 'rev-parse', 'origin/pr-136^'], { encoding: 'utf8' }).stdout.trim();
+        const dir = fixture({
+            'pr.json': pullRequest({
+                headRefOid: head,
+                baseRefOid: reviewed,
+                reviews: [{ author: { login: 'reviewer-login' }, state: 'COMMENTED', submittedAt: reviewedAt, commit: { oid: reviewed }, body: 'P1' }],
+            }),
+            'pr-files.json': { files: [] },
+            'timeline.json': [{ event: 'base_ref_changed', created_at: reTargetAt }],
+        });
+        installGh(box, dir);
+        const out = path.join(box.root, 'task');
+        const result = spawnSync(script('pi-task.sh'),
+            ['--role', 'reviewer', '--intent', 're-review', '--number', '136', '--out', out],
+            { cwd: box.workspace, env: box.env, encoding: 'utf8' });
+        assert.equal(result.status, 0, result.stderr);
+        return fs.readFileSync(path.join(out, 'task.md'), 'utf8');
+    };
+
+    // A base change before the review was seen by that review, so the base it judged is the base that stands.
+    assert.match(runWith('2026-01-04T09:00:00Z'), /\*\*incremental re-review/);
+    // A base change after it means the change targets something else than what was reviewed.
+    const after = runWith('2026-01-06T09:00:00Z');
+    assert.match(after, /\*\*full review \(the base branch became/);
+    assert.match(after, /after the previous review at 2026-01-05T12:00:00Z/);
+});
+
+test('an unreadable timeline is a stated reason to review fully, not a guess', (t) => {
+    // Conservative by design: if GitHub will not say whether the base moved, the scope cannot be called
+    // unchanged, and the reason is named rather than silently assumed.
+    const box = sandbox(t);
+    const head = preparePullRef(box);
+    const reviewed = spawnSync('git', ['-C', box.workspace, 'rev-parse', 'origin/pr-136^'], { encoding: 'utf8' }).stdout.trim();
+    const dir = fixture({
+        'pr.json': pullRequest({
+            headRefOid: head,
+            baseRefOid: reviewed,
+            reviews: [{ author: { login: 'reviewer-login' }, state: 'COMMENTED', submittedAt: '2026-01-01T00:00:00Z', commit: { oid: reviewed }, body: 'P1' }],
+        }),
+        'pr-files.json': { files: [] },
+    });
+    // No timeline.json, and the stub answers the timeline with a failure instead.
+    fs.writeFileSync(path.join(box.bin, 'gh'), `#!/usr/bin/env bash\n` +
+        `case "$1 $2" in\n` +
+        `  "auth status") exit 0 ;;\n` +
+        `  "api user") echo reviewer-login ;;\n` +
+        `  "pr view") case "$*" in *"--jq"*headRefOid*) jq -r .headRefOid "${dir}/pr.json" ;; *"--json files"*) cat "${dir}/pr-files.json" ;; *) cat "${dir}/pr.json" ;; esac ;;\n` +
+        `  *) case "$*" in *"/timeline"*) exit 1 ;; *) echo '[]' ;; esac ;;\n` +
+        `esac\nexit 0\n`, { mode: 0o755 });
+
+    const out = path.join(box.root, 'task');
+    const result = spawnSync(script('pi-task.sh'),
+        ['--role', 'reviewer', '--intent', 're-review', '--number', '136', '--out', out],
+        { cwd: box.workspace, env: box.env, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(fs.readFileSync(path.join(out, 'task.md'), 'utf8'), /the timeline could not be read/);
 });
 
 test('--full overrides an available incremental review', (t) => {
@@ -831,8 +909,10 @@ test('a named repository on a reused Pod is refused rather than silently replace
     // `other/project` must not be mistaken for `other/proj`: the checkout guard is anchored on owner/repo.
     const result = run(box, script('start.sh'), ['reviewer', 'other/proj#42'], { INSTANCE: '3' });
     assert.equal(result.status, 5, result.stderr);
-    assert.match(result.stderr, /holds .* and the task names other\/proj/);
-    assert.match(result.stderr, /BOUNDWRIGHT_REPLACE_CHECKOUT=1/);
+    assert.match(result.stderr, /holds .* and task #42 belongs to other\/proj/);
+    // The message names the command that works, and nothing destructive.
+    assert.match(result.stderr, /Start a fresh session instead/);
+    assert.doesNotMatch(result.stderr, /REPLACE_CHECKOUT/);
 });
 
 test('a task reference that is not GitHub or not a number is refused', (t) => {

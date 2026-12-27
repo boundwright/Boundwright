@@ -507,13 +507,13 @@ case "$mode" in
                     if [[ -z "$held_repo" ]] || remote_is_repo "$held_repo" "$task_repo"; then
                         : # the same repository, or an empty checkout the clone will fill
                     else
-                        if [[ "${BOUNDWRIGHT_REPLACE_CHECKOUT:-0}" != "1" ]]; then
-                            echo "$pod holds $held_repo, and the task names $task_repo." >&2
-                            echo "A Pod's environment is fixed at creation, so the reference cannot be applied here." >&2
-                            echo "Start a fresh instance (omit INSTANCE), or pass BOUNDWRIGHT_REPLACE_CHECKOUT=1" >&2
-                            echo "to replace the checkout and lose any uncommitted work in it." >&2
-                            exit 5
-                        fi
+                        # Refused, never replaced: a Pod's environment is fixed at creation, and its
+                        # checkout is not ours to delete. A fresh instance is one command away.
+                        echo "$pod holds $held_repo, and task #$number belongs to $task_repo." >&2
+                        echo "A Pod cannot be re-pointed at another repository, and its checkout is never" >&2
+                        echo "deleted. Start a fresh session instead — omit INSTANCE:" >&2
+                        echo "  $0 $mode $reference" >&2
+                        exit 5
                     fi
                     apply_interactive
                     ;;

@@ -211,15 +211,31 @@ unresolved_findings() {
 review_scope_problem() {
     local pr_json="$1" prev_sha="$2" base_sha="$3"
 
-    # 1. The target branch may have changed since the review. REST's review objects carry no base field,
-    #    so the branch a review targeted is not directly readable; the timeline is where a retarget is
-    #    recorded, as a `base_ref_changed` event. A retarget after the review means a different change.
-    local current_base retargeted
+    # 1. The base branch may have changed since the review. REST's review objects carry no base field, so the
+    #    branch a review was submitted against is not readable from them; a change of base is recorded on the
+    #    issue timeline as `base_ref_changed`. Only a change *after* this account's previous review makes that
+    #    review describe a different change — an earlier one is history the review already saw, and counting it
+    #    would force a full review on every pull request whose base ever moved.
+    #
+    #    Two conservative rules: the timeline is paged, so a change older than the first page must still be
+    #    found; and when GitHub will not answer, the reason is stated and the caller falls back to a full
+    #    review rather than assuming the scope is unchanged.
+    local current_base reviewed_at base_changed_at
     current_base="$(jq -r '.baseRefName // empty' "$pr_json" 2>/dev/null || true)"
-    retargeted="$(gh api "repos/{owner}/{repo}/issues/$number/timeline?per_page=100" 2>/dev/null |
-        jq -r '[ .[] | select(.event == "base_ref_changed") | .created_at ] | last // empty' 2>/dev/null || true)"
-    if [[ -n "$retargeted" && -n "$current_base" ]]; then
-        echo "the pull request was retargeted to \`$current_base\` at $retargeted, after the previous review"
+    reviewed_at="$(cut -f3 <<<"${previous:-}" 2>/dev/null || true)"
+
+    local timeline
+    if ! timeline="$(gh api --paginate "repos/{owner}/{repo}/issues/$number/timeline?per_page=100" 2>/dev/null)"; then
+        echo "the timeline could not be read, so a base change since the review cannot be ruled out"
+        return 0
+    fi
+
+    # The latest base change, compared as an instant against the review's submission time. Both are ISO-8601
+    # with `Z`, so a string comparison orders them correctly and needs no date parsing.
+    base_changed_at="$(jq -rs '[ .[][] | select(.event == "base_ref_changed") | .created_at ] | last // empty' \
+        <<<"$timeline" 2>/dev/null || true)"
+    if [[ -n "$base_changed_at" && -n "$reviewed_at" && "$base_changed_at" > "$reviewed_at" ]]; then
+        echo "the base branch became \`$current_base\` at $base_changed_at, after the previous review at $reviewed_at"
         return 0
     fi
 
