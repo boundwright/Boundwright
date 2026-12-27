@@ -264,12 +264,11 @@ echo "────────────────────────�
 
 # The prompt addendum must exist even when task preparation fails, so the session never runs with an
 # empty instruction set while the reason sits in a log nobody reads.
-context_args=(--role "$TASK_ROLE" --root "$state")
 if (( has_image_notes == 0 )); then
     echo "note: no container notes in the agent directory; adding the fallback limits paragraph" >&2
-    context_args+=(--with-limits)
 fi
-"$here/pi-context.sh" "${context_args[@]}" >/dev/null
+# Always writes prompt/limits.md. Whether Pi receives it is decided below, from what the image carries.
+"$here/pi-context.sh" --role "$TASK_ROLE" --root "$state" >/dev/null
 
 task_args=(--role "$TASK_ROLE" --number "$TASK_NUMBER" --out "$state")
 [[ "${TASK_FULL:-0}" == 1 ]] && task_args+=(--full)
@@ -286,7 +285,8 @@ if [[ -n "$prepared" ]]; then
 fi
 
 pi_args=(--no-approve --append-system-prompt "$state/prompt/shared.md")
-if [[ -f "$state/prompt/limits.md" ]]; then
+# `limits.md` exists on every run; it is passed only when the image does not already load the same facts.
+if (( has_image_notes == 0 )); then
     pi_args+=(--append-system-prompt "$state/prompt/limits.md")
 fi
 pi_args+=(--append-system-prompt "$state/prompt/role.md" --session-dir "$state/sessions" --name "$key")

@@ -525,12 +525,15 @@ case "$mode" in
             apply_interactive
         fi
         ensure_container_notes
-        tar -C "$dir" -cf - start.sh check.sh pi-context.sh pi-task.sh task-session.sh \
+        # `prompts/` rides along: `pi-context.sh` copies from it, and a prompt left behind on the host
+        # would make the session start with no instructions at all.
+        tar -C "$dir" -cf - start.sh check.sh pi-context.sh pi-task.sh task-session.sh prompts \
             | kube exec -i "$pod" -- tar -C /tmp -xf - || {
                 echo "copying the task helpers into the pod failed" >&2
                 exit 1
             }
         kube exec "$pod" -- chmod 700 /tmp/start.sh /tmp/check.sh /tmp/pi-context.sh /tmp/pi-task.sh /tmp/task-session.sh
+        kube exec "$pod" -- chmod -R a+rX /tmp/prompts
         # One stable name for the container's validation, available in every mode — `chat` included. It is a
         # link, so a helper edit on the host takes effect on the next start without an image rebuild.
         kube exec "$pod" -- sh -c 'mkdir -p /usr/local/bin 2>/dev/null; ln -sf /tmp/check.sh /usr/local/bin/bw-check 2>/dev/null ||

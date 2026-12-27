@@ -235,6 +235,30 @@ test('the entrypoint installs the notes into the generated agent directory as AG
     assert.match(entrypoint, /cp \/opt\/boundwright\/container-notes\.md "\$agent_dir\/AGENTS\.md"/);
 });
 
+test('the prompt text lives in prompts/, and the script copies it unchanged', (t) => {
+    // The refactor's guarantee: a prompt is a file someone edits, and the script's only job is to copy it.
+    // If the script ever grows its own copy of the text again, this fails.
+    const box = sandbox(t);
+    for (const role of ['developer', 'reviewer']) {
+        const root = path.join(box.root, role);
+        assert.equal(run(box, script('pi-context.sh'), ['--role', role, '--root', root]).status, 0);
+
+        const source = path.join(example, 'prompts');
+        assert.equal(fs.readFileSync(path.join(root, 'prompt', 'shared.md'), 'utf8'),
+            fs.readFileSync(path.join(source, 'shared.md'), 'utf8'), 'shared.md is not copied verbatim');
+        assert.equal(fs.readFileSync(path.join(root, 'prompt', 'role.md'), 'utf8'),
+            fs.readFileSync(path.join(source, 'roles', `${role}.md`), 'utf8'), `${role}.md is not copied verbatim`);
+        // Always written, whether or not the caller passes it to Pi.
+        assert.equal(fs.readFileSync(path.join(root, 'prompt', 'limits.md'), 'utf8'),
+            fs.readFileSync(path.join(source, 'limits.md'), 'utf8'), 'limits.md is not copied verbatim');
+    }
+
+    // And no prompt text is left embedded in the script.
+    const shell = fs.readFileSync(script('pi-context.sh'), 'utf8');
+    assert.doesNotMatch(shell, /^## This session$/m, 'a prompt section is still embedded in the script');
+    assert.doesNotMatch(shell, /^## Your role:/m, 'a role section is still embedded in the script');
+});
+
 test('a role prompt is generated into a directory only its owner can read', (t) => {
     const box = sandbox(t);
     const root = path.join(box.root, 'private');
@@ -546,7 +570,7 @@ test('a session appends its role prompt, keeps Pi own prompt, and writes nothing
     const argv = fs.readFileSync(box.recorder, 'utf8').split('\n').filter(Boolean);
     assert.equal(argv[0], '--no-approve', 'project resources must stay untrusted');
     // No agent directory in the sandbox means no image note, so the fallback limits paragraph is the third
-    // append. With the note present it is two — asserted separately below.
+    // append. `pi-context.sh` writes limits.md either way; the caller decides whether Pi receives it.
     assert.equal(argv.filter((a) => a === '--append-system-prompt').length, 3);
     assert.equal(argv.includes('--system-prompt'), false, 'the append mechanism must not replace Pi prompt');
     assert.ok(argv.includes('--session-dir'));
@@ -602,6 +626,8 @@ test('the pod layout starts a session with no repository: helpers in /tmp, empty
         fs.copyFileSync(script(name), path.join(helpers, name));
         fs.chmodSync(path.join(helpers, name), 0o755);
     }
+    // `prompts/` ships beside the helpers in the pod, so it must be beside them here too.
+    fs.cpSync(path.join(example, 'prompts'), path.join(helpers, 'prompts'), { recursive: true });
 
     // A workspace that is deliberately not a checkout. `sandbox()` runs `git init` on `box.workspace`, so
     // reusing it would take the repository branch and never reach the path this test is named for.

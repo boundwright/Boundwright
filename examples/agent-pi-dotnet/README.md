@@ -14,7 +14,8 @@ reserves for a runnable recipe.
 | `pod.yaml` | The Pod. `args` is the container command. |
 | `start.sh` | Applies it and enters a mode; supports multiple instances and the task modes. |
 | `task-session.sh` | One prepared Pi session: role prompt, task file, fresh or resumed session. |
-| `pi-context.sh` | Writes the system-prompt addendum — shared limits, then one role. |
+| `pi-context.sh` | Copies the system-prompt addendum into the session: shared, one role, and the limits fallback. |
+| `prompts/` | The prompt text: `shared.md`, `limits.md`, and `roles/{developer,reviewer}.md`. Edit these. |
 | `pi-task.sh` | Fetches the task's fields with `gh --json`, bounded, outside the checkout. |
 | `check.sh` | Runs the validation this container can do; one line per step, logs outside the tree. |
 | `usage-report.sh` | Token, tool-call, and compaction totals from Pi's own session files. |
@@ -177,11 +178,14 @@ Three things, deterministically, so the first model turn is already about the wo
    single `task.md`. It does **not** preload the diff, the specification, or the commit history: those
    cost the most and are the most often wasted. Truncation is marked in the file, with the path to the
    full text.
-3. **Writes the role prompt.** `pi-context.sh` writes two short files into a `0700` directory:
-   what this session should know that the checkout does not say (~270 tokens), then one role's
-   instructions (~430). They reach Pi through `--append-system-prompt <path>`, so Pi's own system
-   prompt, its tool guidance, and `AGENTS.md` through context-file discovery all remain — the addendum
-   replaces nothing.
+3. **Writes the role prompt.** `pi-context.sh` copies the text from `prompts/` into a `0700`
+   directory: `shared.md` (what this session should know that the checkout does not say, ~680 tokens),
+   `roles/<role>.md` (~440), and `limits.md`. The text lives in files you can read, diff, and
+   spell-check on their own — the script only copies, so a prompt edit never means editing shell.
+   `limits.md` is always written; `task-session.sh` decides whether Pi receives it, which it does only
+   when the image does not already carry the same facts. They reach Pi through
+   `--append-system-prompt <path>`, so Pi's own system prompt, its tool guidance, and `AGENTS.md`
+   through context-file discovery all remain — the addendum replaces nothing.
 
    The container's **limits** — no Docker daemon, no PostgreSQL — are not in that prompt. They belong
    to the image, in [images/agent-pi/container-notes.md](../../images/agent-pi/container-notes.md),
