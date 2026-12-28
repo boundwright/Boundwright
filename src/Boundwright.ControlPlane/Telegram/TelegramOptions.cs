@@ -211,7 +211,7 @@ public sealed class TelegramOptions
         return usable;
     }
 
-    private bool ValidateChatId(
+    private static bool ValidateChatId(
         TelegramChatBindingOptions binding,
         int index,
         List<string> problems)
@@ -226,7 +226,7 @@ public sealed class TelegramOptions
         return false;
     }
 
-    private bool ValidateProjectId(
+    private static bool ValidateProjectId(
         TelegramChatBindingOptions binding,
         int index,
         HashSet<long> configuredProjectIds,
@@ -249,7 +249,7 @@ public sealed class TelegramOptions
         return false;
     }
 
-    private bool ValidatePair(
+    private static bool ValidatePair(
         TelegramChatBindingOptions binding,
         HashSet<(long ChatId, long ProjectId)> pairs,
         List<string> problems)
@@ -266,7 +266,7 @@ public sealed class TelegramOptions
         return false;
     }
 
-    private bool ValidateIdentifier(
+    private static bool ValidateIdentifier(
         string? value,
         string name,
         int index,
