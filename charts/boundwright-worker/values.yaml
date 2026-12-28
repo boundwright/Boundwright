@@ -10,11 +10,11 @@ namespace: boundwright
 image:
   # A digest is the reproducible pin (SEC-08). Leave the tag empty when the digest is set.
   #
-  # The default is the local build `make install` produces, because a published tag does not exist until the image
-  # workflow has run on `main`. A release install sets `image.digest` to the published digest and leaves the tag empty.
-  repository: boundwright/worker
-  digest: ""
-  tag: "local"
+  # This is the immutable Worker image published by the successful image workflow for the current `main` build.
+  # Keep the tag empty whenever a digest is set; a tag is only used for an explicitly local install override.
+  repository: ghcr.io/boundwright/boundwright/worker
+  digest: sha256:2d981c02583f2e0a79f2ee2513d75e8bad9bbf76ccd49f2baaa148a6f67142de
+  tag: ""
   pullPolicy: IfNotPresent
 
 # The Worker is a singleton: its held lease and control surface are process-local, so a Service must not route a
