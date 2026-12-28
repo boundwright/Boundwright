@@ -90,7 +90,7 @@ public sealed class PostgresTelegramIntakeStore(
                 Reason = refused.Reason,
                 OccurredAt = now,
             });
-            db.TelegramUpdates.Add(NewUpdate(request, TelegramUpdateStatus.Terminal, now));
+            db.TelegramUpdates.Add(NewUpdate(request, now));
             await db.SaveChangesAsync(cancellationToken);
             var nextOffset = await AdvanceOffsetAsync(request.BotId, request.UpdateId, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
@@ -100,6 +100,9 @@ public sealed class PostgresTelegramIntakeStore(
 
         if (decision is not TelegramAuthorizationDecision.Authorized allowed)
         {
+            await MarkRetryableAsync(request.BotId, request.UpdateId, cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
             return new TelegramIntakeResult.Unavailable();
         }
 
@@ -132,7 +135,7 @@ public sealed class PostgresTelegramIntakeStore(
             Reason = AuditDecisionReason.CapabilityGranted,
             OccurredAt = now,
         });
-        db.TelegramUpdates.Add(NewUpdate(request, TelegramUpdateStatus.Terminal, now, taskRecord.TaskId));
+        db.TelegramUpdates.Add(NewUpdate(request, now, taskRecord.TaskId));
         await db.SaveChangesAsync(cancellationToken);
         var createdOffset = await AdvanceOffsetAsync(request.BotId, request.UpdateId, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
@@ -273,20 +276,54 @@ public sealed class PostgresTelegramIntakeStore(
             {
                 BotId = botId,
                 NextUpdateId = checked(observedUpdateId + 1),
+                HighestObservedUpdateId = observedUpdateId,
             };
             db.TelegramPollerOffsets.Add(offset);
         }
-        else if (observedUpdateId >= offset.NextUpdateId)
+        else
         {
-            offset.NextUpdateId = checked(observedUpdateId + 1);
+            offset.HighestObservedUpdateId = Math.Max(offset.HighestObservedUpdateId ?? observedUpdateId, observedUpdateId);
+            if (offset.RetryableUpdateId == observedUpdateId)
+            {
+                offset.RetryableUpdateId = null;
+                offset.NextUpdateId = checked(Math.Max(offset.NextUpdateId, offset.HighestObservedUpdateId.Value + 1));
+            }
+            else if (offset.RetryableUpdateId is null && observedUpdateId >= offset.NextUpdateId)
+            {
+                offset.NextUpdateId = checked(observedUpdateId + 1);
+            }
         }
 
         return offset.NextUpdateId;
     }
 
+    private async System.Threading.Tasks.Task MarkRetryableAsync(
+        long botId,
+        long updateId,
+        CancellationToken cancellationToken)
+    {
+        var offset = await db.TelegramPollerOffsets.SingleOrDefaultAsync(
+            value => value.BotId == botId,
+            cancellationToken);
+        if (offset is null)
+        {
+            db.TelegramPollerOffsets.Add(new TelegramPollerOffsetRecord
+            {
+                BotId = botId,
+                NextUpdateId = updateId,
+                RetryableUpdateId = updateId,
+            });
+            return;
+        }
+
+        offset.RetryableUpdateId = offset.RetryableUpdateId is { } retryable
+            ? Math.Min(retryable, updateId)
+            : updateId;
+        offset.NextUpdateId = Math.Min(offset.NextUpdateId, offset.RetryableUpdateId.Value);
+    }
+
     private static TelegramUpdateRecord NewUpdate(
         TelegramIntakeRequest request,
-        TelegramUpdateStatus status,
         DateTimeOffset occurredAt,
         long? taskId = null) => new()
         {
@@ -297,7 +334,6 @@ public sealed class PostgresTelegramIntakeStore(
             PollerGeneration = request.PollerGeneration,
             MessageId = request.MessageId,
             TaskId = taskId,
-            Status = status,
             OccurredAt = occurredAt,
         };
 

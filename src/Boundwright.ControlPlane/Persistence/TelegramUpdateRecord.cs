@@ -1,5 +1,3 @@
-using Boundwright.Contracts.Telegram;
-
 namespace Boundwright.ControlPlane.Persistence;
 
 public sealed class TelegramUpdateRecord
@@ -11,6 +9,5 @@ public sealed class TelegramUpdateRecord
     public long PollerGeneration { get; set; }
     public long? MessageId { get; set; }
     public long? TaskId { get; set; }
-    public TelegramUpdateStatus Status { get; set; }
     public DateTimeOffset OccurredAt { get; set; }
 }

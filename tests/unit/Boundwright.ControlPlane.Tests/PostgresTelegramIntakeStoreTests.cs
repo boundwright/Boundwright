@@ -168,6 +168,36 @@ public sealed class PostgresTelegramIntakeStoreTests(PostgresFixture fixture) : 
     }
 
     [Fact]
+    public async Task A_retryable_update_blocks_a_higher_terminal_update_until_it_is_retried()
+    {
+        await using var db = await fixture.CreateDbContextAsync();
+        var project = await new PostgresProjectStore(db).CreateAsync(
+            NewProject(ActorId, "Telegram project"),
+            CancellationToken.None);
+        var options = ValidOptions(project.ProjectId);
+        var store = CreateStore(db, options);
+        var lease = Assert.IsType<TelegramPollerLeaseResult.Granted>(
+            await store.AcquireLeaseAsync(BotId, "poller-a", CancellationToken.None));
+        var unavailableStore = CreateStore(db, options, new UnavailableAuthorization());
+
+        Assert.IsType<TelegramIntakeResult.Unavailable>(await unavailableStore.ProcessAsync(
+            NewRequest(lease.Generation, 11, "/implement telegram retry"),
+            CancellationToken.None));
+        Assert.Equal(11, await store.GetOffsetAsync(BotId, CancellationToken.None));
+
+        var higher = Assert.IsType<TelegramIntakeResult.Created>(await store.ProcessAsync(
+            NewRequest(lease.Generation, 12, "/implement telegram higher"),
+            CancellationToken.None));
+        Assert.Equal(11, higher.NextOffset);
+
+        var retried = Assert.IsType<TelegramIntakeResult.Created>(await store.ProcessAsync(
+            NewRequest(lease.Generation, 11, "/implement telegram retry"),
+            CancellationToken.None));
+        Assert.Equal(13, retried.NextOffset);
+        Assert.Equal(2, await db.Tasks.CountAsync());
+    }
+
+    [Fact]
     public async Task Concurrent_first_lease_acquisition_grants_exactly_one_poller()
     {
         await using var firstDb = await fixture.CreateDbContextAsync();
@@ -186,15 +216,26 @@ public sealed class PostgresTelegramIntakeStoreTests(PostgresFixture fixture) : 
 
     private static PostgresTelegramIntakeStore CreateStore(
         Persistence.ControlPlaneDbContext db,
-        TelegramOptions options)
+        TelegramOptions options,
+        ITelegramIntakeAuthorization? intakeAuthorization = null)
     {
         var directory = new TelegramDirectory(Options.Create(options));
         return new PostgresTelegramIntakeStore(
             db,
             directory,
-            new TelegramIntakeAuthorization(directory, new PostgresProjectStore(db)),
+            intakeAuthorization ?? new TelegramIntakeAuthorization(directory, new PostgresProjectStore(db)),
             Options.Create(options),
             TimeProvider.System);
+    }
+
+    private sealed class UnavailableAuthorization : ITelegramIntakeAuthorization
+    {
+        public Task<TelegramAuthorizationDecision> AuthorizeAsync(
+            long senderNumericId,
+            long chatId,
+            long projectId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<TelegramAuthorizationDecision>(new TelegramAuthorizationDecision.Unavailable());
     }
 
     private static TelegramIntakeRequest NewRequest(

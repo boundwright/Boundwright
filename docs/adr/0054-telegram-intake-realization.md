@@ -26,18 +26,22 @@ paths and tables and describes intake persistence as outstanding.
   one transaction. Unsupported messages are ignored and write no `telegram_updates` or refusal row,
   but their observed update id advances the durable offset.
 - `NextUpdateId` is computed from observed terminal update ids. A gap does not imply a missing update:
-  observing update 12 advances an offset at 11 to 13. A failed/retryable intake does not write a
-  terminal row and therefore leaves the offset unchanged for a later retry.
+  observing update 12 advances an offset at 11 to 13 when no retryable marker exists. A retryable
+  intake persists `RetryableUpdateId` and leaves `NextUpdateId` at that id; higher terminal updates
+  record `HighestObservedUpdateId` but cannot advance the poller past the marker. Retrying the marked
+  update clears the marker and advances to one past the highest observed terminal id.
 - Lease acquisition takes a PostgreSQL transaction advisory lock keyed by `BotId` before looking up
   the lease row. This closes the missing-row race where two first pollers could both pass a row lock
   and one would otherwise surface an unhandled unique-key exception.
 - Refusal reads remain behind `ITelegramIntakeStore`; endpoint handlers do not inject the persistence
-  context. The refusal decision and update status values are closed Contracts types/constants, and
-  each top-level API type has its own file.
+  context. The refusal decision is a closed Contracts constant, and each top-level API type has its
+  own file.
 
 ## Verification
 
 `PostgresTelegramIntakeStoreTests` covers creation/replay, refusal persistence, stale generation,
-unsupported-message omission, gap-safe offsets, and concurrent first lease acquisition.
+unsupported-message omission, gap-safe offsets, retryable-offset blocking, and concurrent first lease
+acquisition. The unreleased Telegram migration contains the retry marker columns and no dead update
+status column.
 `TelegramIntakeEndpointTests` covers the HTTP lease and creation/replay marker. Configuration and
 authorization tests from ADR-0051 remain part of the acceptance surface.

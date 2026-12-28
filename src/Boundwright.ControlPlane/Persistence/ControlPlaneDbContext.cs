@@ -138,7 +138,6 @@ public sealed class ControlPlaneDbContext(DbContextOptions<ControlPlaneDbContext
         {
             update.ToTable("telegram_updates");
             update.HasKey(x => new { x.BotId, x.UpdateId });
-            update.Property(x => x.Status).HasConversion<string>().HasMaxLength(16);
             update.HasIndex(x => new { x.BotId, x.UpdateId }).IsUnique();
         });
 

@@ -33,7 +33,9 @@ public partial class _20261228100930_TelegramIntake : Migration
             columns: table => new
             {
                 BotId = table.Column<long>(type: "bigint", nullable: false),
-                NextUpdateId = table.Column<long>(type: "bigint", nullable: false)
+                NextUpdateId = table.Column<long>(type: "bigint", nullable: false),
+                HighestObservedUpdateId = table.Column<long>(type: "bigint", nullable: true),
+                RetryableUpdateId = table.Column<long>(type: "bigint", nullable: true)
             },
             constraints: table =>
             {
@@ -72,7 +74,6 @@ public partial class _20261228100930_TelegramIntake : Migration
                 PollerGeneration = table.Column<long>(type: "bigint", nullable: false),
                 MessageId = table.Column<long>(type: "bigint", nullable: true),
                 TaskId = table.Column<long>(type: "bigint", nullable: true),
-                Status = table.Column<string>(type: "character varying(16)", maxLength: 16, nullable: false),
                 OccurredAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
             },
             constraints: table =>

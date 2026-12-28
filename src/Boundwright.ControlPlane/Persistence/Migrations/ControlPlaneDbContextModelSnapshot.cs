@@ -748,6 +748,12 @@ partial class ControlPlaneDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("NextUpdateId")
                     .HasColumnType("bigint");
 
+                b.Property<long?>("HighestObservedUpdateId")
+                    .HasColumnType("bigint");
+
+                b.Property<long?>("RetryableUpdateId")
+                    .HasColumnType("bigint");
+
                 b.HasKey("BotId");
 
                 b.ToTable("telegram_poller_offsets", "control_plane");
@@ -813,11 +819,6 @@ partial class ControlPlaneDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<long>("SenderNumericId")
                     .HasColumnType("bigint");
-
-                b.Property<string>("Status")
-                    .IsRequired()
-                    .HasMaxLength(16)
-                    .HasColumnType("character varying(16)");
 
                 b.Property<long?>("TaskId")
                     .HasColumnType("bigint");
