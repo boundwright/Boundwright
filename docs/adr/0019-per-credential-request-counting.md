@@ -100,7 +100,7 @@ half of the same "what the credential, not the request, decides" rule.
 
 ## Verification
 
-`dotnet test Boundwright.sln`.
+`dotnet test Boundwright.slnx`.
 
 - `PostgresGrantStoreTests.AFinalizingRun_CanSpendRequestsAfterOrdinaryWorkExhaustedTheCap` — spend the
   ordinary cap, assert `RequestLimitReached`, mint the finalization credential, assert its request is

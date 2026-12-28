@@ -1,9 +1,8 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
-using Boundwright.Contracts.Lifecycle;
-using Boundwright.ControlPlaneClients;
 using Boundwright.Worker;
+using Boundwright.Worker.ControlSurface;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -56,7 +55,7 @@ public sealed class AssignedHandoverTests
                 return;
             }
 
-            Assert.Equal(1, controlPlane.Count(HttpMethod.Post, "/v1/workers/worker-a/leases"));
+            Assert.True(controlPlane.SawClaim, "The Worker did not claim through the Worker's own credential.");
 
             await using var surface = await StartWorkerSurfaceAsync(controlPlane, assigned, workerOptions);
 
@@ -95,9 +94,11 @@ public sealed class AssignedHandoverTests
                 await supervisor.StopAsync(CancellationToken.None);
             }
 
-            // The Supervisor reports through the Worker. The fake saw one claim, made by the Worker's loop, and every
-            // forwarded call carries the Worker's credential — there is no second caller and no Supervisor token.
-            Assert.Equal(1, controlPlane.Count(HttpMethod.Post, "/v1/workers/worker-a/leases"));
+            // The Supervisor reports through the Worker. The Worker's loop claimed, every forwarded call carries the
+            // Worker's credential, and nothing claimed as a Supervisor — there is no second caller and no Supervisor
+            // token. The count is not asserted: a one-second poll legitimately claims again once the Supervisor's
+            // report ends the run, so a count made the assertion depend on how fast the machine ran.
+            Assert.True(controlPlane.SawClaim, "The Worker never claimed.");
             Assert.All(controlPlane.Requests, request => Assert.Equal("Bearer worker-secret", request.Authorization));
             Assert.False(controlPlane.SawSupervisorClaim);
         }
@@ -171,7 +172,41 @@ public sealed class AssignedHandoverTests
     {
         private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-        public List<RecordedRequest> Requests { get; } = [];
+        /// <summary>
+        /// Guards <see cref="Requests"/> and <see cref="SawClaim"/>: the Worker loop's requests and the Supervisor's arrive
+        /// on their own background threads, so an unguarded List is a data race, not just an unsynchronised read.
+        /// </summary>
+        private readonly Lock gate = new();
+
+        private readonly List<RecordedRequest> requests = [];
+        private bool sawClaim;
+
+        public List<RecordedRequest> Requests
+        {
+            get
+            {
+                lock (gate)
+                {
+                    return [.. requests];
+                }
+            }
+        }
+
+        /// <summary>
+        /// Whether a claim was answered. Once true it stays true, so the test can wait for the race it is about instead of
+        /// counting: the Worker's one-second poll would otherwise claim again between two reads, and the count a test
+        /// observed depended on how fast the machine ran rather than on how many times the Worker claimed.
+        /// </summary>
+        public bool SawClaim
+        {
+            get
+            {
+                lock (gate)
+                {
+                    return sawClaim;
+                }
+            }
+        }
 
         public bool SawSupervisorClaim =>
             Requests.Any(request =>
@@ -186,10 +221,13 @@ public sealed class AssignedHandoverTests
             CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.AbsolutePath;
-            Requests.Add(new RecordedRequest(
-                request.Method,
-                path,
-                request.Headers.Authorization?.ToString()));
+            lock (gate)
+            {
+                requests.Add(new RecordedRequest(
+                    request.Method,
+                    path,
+                    request.Headers.Authorization?.ToString()));
+            }
 
             if (request.Method == HttpMethod.Put && path == "/v1/workers/worker-a")
             {
@@ -203,6 +241,11 @@ public sealed class AssignedHandoverTests
 
             if (request.Method == HttpMethod.Post && path == "/v1/workers/worker-a/leases")
             {
+                lock (gate)
+                {
+                    sawClaim = true;
+                }
+
                 return Answer(HttpStatusCode.Created, LeaseBody());
             }
 

@@ -26,7 +26,7 @@ explore, so a session that spends its first turns looking for one has spent them
 
 ## When the design is settled
 
-1. Run `dotnet build Boundwright.sln -warnaserror` **and** the narrowest `dotnet test` filter that
+1. Run `dotnet build Boundwright.slnx -warnaserror` **and** the narrowest `dotnet test` filter that
    covers your change, chained with `&&`. Fix what you broke; leave unrelated failures alone.
    In the agent container — no Docker daemon, no PostgreSQL — that pair is
    `./examples/agent-pi-dotnet/check.sh all`, which runs the same build plus the runnable projects,

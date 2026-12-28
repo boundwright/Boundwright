@@ -79,12 +79,19 @@ public sealed class PostgresRunFinishStore(
             return new RunFinishResult.Refused(LeaseFence.Lapsed);
         }
 
-        var fence = leaseRecord.ToDomain().CheckWrite(record.LeaseEpoch, workerId, leaseEpoch, now);
-        if (fence != LeaseFence.Accepted)
+        var lease = leaseRecord.ToDomain();
+
+        // Identity and epoch first, then the repeat question, and only then the write fence. The order is load-bearing:
+        // the first report ends the lease, so a retry arrives on a lease that is no longer live. Checking liveness before
+        // the repeat would answer an idempotent retry with 409, and checking the run's state first would hide whether the
+        // recorded outcome is this report's. Every other path uses CheckWrite, which layers state and liveness in the one
+        // order that suits a live writer.
+        var authority = lease.CheckAuthority(record.LeaseEpoch, workerId, leaseEpoch);
+        if (authority != LeaseFence.Accepted)
         {
             // A partitioned Supervisor must not finish a run it no longer holds, even if its adapter really did exit.
             await transaction.CommitAsync(cancellationToken);
-            return new RunFinishResult.Refused(fence);
+            return new RunFinishResult.Refused(authority);
         }
 
         if (record.State == AgentRunState.Finished)
@@ -96,6 +103,13 @@ public sealed class PostgresRunFinishStore(
             return IsRepeat(record, outcome)
                 ? new RunFinishResult.Recorded(record.State, outcome)
                 : new RunFinishResult.NotFinishable(record.State);
+        }
+
+        var fence = lease.CheckWrite(record.LeaseEpoch, workerId, leaseEpoch, record.State, now);
+        if (fence != LeaseFence.Accepted)
+        {
+            await transaction.CommitAsync(cancellationToken);
+            return new RunFinishResult.Refused(fence);
         }
 
         var run = record.ToDomain();
@@ -153,6 +167,16 @@ public sealed class PostgresRunFinishStore(
                     attemptId = run.AttemptId,
                     scope = "all",
                 });
+        }
+
+        // The run is terminal, so the lease that fenced it grants nothing more. Ending it in this transaction is what
+        // lets the Worker's next heartbeat answer "run finished" instead of accepting a renewal forever: without it the
+        // holder kept the lease, kept polling a run that was over, and did not claim the next run until the lease's own
+        // expiry swept it (#117). EndedAt is the release instant, not ExpiresAt, so the lease-ends metric reports this as
+        // a deliberate stop rather than work that ran out of time (SPEC §16.11).
+        if (leaseRecord.EndedAt is null)
+        {
+            leaseRecord.EndedAt = now;
         }
 
         await db.SaveChangesAsync(cancellationToken);

@@ -107,7 +107,7 @@ longer deadline passes.**
 
 ## Verification
 
-`dotnet test Boundwright.sln`. The fix is proven against real PostgreSQL via Testcontainers, and
+`dotnet test Boundwright.slnx`. The fix is proven against real PostgreSQL via Testcontainers, and
 each test fails when the prune is reverted to releasing at the lease expiry:
 
 - `PostgresGrantStoreTests.ALapsedClaim_KeepsItsReservation_SoALateSettleCharges` — a claim is taken,

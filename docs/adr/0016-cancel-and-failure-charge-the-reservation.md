@@ -103,7 +103,7 @@ return budget.**
 
 ## Verification
 
-`dotnet test Boundwright.sln`. The cancellation and failure directions are proven against real
+`dotnet test Boundwright.slnx`. The cancellation and failure directions are proven against real
 PostgreSQL via Testcontainers:
 
 - `GatewayMeteringTests.ACancelledInFlightRequest_ChargesTheReservationRatherThanReleasingIt` —

@@ -73,6 +73,69 @@ public sealed class RunReconcilerAcceptanceTests(PostgresFixture fixture)
     }
 
     [Fact]
+    public async Task FinishingARun_EndsItsLease_SoTheWorkerStopsPollingIt()
+    {
+        // The live defect this pins: the sweep finished a run and left its lease row open. The Worker's fence judged only
+        // worker, epoch, and liveness, so its heartbeat and command pull kept returning 200 on a run that was over, and it
+        // did not claim the next run until the lease's own expiry swept it an hour later (#117).
+        using var factory = new ControlPlaneFactory(fixture.ConnectionString);
+        using var client = factory.CreateClient();
+
+        var runId = await CreateRunAsync(client, factory.SeedTask());
+        var attemptId = await AttemptIdAsync(runId);
+        var claimedAt = DateTimeOffset.UtcNow;
+        var leaseId = await SeedRunningLeaseAsync(runId, attemptId, claimedAt);
+        await ExpireAsync(runId);
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var store = scope.ServiceProvider.GetRequiredService<IRunReconcilerStore>();
+            await store.ReconcileAsync(DateTimeOffset.UtcNow, 100, CancellationToken.None);
+        }
+
+        await using var db = await fixture.CreateDbContextAsync();
+        var run = await db.AgentRuns.SingleAsync(r => r.RunId == runId);
+        var lease = await db.Leases.SingleAsync(l => l.LeaseId == leaseId);
+
+        Assert.Equal(AgentRunState.Finished, run.State);
+        Assert.NotNull(lease.EndedAt);
+
+        // A release instant, not the expiry: the lease ends because the run ended, so the counter reports a deliberate
+        // stop rather than work that ran out of time (SPEC §16.11).
+        Assert.NotEqual(lease.ExpiresAt, lease.EndedAt);
+    }
+
+    /// <summary>Puts the run in <c>Running</c> under a live lease, as a claim and the Supervisor's report would.</summary>
+    private async Task<long> SeedRunningLeaseAsync(long runId, string attemptId, DateTimeOffset now)
+    {
+        await using var db = await fixture.CreateDbContextAsync();
+
+        var run = await db.AgentRuns.SingleAsync(r => r.RunId == runId);
+        run.State = AgentRunState.Running;
+        run.LeaseEpoch = 1;
+
+        var lease = new LeaseRecord
+        {
+            RunId = runId,
+            AttemptId = attemptId,
+            WorkerId = "worker-local",
+            LeaseEpoch = 1,
+            HeartbeatAt = now,
+            ExpiresAt = now.AddHours(1),
+        };
+        db.Leases.Add(lease);
+        await db.SaveChangesAsync();
+
+        return lease.LeaseId;
+    }
+
+    private async Task<string> AttemptIdAsync(long runId)
+    {
+        await using var db = await fixture.CreateDbContextAsync();
+        return (await db.AgentRuns.SingleAsync(r => r.RunId == runId)).AttemptId;
+    }
+
+    [Fact]
     public async Task TheSweep_DoesNotHoldTheRunLock_AcrossTheGatewayCall()
     {
         var runId = Random.Shared.NextInt64(1, long.MaxValue);

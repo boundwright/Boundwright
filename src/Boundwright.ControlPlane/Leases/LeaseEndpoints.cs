@@ -121,6 +121,9 @@ public static class LeaseEndpoints
             LeaseFence.WrongWorker => Refused(leaseId, LeaseFence.WrongWorker),
             LeaseFence.StaleEpoch => Refused(leaseId, LeaseFence.StaleEpoch),
             LeaseFence.Lapsed => Refused(leaseId, LeaseFence.Lapsed),
+            // The run is terminal, so the lease fences nothing more. Distinct from Lapsed in the reason, because a worker
+            // that logged every refusal as "lapsed" would report a deliberate finish as work that timed out (#117).
+            LeaseFence.RunFinished => Refused(leaseId, LeaseFence.RunFinished),
             var fence => throw new InvalidOperationException($"Unhandled fence {fence}."),
         };
     }
@@ -184,6 +187,7 @@ public static class LeaseEndpoints
                 LeaseFence.WrongWorker => $"Lease '{leaseId}' is held by another worker.",
                 LeaseFence.StaleEpoch => $"The presented epoch is not the current fencing epoch of lease '{leaseId}'; a later holder has superseded this worker.",
                 LeaseFence.Lapsed => $"Lease '{leaseId}' has lapsed or ended and cannot be renewed.",
+                LeaseFence.RunFinished => $"Lease '{leaseId}' belongs to a run that has finished, so it grants nothing more.",
                 _ => throw new InvalidOperationException($"Unhandled fence {fence}."),
             },
             statusCode: StatusCodes.Status409Conflict,

@@ -97,7 +97,7 @@ between beats fails closed rather than running.
 
 ## Verification
 
-`dotnet test Boundwright.sln`. The two directions are proven in `PostgresGrantStoreTests` against real
+`dotnet test Boundwright.slnx`. The two directions are proven in `PostgresGrantStoreTests` against real
 PostgreSQL via Testcontainers:
 
 - `AClaimWhoseOwnerDied_IsRecoveredOnceItsLeaseExpires` — a claim taken and never released still

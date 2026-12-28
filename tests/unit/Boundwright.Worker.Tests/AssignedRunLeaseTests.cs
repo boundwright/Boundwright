@@ -1,4 +1,5 @@
 using Boundwright.Contracts.Lifecycle;
+using Boundwright.Worker.ControlSurface;
 
 namespace Boundwright.Worker.Tests;
 

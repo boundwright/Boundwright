@@ -1,4 +1,6 @@
 using Boundwright.Contracts.Lifecycle;
+using Boundwright.Worker.ControlPlane;
+using Boundwright.Worker.Workspace;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Boundwright.Worker.Tests;
@@ -249,14 +251,19 @@ public sealed class WorkspaceReconcilerTests
         // Two queued stops each need 400 ms against a 500 ms pass budget: the first completes, the second is
         // cancelled at the boundary and stays queued, so the pass cannot overshoot by a whole StopTimeout. The count
         // bound must be above one, otherwise it alone ends the pass and the budget is never reached.
-        var cluster = new FakeWorkspaceCluster { StopDelay = TimeSpan.FromMilliseconds(400) };
+        //
+        // 400 of 500 left only 100 ms of slack, which a shared CI runner spent on its own scheduling: the first stop
+        // overran the budget and nothing completed, so the test failed on CI while passing in a loop locally. 300 of
+        // 600 leaves the same margin over one stop's delay with 200 ms of headroom, and one stop still fits while two
+        // cannot — the property the test is about, not the runner's speed.
+        var cluster = new FakeWorkspaceCluster { StopDelay = TimeSpan.FromMilliseconds(300) };
         cluster.StopFailures.Enqueue(new TimeoutException("first"));
         cluster.StopFailures.Enqueue(new TimeoutException("second"));
         var controlPlane = new FakeWorkspaceControlPlaneClient();
         var reconciler = CreateReconciler(
             cluster,
             controlPlane,
-            TimeSpan.FromMilliseconds(500),
+            TimeSpan.FromMilliseconds(600),
             maxCleanupPerPass: 10);
 
         await reconciler.StopAsync(Lease(epoch: 1), CancellationToken.None);

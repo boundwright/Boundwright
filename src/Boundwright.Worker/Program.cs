@@ -2,6 +2,10 @@ using System.Text;
 using Boundwright.ControlPlaneClients;
 using Boundwright.Shared;
 using Boundwright.Worker;
+using Boundwright.Worker.ControlPlane;
+using Boundwright.Worker.ControlSurface;
+using Boundwright.Worker.Workspace;
+using Boundwright.Worker.Workspace.Cluster;
 using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);

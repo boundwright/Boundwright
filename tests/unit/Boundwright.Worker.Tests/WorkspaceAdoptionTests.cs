@@ -1,3 +1,5 @@
+using Boundwright.Worker.Workspace;
+
 namespace Boundwright.Worker.Tests;
 
 /// <summary>

@@ -151,6 +151,31 @@ public sealed class PostgresRunReconcilerStore(
     }
 
     /// <summary>
+    /// Ends the run's live lease when this pass made the run terminal.
+    /// </summary>
+    /// <remarks>
+    /// A finished run is one no lease may keep fencing. Ending the lease in the same transaction as the terminal write is
+    /// what makes the Worker's next heartbeat answer "run finished" instead of renewing a hold on a run that is over;
+    /// without it the Worker kept polling until the lease's own expiry, an hour later (#117). <c>EndedAt</c> is the release
+    /// instant, so the lease-ends counter reports a deliberate stop rather than work that ran out of time (SPEC §16.11).
+    /// The run row is already locked by the caller, which is the run-then-lease order every other operation uses.
+    /// </remarks>
+    private async Task EndLeaseIfFinishedAsync(AgentRun run, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (run.State != AgentRunState.Finished)
+        {
+            return;
+        }
+
+        var lease = await db.Leases
+            .FirstOrDefaultAsync(l => l.RunId == run.RunId && l.EndedAt == null, cancellationToken);
+        if (lease is not null)
+        {
+            lease.EndedAt = now;
+        }
+    }
+
+    /// <summary>
     /// What one run's transaction produced: whether it changed the run, and whether a credential is still
     /// recorded for an attempt that may no longer use one — the info the revoke after the commit needs.
     /// </summary>
@@ -217,6 +242,8 @@ public sealed class PostgresRunReconcilerStore(
         }
 
         Save(record, run);
+
+        await EndLeaseIfFinishedAsync(run, now, cancellationToken);
 
         try
         {

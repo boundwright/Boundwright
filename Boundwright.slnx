@@ -1,0 +1,28 @@
+<Solution>
+  <Configurations>
+    <Platform Name="Any CPU" />
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Folder Name="/src/">
+    <Project Path="src/Boundwright.Contracts/Boundwright.Contracts.csproj" />
+    <Project Path="src/Boundwright.ControlPlane/Boundwright.ControlPlane.csproj" />
+    <Project Path="src/Boundwright.Integrations/Boundwright.Integrations.csproj" />
+    <Project Path="src/Boundwright.LlmGateway/Boundwright.LlmGateway.csproj" />
+    <Project Path="src/Boundwright.Worker/Boundwright.Worker.csproj" />
+    <Project Path="src/Boundwright.Workspace.Api/Boundwright.Workspace.Api.csproj" />
+    <Project Path="src/Boundwright.Workspace.Cli/Boundwright.Workspace.Cli.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/unit/Boundwright.Contracts.Tests/Boundwright.Contracts.Tests.csproj" />
+    <Project Path="tests/unit/Boundwright.ControlPlane.Tests/Boundwright.ControlPlane.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tests/unit/">
+    <Project Path="tests/unit/Boundwright.Integrations.Tests/Boundwright.Integrations.Tests.csproj" />
+    <Project Path="tests/unit/Boundwright.LlmGateway.Tests/Boundwright.LlmGateway.Tests.csproj" />
+    <Project Path="tests/unit/Boundwright.Supervisor.Tests/Boundwright.Supervisor.Tests.csproj" />
+    <Project Path="tests/unit/Boundwright.Worker.Tests/Boundwright.Worker.Tests.csproj" />
+  </Folder>
+  <Project Path="src/Boundwright.ControlPlaneClients/Boundwright.ControlPlaneClients.csproj" />
+  <Project Path="src/Boundwright.Supervisor/Boundwright.Supervisor.csproj" />
+</Solution>

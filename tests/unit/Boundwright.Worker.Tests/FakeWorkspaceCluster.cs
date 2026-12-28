@@ -1,4 +1,5 @@
-using k8s.Models;
+using Boundwright.Worker.Workspace;
+using Boundwright.Worker.Workspace.Cluster;
 
 namespace Boundwright.Worker.Tests;
 

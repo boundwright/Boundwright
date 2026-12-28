@@ -178,7 +178,7 @@ public sealed class BridgeProcess : IAsyncDisposable
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
         while (directory is not null)
         {
-            if (File.Exists(Path.Combine(directory.FullName, "Boundwright.sln")))
+            if (File.Exists(Path.Combine(directory.FullName, "Boundwright.slnx")))
             {
                 return directory.FullName;
             }

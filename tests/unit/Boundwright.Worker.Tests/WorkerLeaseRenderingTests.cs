@@ -1,5 +1,3 @@
-using Boundwright.ControlPlaneClients;
-
 namespace Boundwright.Worker.Tests;
 
 /// <summary>

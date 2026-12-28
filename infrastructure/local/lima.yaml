@@ -103,6 +103,13 @@ provision:
       # Load with: sudo nft -f /etc/nftables.d/boundwright-egress.nft
       # Persisted by the nftables systemd service (see local-macos-k3s.md §9.1).
 
+      # Delete before declaring, so reloading is the same as the first load. `nft -f` merges a table declaration into an
+      # existing one, so a second load of a ruleset that only adds rules appends them — and the old `drop` still matched first,
+      # which made a reloaded allowlist silently narrower than the file. This was the observed symptom: the added host rule was
+      # present in `nft list` and traffic was still dropped.
+      add table inet forge_egress
+      delete table inet forge_egress
+
       table inet forge_egress {
         chain workload_egress {
           type filter hook forward priority filter - 10; policy accept;
@@ -122,6 +129,23 @@ provision:
 
           # The node's own address, for kubelet and local-path interactions.
           ip saddr 10.42.0.0/16 ip daddr 192.168.5.15 counter accept
+
+          # The egress proxy, and only the proxy, may leave for the internet on 443. Without this rule the proxy resolves an
+          # approved name and then has its own SYN to the resolved address dropped here, so an attempt sees a Squid 503 and the
+          # cause is a firewall counter, not a policy decision (observed as SRC=<proxy pod> DST=140.82.121.3:443, #117).
+          #
+          # This is not a hole for every workload: it is scoped to the proxy's namespace, and inside that namespace the
+          # chart's NetworkPolicy admits only the proxy's label. The name allowlist in squid.conf is what narrows the
+          # destinations further. docs/egress-profiles.md §2, SPEC §9.1.
+          ip saddr 10.42.0.0/16 oifname "eth0" ip daddr != 10.0.0.0/8 ip daddr != 172.16.0.0/12 ip daddr != 192.168.0.0/16 ip daddr != 169.254.0.0/16 tcp dport 443 ct state new counter log prefix "FORGE-PROXY-ALLOW " level info accept
+
+          # The host, on the two ports the local install puts there. `make dev-stack` runs PostgreSQL, the Control Plane, and
+          # the LLM Gateway on the Mac, so the Worker reaches the Control Plane and an attempt reaches the Gateway through the
+          # host gateway — the SPEC §6.2 off-cluster exception. Without this rule the Worker registers against nothing and
+          # retries forever, which reads as an outage rather than the omitted rule it is. Two ports, both fixed by the install,
+          # so this is not a general opening to the host: the ports are named, and nothing else on the host is reachable.
+          # A non-default CONTROL_PLANE_PORT or GATEWAY_PORT needs this line edited (scripts/local/install.sh warns when it is).
+          ip saddr 10.42.0.0/16 ip daddr 192.168.5.2 tcp dport { 5031, 5249 } counter accept
 
           # Anything else a workload originates is denied, logged at a bounded rate so a
           # retrying workload cannot flood the kernel log.

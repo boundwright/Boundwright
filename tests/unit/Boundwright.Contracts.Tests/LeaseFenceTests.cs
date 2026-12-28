@@ -22,6 +22,41 @@ public sealed class LeaseFenceTests
     };
 
     [Fact]
+    public void AFinishedRunIsNeverWritable_WhateverTheLeaseRowSays()
+    {
+        // The live defect this pins: finishing a run — by report, by deadline, or by Kill — left its lease row open, and
+        // the fence judged only worker, epoch, and liveness. Every heartbeat and command pull therefore kept succeeding
+        // on a run that was over, so the Worker never released the hold and never claimed the next run until the lease's
+        // one-hour expiry swept it (#117).
+        var lease = CreateLease();
+
+        Assert.Equal(LeaseFence.RunFinished, lease.CheckWrite(3, "worker-a", 3, AgentRunState.Finished, Now));
+    }
+
+    [Fact]
+    public void OwnershipAndEpoch_StillOutrankTheFinishedAnswer()
+    {
+        // A different worker must learn nothing about the run, and a stale epoch is superseded regardless of why the
+        // caller is asking, so the finished check cannot become a way to skip those two.
+        var lease = CreateLease();
+
+        Assert.Equal(LeaseFence.WrongWorker, lease.CheckWrite(3, "worker-b", 3, AgentRunState.Finished, Now));
+        Assert.Equal(LeaseFence.StaleEpoch, lease.CheckWrite(4, "worker-a", 3, AgentRunState.Finished, Now));
+    }
+
+    [Fact]
+    public void AFinishedRunIsFinished_EvenWhenTheLeaseHasAlsoLapsed()
+    {
+        // The two are different events and the metric distinguishes them, so a finished run reports RunFinished whether or
+        // not the lease has expired: the run ended on purpose, and a caller that collapsed the two would log a deliberate
+        // stop as work that timed out (SPEC §16.11).
+        var lease = CreateLease(expiresAt: Now.AddSeconds(-1));
+
+        Assert.Equal(LeaseFence.RunFinished, lease.CheckWrite(3, "worker-a", 3, AgentRunState.Finished, Now));
+        Assert.Equal(LeaseFence.Lapsed, lease.CheckWrite(3, "worker-a", 3, AgentRunState.Running, Now));
+    }
+
+    [Fact]
     public void TheOwnerAtTheCurrentEpoch_MayWrite()
     {
         var lease = CreateLease();

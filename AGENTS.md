@@ -129,9 +129,9 @@ read over a durable table and that one allowlist serves both surfaces is
 ## Build and test
 
 ```bash
-dotnet build Boundwright.sln -warnaserror
-dotnet test Boundwright.sln
-dotnet format Boundwright.sln --verify-no-changes
+dotnet build Boundwright.slnx -warnaserror
+dotnet test Boundwright.slnx
+dotnet format Boundwright.slnx --verify-no-changes
 ```
 
 All three must be clean before you call work done. Build output goes to `artifacts/`.

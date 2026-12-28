@@ -81,7 +81,7 @@ control-surface capability in `Supervisor:ControlSurface:CapabilityFile`.
 
 ## Verification
 
-`./scripts/m0/verify-supervisor-image.sh`, and `dotnet test Boundwright.sln`, with these failing without the change:
+`./scripts/m0/verify-supervisor-image.sh`, and `dotnet test Boundwright.slnx`, with these failing without the change:
 
 - The Supervisor image runs as uid 10001, contains no key material or `auth.json`, and the same scan finds a planted
   canary, so a clean result means something.

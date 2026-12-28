@@ -118,7 +118,7 @@ says the caller is. That is a PoC boundary, not a solved authentication story.
 
 ## Verification
 
-`dotnet test Boundwright.sln`. Against real PostgreSQL through Testcontainers:
+`dotnet test Boundwright.slnx`. Against real PostgreSQL through Testcontainers:
 
 - `Claim_MovesPendingToStarting_AdvancesTheEpoch_AndWritesOneEvent` — one transaction produces
   the lease, the transition, the epoch, and the event.

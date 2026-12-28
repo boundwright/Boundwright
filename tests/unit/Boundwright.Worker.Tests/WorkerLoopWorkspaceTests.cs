@@ -1,3 +1,5 @@
+using Boundwright.Worker.ControlSurface;
+using Boundwright.Worker.Workspace;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Boundwright.Worker.Tests;
@@ -79,7 +81,9 @@ public sealed class WorkerLoopWorkspaceTests
     }
 
     private static WorkerLease Lease(long epoch = 1) =>
-        new(1, 1, epoch, Now.AddSeconds(60), AttemptId: "attempt-1", TaskId: 1, RequirementsRevision: 1, Deadline: Now.AddMinutes(90));
+        new(1, 1, epoch, Now.AddSeconds(60), AttemptId: "attempt-1", TaskId: 1, RequirementsRevision: 1,
+            RepositoryUrl: "https://github.com/boundwright/boundwright.git", Branch: "main",
+            Instruction: "do the work", Deadline: Now.AddMinutes(90));
 
     private static async Task RunUntilAsync(WorkerLoop loop, Func<bool> until)
     {
@@ -132,6 +136,7 @@ public sealed class WorkerLoopWorkspaceTests
         {
             Enabled = true,
             Image = "ghcr.io/boundwright/boundwright/agent-pi-dotnet@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            Model = "deepseek-v4.1-flash:cloud",
         };
         var assigned = new AssignedRunLease();
         var loop = CreateLoop(leases, CreateReconciler(cluster, controlPlane, agent), out _, assignedRun: assigned);
@@ -168,6 +173,7 @@ public sealed class WorkerLoopWorkspaceTests
         {
             Enabled = true,
             Image = "ghcr.io/boundwright/boundwright/agent-pi-dotnet@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            Model = "deepseek-v4.1-flash:cloud",
         };
         var loop = CreateLoop(leases, CreateReconciler(cluster, controlPlane, agent), out _);
 

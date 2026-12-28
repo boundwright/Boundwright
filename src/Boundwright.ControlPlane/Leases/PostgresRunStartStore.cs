@@ -75,7 +75,7 @@ public sealed class PostgresRunStartStore(
             return new RunStartResult.Refused(LeaseFence.Lapsed);
         }
 
-        var fence = leaseRecord.ToDomain().CheckWrite(record.LeaseEpoch, workerId, leaseEpoch, now);
+        var fence = leaseRecord.ToDomain().CheckWrite(record.LeaseEpoch, workerId, leaseEpoch, record.State, now);
         if (fence != LeaseFence.Accepted)
         {
             // A partitioned Survivor must not move a run it no longer holds, and a lapsed lease is already

@@ -1,6 +1,9 @@
 using Boundwright.Contracts.Lifecycle;
 using Boundwright.Contracts.Runtime;
 using Boundwright.ControlPlaneClients;
+using Boundwright.Worker.ControlPlane;
+using Boundwright.Worker.ControlSurface;
+using Boundwright.Worker.Workspace;
 
 namespace Boundwright.Worker;
 

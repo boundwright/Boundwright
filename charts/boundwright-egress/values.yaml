@@ -61,6 +61,12 @@ compiledAcls:
   # ConfigMap holding that profile's compiled ACL. Mounted optionally: absent is safe.
   configMapName: boundwright-egress-acls
   mountPath: /etc/squid/acl.d
+  # A compiled ACL rendered from these values, for an install that does not run the profile reconciler yet. Empty
+  # leaves the base `http_access deny all` standing, which is the installed default. Listing a profile here is the
+  # reviewable way to open the destinations deploy/egress-profiles/<profile>.yaml names, without hand-editing a live
+  # ConfigMap; remove the list once the reconciler compiles profiles itself.
+  allowedDomains: []
+  allowedPorts: [443]
 
 # The proxy's own egress is the deliberate exception in this chart: it is the one
 # workload that must reach the internet. Keep it narrow — the proxy needs DNS to resolve
@@ -71,6 +77,12 @@ egress:
   # reconciler/Worker chart adds the attempt peers it owns.
   clientNamespaces:
     - platform
+  # Labels that select the attempt namespaces the Worker creates. An attempt namespace exists only after a claim, so it
+  # cannot be named here in advance; the Worker labels every one `app.kubernetes.io/name=boundwright-workspace`, which is
+  # the value selected below. Without it the proxy admits only `platform`, and an attempt's HTTPS_PROXY points at a
+  # Service it is not allowed to reach — the failure observed on the local install (#117).
+  clientNamespaceSelectors:
+    - app.kubernetes.io/name: boundwright-workspace
   # Cluster DNS. Without an egress rule for it the platform namespace's default-deny
   # leaves the proxy unable to resolve anything, including approved hosts.
   dns:

@@ -105,7 +105,7 @@ inter-host path is the worker's outbound control connection" does not allow. The
 
 ## Verification
 
-`dotnet test Boundwright.sln`, and `make gateway-chart-check` through
+`dotnet test Boundwright.slnx`, and `make gateway-chart-check` through
 [verify-gateway-chart.sh](../../scripts/gateway/verify-gateway-chart.sh):
 
 - `WorkspaceTemplateTests.AnEnabledWorkspaceWithoutAGatewayPeer_IsRefusedAtStartup` and

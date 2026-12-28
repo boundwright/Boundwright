@@ -8,7 +8,7 @@
       "command": "dotnet",
       "args": [
         "build",
-        "${workspaceFolder}/Boundwright.sln",
+        "${workspaceFolder}/Boundwright.slnx",
         "-warnaserror",
         "/property:GenerateFullPaths=true",
         "/consoleloggerparameters:NoSummary"
@@ -26,7 +26,7 @@
       "command": "dotnet",
       "args": [
         "build",
-        "${workspaceFolder}/Boundwright.sln"
+        "${workspaceFolder}/Boundwright.slnx"
       ],
       "problemMatcher": "$msCompile"
     },
@@ -37,7 +37,7 @@
       "command": "dotnet",
       "args": [
         "test",
-        "${workspaceFolder}/Boundwright.sln",
+        "${workspaceFolder}/Boundwright.slnx",
         "--nologo"
       ],
       "group": {
@@ -53,7 +53,7 @@
       "command": "dotnet",
       "args": [
         "format",
-        "${workspaceFolder}/Boundwright.sln",
+        "${workspaceFolder}/Boundwright.slnx",
         "--verify-no-changes"
       ],
       "problemMatcher": []
@@ -65,7 +65,7 @@
       "command": "dotnet",
       "args": [
         "format",
-        "${workspaceFolder}/Boundwright.sln"
+        "${workspaceFolder}/Boundwright.slnx"
       ],
       "problemMatcher": []
     },
@@ -106,7 +106,7 @@
       "command": "bash",
       "args": [
         "-c",
-        "dotnet clean \"${workspaceFolder}/Boundwright.sln\" >/dev/null 2>&1; rm -rf \"${workspaceFolder}/artifacts\"; find \"${workspaceFolder}/src\" \"${workspaceFolder}/tests\" -type d \\( -name obj -o -name bin \\) -prune -exec rm -rf {} +"
+        "dotnet clean \"${workspaceFolder}/Boundwright.slnx\" >/dev/null 2>&1; rm -rf \"${workspaceFolder}/artifacts\"; find \"${workspaceFolder}/src\" \"${workspaceFolder}/tests\" -type d \\( -name obj -o -name bin \\) -prune -exec rm -rf {} +"
       ],
       "problemMatcher": []
     }

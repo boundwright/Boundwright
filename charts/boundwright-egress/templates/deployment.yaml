@@ -109,6 +109,10 @@ spec:
                   name: {{ .Values.compiledAcls.configMapName }}
                   optional: true
               {{- end }}
+              {{- if .Values.compiledAcls.allowedDomains }}
+              - configMap:
+                  name: {{ include "boundwright-egress.renderedAclName" . }}
+              {{- end }}
         - name: tmp
           emptyDir:
             medium: Memory

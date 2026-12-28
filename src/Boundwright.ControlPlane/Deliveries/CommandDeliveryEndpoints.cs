@@ -272,6 +272,7 @@ public static class CommandDeliveryEndpoints
                 LeaseFence.WrongWorker => "The lease is held by another worker, so its commands are not this worker's to read or report.",
                 LeaseFence.StaleEpoch => "The presented epoch is not the run's current fencing epoch; a later holder has superseded this worker.",
                 LeaseFence.Lapsed => "The lease has lapsed or ended and cannot carry command delivery.",
+                LeaseFence.RunFinished => "The run has finished, so its commands are no longer delivered to this worker.",
                 _ => throw new InvalidOperationException($"Unhandled fence {fence}."),
             },
             statusCode: StatusCodes.Status409Conflict,

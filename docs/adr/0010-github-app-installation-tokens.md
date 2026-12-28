@@ -80,7 +80,7 @@ because GitHub bodies can echo request metadata.
 
 ## Verification
 
-`dotnet test Boundwright.sln`. The integration tests assert the exact permissions and repositories
+`dotnet test Boundwright.slnx`. The integration tests assert the exact permissions and repositories
 in the request body, that an installation id containing path separators or a query is refused
 before any network call, that a broad permission and an empty repository list are refused before
 any network call, that a refused request reports its status but not its body, that the JWT verifies

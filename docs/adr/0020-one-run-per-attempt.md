@@ -103,7 +103,7 @@ a lease decision in the endpoint that owns no lease.
 
 ## Verification
 
-`dotnet test Boundwright.sln`. The store tests run against real PostgreSQL and cover: a create
+`dotnet test Boundwright.slnx`. The store tests run against real PostgreSQL and cover: a create
 persisting exactly one run and one `RunStarted` event; a same-key retry replaying without a second
 row; a second key for one attempt conflicting without a write; a replay of an expired run conflicting
 without reviving it; a fresh run with a past deadline rejected without a write; and a trigger-forced

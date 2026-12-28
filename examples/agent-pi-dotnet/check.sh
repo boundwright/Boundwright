@@ -64,7 +64,7 @@ log_dir="${log_dir%/}/boundwright-check-$(id -u)"
 mkdir -p "$log_dir"
 chmod 700 "$log_dir"
 
-solution="Boundwright.sln"
+solution="Boundwright.slnx"
 # A reviewer session exports the tree it reviewed. Running there, not in the workspace, is what makes
 # the gate evidence about the pull request rather than about the default branch.
 if [[ -n "${TASK_REVIEW_TREE:-}" && -d "$TASK_REVIEW_TREE" ]]; then

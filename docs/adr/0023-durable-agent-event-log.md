@@ -213,7 +213,7 @@ not discovered during an incident.
 
 ## Verification
 
-`dotnet test Boundwright.sln`. The tests run against real PostgreSQL and cover:
+`dotnet test Boundwright.slnx`. The tests run against real PostgreSQL and cover:
 
 - creating a run and applying a command produce `RunStarted` then `CommandAccepted` with sequences 1
   and 2, both `Observed`;

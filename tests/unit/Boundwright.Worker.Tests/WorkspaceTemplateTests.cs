@@ -1,4 +1,6 @@
 using System.Collections.Frozen;
+using Boundwright.Worker.Workspace;
+using Boundwright.Worker.Workspace.Cluster;
 
 namespace Boundwright.Worker.Tests;
 

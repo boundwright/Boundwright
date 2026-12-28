@@ -505,8 +505,8 @@ is the intended fix.
 ## Build and test
 
 ```bash
-dotnet build Boundwright.sln -warnaserror
-dotnet test Boundwright.sln
+dotnet build Boundwright.slnx -warnaserror
+dotnet test Boundwright.slnx
 ```
 
 The integration tests use Testcontainers and start their own PostgreSQL, so they do not

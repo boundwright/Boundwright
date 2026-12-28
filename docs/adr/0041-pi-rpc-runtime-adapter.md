@@ -179,7 +179,7 @@ Pi writes only when stdin close was enough, with a grace long enough not to depe
 
 ## Verification
 
-`dotnet test Boundwright.sln`, with these tests failing without the change:
+`dotnet test Boundwright.slnx`, with these tests failing without the change:
 
 - `PiRpcAgentRuntimeTests.Start_SpawnsPiWithTheProtocolArguments_...` observes the exact arguments, the task working
   directory, the `0700` agent directory, and a `models.json` that contains the attempt token and the Gateway URL but no

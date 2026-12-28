@@ -679,7 +679,7 @@ test('a base change before the previous review keeps it applicable; a later one 
     const after = runWith('2026-01-06T09:00:00Z');
     assert.match(after, /\*\*full review \(the base branch became/);
     assert.match(after, /at or after the previous review at 2026-01-05T12:00:00Z/);
-    // Both timestamps are second-resolution, so an equal instant cannot be ordered. The retarget is what the
+    // Both timestamps are second-resolution, so an equal instant cannot be ordered. The re-target is what the
     // incremental pass cannot see, so equality is treated as after and falls back to a full review.
     const sameSecond = runWith(reviewedAt);
     assert.match(sameSecond, /\*\*full review \(the base branch became/);
@@ -1031,7 +1031,7 @@ test('replies beyond the fetched page are reported as not retrieved, not as in t
 
     const task = fs.readFileSync(path.join(out, 'task.md'), 'utf8');
     // Nine replies were fetched (root + 8); the other three exist only on GitHub.
-    // `first: 10` keeps the oldest, so the unretrieved replies are the newest ones and the text says so.
+    // `first: 10` keeps the oldest, so the un-retrieved replies are the newest ones and the text says so.
     assert.match(task, /9 oldest of 12 repl\(y\/ies\) shown; the newer ones are not retrieved — read the thread on the pull request/);
     assert.doesNotMatch(task, /more repl\(y\/ies\) in the file above/);
 });
@@ -1611,6 +1611,25 @@ test('chat forwards its arguments and keeps the entrypoint environment restorati
     assert.match(argv, /PI_CODING_AGENT_DIR/);
     assert.match(argv, /<--model>/);
     assert.match(argv, /<a model>/, 'the forwarded argument was split on its space');
+});
+
+test('the selected image keeps its container indentation in the rendered manifest', (t) => {
+    // A hard-coded indent once put `image:` under a comment block instead of the container, and kubectl
+    // refused the whole manifest with a YAML parse error. The rewrite must inherit the key's own indentation.
+    const box = sandbox(t, {
+        kubectl: 'cat >/dev/null 2>&1 || true; prev=""; for a in "$@"; do [ "$prev" = "-f" ] && cp "$a" "@MANIFEST@"; prev="$a"; done; exit 0',
+    });
+    const result = run(box, script('start.sh'), ['chat', '--agent', 'pi', '--stack', 'dotnet'], { TERM: 'xterm' });
+    assert.equal(result.status, 0, result.stderr);
+
+    const lines = fs.readFileSync(path.join(box.root, 'manifest.yaml'), 'utf8').split('\n');
+    const indentOf = (line) => line.match(/^ */)[0].length;
+    const images = lines.filter((line) => /^\s*image: /.test(line));
+    assert.equal(images.length, 1, 'expected exactly one image line');
+    const siblings = lines.filter((line) => /^ *(command|imagePullPolicy|args): /.test(line));
+    assert.ok(siblings.length > 0, 'no container keys found to compare against');
+    assert.equal(indentOf(images[0]), indentOf(siblings[0]),
+        'the image key is not indented like its container siblings');
 });
 
 test('--full forces a full review and is never forwarded to pi as an unknown flag', (t) => {

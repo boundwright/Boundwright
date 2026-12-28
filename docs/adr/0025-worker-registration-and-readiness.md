@@ -162,7 +162,7 @@ back and leaves the registry.
 
 ## Verification
 
-`dotnet test Boundwright.sln`. Against real PostgreSQL through Testcontainers:
+`dotnet test Boundwright.slnx`. Against real PostgreSQL through Testcontainers:
 
 - `Register_CreatesTheRow_...` and `Register_IsIdempotent_AndKeepsTheOriginalRegistrationInstant` —
   the unique key makes a restart a refresh, not a second worker.
