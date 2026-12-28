@@ -130,6 +130,15 @@ provision:
           # The node's own address, for kubelet and local-path interactions.
           ip saddr 10.42.0.0/16 ip daddr 192.168.5.15 counter accept
 
+          # The egress proxy, and only the proxy, may leave for the internet on 443. Without this rule the proxy resolves an
+          # approved name and then has its own SYN to the resolved address dropped here, so an attempt sees a Squid 503 and the
+          # cause is a firewall counter, not a policy decision (observed as SRC=<proxy pod> DST=140.82.121.3:443, #117).
+          #
+          # This is not a hole for every workload: it is scoped to the proxy's namespace, and inside that namespace the
+          # chart's NetworkPolicy admits only the proxy's label. The name allowlist in squid.conf is what narrows the
+          # destinations further. docs/egress-profiles.md §2, SPEC §9.1.
+          ip saddr 10.42.0.0/16 oifname "eth0" ip daddr != 10.0.0.0/8 ip daddr != 172.16.0.0/12 ip daddr != 192.168.0.0/16 ip daddr != 169.254.0.0/16 tcp dport 443 ct state new counter log prefix "FORGE-PROXY-ALLOW " level info accept
+
           # The host, on the two ports the local install puts there. `make dev-stack` runs PostgreSQL, the Control Plane, and
           # the LLM Gateway on the Mac, so the Worker reaches the Control Plane and an attempt reaches the Gateway through the
           # host gateway — the SPEC §6.2 off-cluster exception. Without this rule the Worker registers against nothing and

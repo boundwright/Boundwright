@@ -14,6 +14,8 @@ namespace Boundwright.Worker.Runtime;
 public static class WorkspaceAgentEnvironment
 {
     public const string InstallationToken = "GITHUB_TOKEN";
+    public const string RepositoryUrl = "REPOSITORY_URL";
+    public const string RepositoryBranch = "REPOSITORY_BRANCH";
     public const string TaskId = "BOUNDWRIGHT_TASK_ID";
     public const string RequirementsRevision = "BOUNDWRIGHT_REQUIREMENTS_REVISION";
     public const string HttpProxy = "HTTP_PROXY";

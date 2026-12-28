@@ -111,7 +111,7 @@ same grant while that grant is already locked.
 
 ## Verification
 
-`dotnet test Boundwright.sln`. The recovery direction is proven against real PostgreSQL via
+`dotnet test Boundwright.slnx`. The recovery direction is proven against real PostgreSQL via
 Testcontainers:
 
 - `PostgresGrantStoreTests.AnAbandonedReservation_IsReleasedWhenItsClaimExpires` — a claim is taken

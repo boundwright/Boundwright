@@ -58,7 +58,7 @@ transient in the other.
 `RuntimeCapabilities.Supports(DeliveryMode)` is the one predicate that decides whether a mode is offered at all, and it
 is the predicate an adapter consults before accepting an instruction. The Supervisor passes the mode through unchanged
 rather than checking it, so the refusal is the adapter's to make and cannot become a silent substitution on the way:
-a mode outside the declared set is `false`, not a mapping onto a neighbour, so `Immediate` cannot silently become
+a mode outside the declared set is `false`, not a mapping onto a neighbor, so `Immediate` cannot silently become
 `Enqueue`.
 The fake adapter advertises `Queueing` only, which makes an `Immediate` steer a genuine refusal: `SteerAsync` returns
 `Rejected` with `RuntimeErrorCodes.UnsupportedDeliveryMode`, the queue log stays empty, the Supervisor reports
@@ -108,7 +108,7 @@ rather than a success that implies spend has ended.
 
 ## Verification
 
-`dotnet test Boundwright.sln`. The tests that would fail without the change:
+`dotnet test Boundwright.slnx`. The tests that would fail without the change:
 
 - `RuntimeCapabilityTests` covers each declared mode plus one undeclared, and that `PermanentCodes` is exactly the set
   `IsPermanent` accepts.

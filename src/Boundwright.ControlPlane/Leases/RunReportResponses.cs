@@ -17,6 +17,7 @@ internal static class RunReportResponses
                 LeaseFence.WrongWorker => "The lease is held by another worker, so this report is not this caller's to make.",
                 LeaseFence.StaleEpoch => "The presented epoch is not the run's current fencing epoch; a later holder has superseded this worker.",
                 LeaseFence.Lapsed => "The lease has lapsed or ended, so it cannot carry this report.",
+                LeaseFence.RunFinished => "The run has finished, so this lease grants nothing more.",
                 _ => throw new InvalidOperationException($"Unhandled fence {fence}."),
             },
             statusCode: StatusCodes.Status409Conflict,

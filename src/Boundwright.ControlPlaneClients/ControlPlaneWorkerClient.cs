@@ -22,7 +22,7 @@ public sealed class ControlPlaneWorkerClient(
     WorkerControlPlaneOptions options,
     ILogger<ControlPlaneWorkerClient> logger) : IWorkerClient
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions Json = ControlPlaneJson.Options;
 
     public async Task<RegistrationResult> RegisterAsync(
         WorkerState state,

@@ -129,7 +129,7 @@ was, so the next successful pull re-offers what was not acknowledged.
 
 ## Verification
 
-`dotnet test Boundwright.sln`. Against real PostgreSQL through Testcontainers:
+`dotnet test Boundwright.slnx`. Against real PostgreSQL through Testcontainers:
 
 - `ASubmittedCommand_ReachesDelivered_ThenAcknowledged_ThenApplied_AsInspectionReportsEach` and
   `ACursorPastADeliveredCommand_ReturnsAnEmptyBatchRatherThanRepeatingIt` — the happy path and the cursor.

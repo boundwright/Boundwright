@@ -217,7 +217,7 @@ without a second Gateway call.
 
 ## Verification
 
-`dotnet test Boundwright.sln`. Against real PostgreSQL through Testcontainers and the real Gateway pipeline:
+`dotnet test Boundwright.slnx`. Against real PostgreSQL through Testcontainers and the real Gateway pipeline:
 
 - `ClaimMintsOrdinaryCredentialAndReclaimRevokesPreviousBeforeMintingAgain` — the first claim mints
   `Ordinary`; the re-claim at the next epoch revokes **all** before it mints again, in that order.

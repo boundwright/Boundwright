@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
-using Boundwright.Contracts.Lifecycle;
 using Boundwright.Shared;
 using Microsoft.Extensions.Logging;
 
@@ -25,7 +24,7 @@ public sealed class ControlPlaneCommandClient(
     WorkerControlPlaneOptions options,
     ILogger<ControlPlaneCommandClient> logger) : ICommandClient
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions Json = ControlPlaneJson.Options;
 
     public async Task<CommandPullOutcome> PullAsync(
         WorkerLease lease,

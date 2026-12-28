@@ -242,18 +242,56 @@ install_worker() {
 }
 
 install_egress() {
-  # OPTIONAL and off by default here, because the pinned Squid build is OOM-killed by the kind node's cgroup accounting
-  # on the local target (a known gap, #76). The chart is still what an install uses on a cluster where it runs; this flag
-  # is what lets a developer prove the rest of the path without a proxy that cannot start.
+  # OPTIONAL and off by default. It was skipped because the pinned Squid build was OOM-killed by the kind node's cgroup
+  # accounting; on Lima/K3s it runs at ~156 MiB of its 512 MiB limit (measured, #117), and the config's `workers 1` /
+  # `cache_mem 16 MB` lines are what keep it there. Skipping stays the default because an attempt's proxy variables
+  # point at this Service whether or not it exists, so enabling it is a decision about the install, not a free win.
   if [ "${INSTALL_EGRESS:-}" != "true" ]; then
-    log "egress proxy skipped; set INSTALL_EGRESS=true on a cluster where its image starts"
+    log "egress proxy skipped; set INSTALL_EGRESS=true to install it and EGRESS_ALLOWED_DOMAINS to open destinations"
     return 0
   fi
 
+  # Which destinations the proxy may reach. Empty keeps the fail-closed default: squid.conf ends in `http_access deny
+  # all`, so an empty list denies every request rather than opening the internet. The names come from
+  # deploy/egress-profiles/<profile>.yaml, which is the catalog's source of truth; the profile reconciler that would
+  # compile that file itself is not built, so the chart renders the same allow from a value instead of somebody editing
+  # a ConfigMap on a live cluster.
+  local domains="${EGRESS_ALLOWED_DOMAINS:-}"
+  # The proxy needs an egress rule to the address a name resolves to: squid.conf's allow only answers "which name", and
+  # NetworkPolicy separately decides "which address". The chart renders no external rule from an empty list, so without
+  # this the proxy resolves a host and then times out reaching it — the failure observed on the local install (#117).
+  # The CIDR is stated here rather than defaulted in the chart, because "the proxy may reach the internet" is an
+  # operator decision and the chart's own comment says so. The name allowlist is what actually narrows the traffic.
+  local internet_cidr="${EGRESS_INTERNET_CIDR:-}"
+  if [ -n "$domains" ] && [ -z "$internet_cidr" ]; then
+    internet_cidr="0.0.0.0/0"
+    log "egress internet CIDR: 0.0.0.0/0 (the name allowlist narrows it; set EGRESS_INTERNET_CIDR to tighten)"
+  fi
+
+  local helm_args=(--namespace "$platform_namespace" --set "namespace=$platform_namespace")
+  if [ -n "$internet_cidr" ]; then
+    helm_args+=(
+      --set "egress.internetDestinations[0].cidr=$internet_cidr"
+      --set "egress.internetDestinations[0].except[0]=10.0.0.0/8"
+      --set "egress.internetDestinations[0].except[1]=172.16.0.0/12"
+      --set "egress.internetDestinations[0].except[2]=192.168.0.0/16"
+      --set "egress.internetDestinations[0].except[3]=169.254.0.0/16"
+      --set "egress.internetDestinations[0].except[4]=100.64.0.0/10"
+    )
+  fi
+  if [ -n "$domains" ]; then
+    helm_args+=(--set-string "compiledAcls.allowedDomains={$domains}")
+    log "egress allowlist: $domains"
+  else
+    log "egress allowlist: none (deny all; set EGRESS_ALLOWED_DOMAINS to open destinations)"
+  fi
+
+  # --atomic for the same reason the Worker release uses it: a broken Squid config fails the rollout, and a release left
+  # in `failed` blocks the next `helm upgrade` with "another operation is in progress". This happened twice on the local
+  # install while the rendered ACL was being got right.
   helm upgrade --install "$release_egress" "$repo_root/charts/boundwright-egress" \
-    --namespace "$platform_namespace" \
-    --set "namespace=$platform_namespace" \
-    --wait --timeout "${timeout_seconds}s" >/dev/null
+    "${helm_args[@]}" \
+    --atomic --wait --timeout "${timeout_seconds}s" >/dev/null
   log "egress proxy ready"
 }
 
@@ -268,15 +306,28 @@ check_host_half() {
 # answers NXDOMAIN for the former. A hard-coded name silently installs a Worker whose NetworkPolicy and Control Plane URL
 # name a host that does not exist, and the symptom is a Worker that never registers.
 #
-# `kubectl run -i` prints its own progress lines ("pod ... deleted from default namespace", the attach banner) on the
-# same stream as the container's stdout, so the output is matched as an address line rather than read as the first line.
-# Reading line one captured the literal string `pod` and installed `pod/32` as the host gateway.
+# The probe runs as an ordinary Job-less Pod and is read through `kubectl logs`, never `kubectl run -i`. Attaching is a
+# websocket upgrade that fails intermittently when stdout is redirected (the exact shape of a CI run), and a failed attach
+# was indistinguishable from a host that does not resolve — the install then refused with the wrong reason.
 resolve_host_gateway_name_and_ip() {
-  local name output address
+  local name pod phase output address attempt
   for name in ${HOST_GATEWAY_NAME:-host.docker.internal host.lima.internal}; do
-    output=$(kubectl run "host-probe-$RANDOM" --rm -i --restart=Never --image=postgres:18-alpine \
-      --command -- getent hosts "$name" 2>/dev/null || true)
-    # `getent hosts` answers `<address> <name> <aliases...>`; anything else on the stream is kubectl's own chatter.
+    pod="host-probe-$RANDOM"
+    kubectl run "$pod" --restart=Never --image=postgres:18-alpine --command -- getent hosts "$name" >/dev/null 2>&1 || continue
+
+    phase=""
+    for attempt in $(seq 1 30); do
+      phase=$(kubectl get pod "$pod" -o jsonpath='{.status.phase}' 2>/dev/null || true)
+      case "$phase" in
+        Succeeded|Failed) break ;;
+      esac
+      sleep 1
+    done
+
+    output=$(kubectl logs "$pod" 2>/dev/null || true)
+    kubectl delete pod "$pod" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+
+    # `getent hosts` answers `<address> <name> <aliases...>`; an NXDOMAIN prints nothing and the pod exits Failed.
     address=$(printf '%s\n' "$output" | awk '$1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ {print $1; exit}')
     if [ -n "$address" ]; then
       printf '%s %s\n' "$name" "$address"

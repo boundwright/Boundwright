@@ -37,6 +37,13 @@ spec:
             matchLabels:
               kubernetes.io/metadata.name: {{ . }}
         {{- end }}
+        {{- range .Values.egress.clientNamespaceSelectors }}
+        # A label selector for namespaces that cannot be named in advance: the Worker creates one per attempt and labels
+        # it, so the proxy admits exactly those (SPEC §6.2).
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml . | nindent 14 }}
+        {{- end }}
       ports:
         - protocol: TCP
           port: {{ .Values.proxy.port }}

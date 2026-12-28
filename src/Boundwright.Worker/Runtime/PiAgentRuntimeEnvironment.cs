@@ -24,6 +24,18 @@ public sealed class PiAgentRuntimeEnvironment : IAgentRuntimeEnvironment
 
     public string RuntimeId => Id;
 
+    /// <summary>
+    /// Pi's one-shot form. <c>--print</c> sends the prompt, runs the turn, and exits, which is the shape an attempt wants;
+    /// without it Pi starts an interactive session that waits for input and never does the task (observed on the K3s run,
+    /// #117). The text travels as an argument, not an environment variable, so it is not inherited by a command the model
+    /// runs.
+    /// </summary>
+    public IReadOnlyList<string> InstructionArguments(AgentRuntimeContext context) =>
+    [
+        "--print",
+        context.Instruction,
+    ];
+
     public IReadOnlyList<AgentEnvironmentVariable> Environment(AgentRuntimeContext context)
     {
         ArgumentNullException.ThrowIfNull(context);

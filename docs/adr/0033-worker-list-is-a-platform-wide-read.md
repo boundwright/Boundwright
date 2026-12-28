@@ -112,7 +112,7 @@ principles).
 
 ## Verification
 
-`dotnet test Boundwright.sln`. Against real PostgreSQL through Testcontainers:
+`dotnet test Boundwright.slnx`. Against real PostgreSQL through Testcontainers:
 
 - `List_ReturnsRegisteredWorkers_WithReadinessComputedAtNow` — the verdict comes from the row and the
   clock, not from a stored value.

@@ -38,6 +38,18 @@ public sealed record WorkspaceAgentSpec
 
     public required long RequirementsRevision { get; init; }
 
+    /// <summary>
+    /// The repository the agent clones into its workspace, and the branch to check out. Part of the task's revision, so this
+    /// is platform data the image reads directly; a Job that omitted them started Pi in an empty workspace, which is what
+    /// the K3s run observed (#117).
+    /// </summary>
+    public required string RepositoryUrl { get; init; }
+
+    public required string RepositoryBranch { get; init; }
+
+    /// <summary>The task revision's instruction, delivered to the runtime as its prompt rather than an environment value.</summary>
+    public required string Instruction { get; init; }
+
     /// <summary>The OpenAI-compatible Gateway address, configured rather than derived from a deployment name.</summary>
     public required string GatewayBaseUrl { get; init; }
 
@@ -71,6 +83,14 @@ public sealed record WorkspaceAgentSpec
 
     /// <summary>The entrypoint the image documents. Empty means the image's own <c>ENTRYPOINT</c>.</summary>
     public string Command { get; init; } = "/usr/local/bin/boundwright-entrypoint";
+
+    /// <summary>
+    /// The arguments passed to <see cref="Command"/>. Required when <see cref="Command"/> is set: Kubernetes <c>command</c>
+    /// replaces the image's <c>ENTRYPOINT</c> **and discards its <c>CMD</c>**, so a Job that set only the entrypoint ran it
+    /// with no arguments — the entrypoint logged `starting:` with nothing after it and exited 0, which the Job reported as
+    /// success while the agent never ran (#117). The documented image's <c>CMD</c> is <c>["pi"]</c>.
+    /// </summary>
+    public IReadOnlyList<string> Arguments { get; init; } = ["pi"];
 
     /// <summary>How many times the Job is retried before it is Failed. One retry absorbs a transient image pull.</summary>
     public int BackoffLimit { get; init; } = 1;

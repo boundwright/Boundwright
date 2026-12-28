@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Boundwright.LlmGateway;
 
 namespace Boundwright.LlmGateway.Tests;
 

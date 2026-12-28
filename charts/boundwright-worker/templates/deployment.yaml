@@ -172,6 +172,10 @@ spec:
             {{- end }}
             - name: Worker__Workspace__Agent__Command
               value: {{ $agent.command | quote }}
+            {{- range $index, $argument := $agent.arguments }}
+            - name: Worker__Workspace__Agent__Arguments__{{ $index }}
+              value: {{ $argument | quote }}
+            {{- end }}
             - name: Worker__Workspace__Agent__WorkspacePath
               value: {{ $agent.workspacePath | quote }}
             - name: Worker__Workspace__Agent__BackoffLimit

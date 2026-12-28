@@ -1,0 +1,41 @@
+{{- /*
+A compiled ACL rendered from `.Values.compiledAcls.allowedDomains`, for an install that does not run the profile
+reconciler yet.
+
+Why this exists: the base policy in squid.conf ends in `http_access deny all`, and `.Values.compiledAcls.configMapName`
+is written by a reconciler that is not built. An attempt therefore cannot reach even an allowed destination, which is
+correct but blocks a GitHub clone on the local cluster. Rendering the same allow from a value keeps the decision in Git
+and reviewable instead of a hand-edited ConfigMap on a live cluster, and it stays fail-closed: an empty list renders no
+allow line at all, so the base deny stands (docs/egress-profiles.md §3.1, EG-14).
+
+The rendered file must end in its own terminal deny, exactly as a reconciler-produced file does, or a rule ordering
+change in the base config could let a request fall past it.
+
+Delete this ConfigMap and the value once the reconciler compiles `deploy/egress-profiles/*.yaml` instead; the profile
+files remain the source of truth for what an installation may allow.
+*/ -}}
+{{- if .Values.compiledAcls.allowedDomains }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "boundwright-egress.renderedAclName" . }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "boundwright-egress.labels" . | nindent 4 }}
+data:
+  # Lexically after the comments-only placeholder, so ordering cannot make the deny win by position.
+  99-profile.conf: |
+    # Rendered by charts/boundwright-egress from compiledAcls.allowedDomains.
+    # Source of truth for the intended policy is deploy/egress-profiles/*.yaml.
+    # `dstdomain` takes one domain per acl line or a file of them, never the same acl name twice, so the names are a file
+    # Squid reads. Repeating the name is a buntled config and squid exits (observed with the first version of this file).
+    acl boundwright_allowed dstdomain "/etc/squid/acl.d/99-profile.domains"
+    acl boundwright_allowed_ports port {{ .Values.compiledAcls.allowedPorts | join " " }}
+    http_access allow boundwright_allowed boundwright_allowed_ports
+    # The terminal deny every compiled file carries, so this file cannot widen anything.
+    http_access deny all
+  99-profile.domains: |
+    {{- range .Values.compiledAcls.allowedDomains }}
+    {{ . }}
+    {{- end }}
+{{- end }}

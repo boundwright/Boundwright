@@ -121,7 +121,7 @@ public sealed class WorkspaceOptions
         WorkspacePeerNamespace.IsValid(peerNamespace) && port is > 0 and <= 65535;
 
     /// <summary>
-    /// Whether a value is an absolute HTTP(S) URL with no userinfo, query, or fragment. The Job exports the proxy and
+    /// Whether a value is an absolute HTTP(S) URL with no user info, query, or fragment. The Job exports the proxy and
     /// Gateway base URLs verbatim, so a relative or non-HTTP value would start an agent that cannot make its first model
     /// call; credentials in the URL would become a Job literal, which this change forbids (SPEC §6.2, §17 SEC-06).
     /// </summary>

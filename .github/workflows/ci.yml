@@ -156,15 +156,15 @@ jobs:
 
       - name: Restore
         if: steps.changes.outputs.dotnet == 'true'
-        run: dotnet restore Boundwright.sln
+        run: dotnet restore Boundwright.slnx
 
       - name: Build (warnings are errors)
         if: steps.changes.outputs.dotnet == 'true'
-        run: dotnet build Boundwright.sln -warnaserror --no-restore
+        run: dotnet build Boundwright.slnx -warnaserror --no-restore
 
       - name: Verify formatting
         if: steps.changes.outputs.dotnet == 'true'
-        run: dotnet format Boundwright.sln --verify-no-changes --no-restore
+        run: dotnet format Boundwright.slnx --verify-no-changes --no-restore
 
       # The build above already fails on any analyzer finding solution-wide, because
       # `-warnaserror` plus the Sonar category elevation in .editorconfig makes every Sonar rule
@@ -178,7 +178,7 @@ jobs:
       - name: Test
         if: steps.changes.outputs.dotnet == 'true'
         run: >
-          dotnet test Boundwright.sln
+          dotnet test Boundwright.slnx
           --no-build
           --logger "trx;LogFileName=test-results.trx"
           --results-directory artifacts/test-results

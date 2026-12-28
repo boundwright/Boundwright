@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
@@ -201,7 +200,7 @@ public sealed class HttpProviderClientTests
     }
 
     [Fact]
-    public async Task Streaming_CrlfFraming_IsNormalisedToLf()
+    public async Task Streaming_CrlfFraming_IsNormalizedToLf()
     {
         // The relay is not a byte copy: it emits the LF framing an SSE client parses.
         const string events = "data: {\"a\":1}\r\n\r\n";

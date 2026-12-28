@@ -74,7 +74,7 @@ the old mount point makes the container exit at startup.
 
 ## Verification
 
-`dotnet test Boundwright.sln`. The store tests run against real PostgreSQL and cover: a new
+`dotnet test Boundwright.slnx`. The store tests run against real PostgreSQL and cover: a new
 command persisting exactly one outbox event; a duplicate replaying from the stored row without a
 second command or event; a stale version persisting nothing; a rejection retaining its reason; a
 terminal command persisting its outcome; per-run sequence numbering; and two concurrent

@@ -6,7 +6,7 @@
 | **Date**    | 2026-12-01                                                                                                                                                                                                                                                           |
 | **Spec**    | [§3 Required properties](../../SPEC.md#3-required-properties) · [§6 System context](../../SPEC.md#6-system-context) · [§8 Trust boundaries](../../SPEC.md#8-trust-boundaries) · [§22 Repository layout](../../SPEC.md#22-repository-layout-and-engineering-approach) |
 | **Related** | [ADR index](README.md) · [ADR-0006 runtime adapter](README.md) (open) · [Dev setup](../dev-setup.md)                                                                                                                                                              |
-| **Verification** | `dotnet build Boundwright.sln -warnaserror` and `dotnet test Boundwright.sln`; the [Contracts unit tests](../../tests/unit/Boundwright.Contracts.Tests) exercise the state machine, precedence, and budget rules. The dependency-free rule is a review gate, not a build error — nothing fails the build when a `PackageReference` is added to [Contracts](../../src/Boundwright.Contracts/Boundwright.Contracts.csproj) |
+| **Verification** | `dotnet build Boundwright.slnx -warnaserror` and `dotnet test Boundwright.slnx`; the [Contracts unit tests](../../tests/unit/Boundwright.Contracts.Tests) exercise the state machine, precedence, and budget rules. The dependency-free rule is a review gate, not a build error — nothing fails the build when a `PackageReference` is added to [Contracts](../../src/Boundwright.Contracts/Boundwright.Contracts.csproj) |
 
 ## Context
 
@@ -27,7 +27,7 @@ so this decision constrains no repository that Boundwright operates on.
 
 ## Decision
 
-One solution, [Boundwright.sln](../../Boundwright.sln), laid out as described in
+One solution, [Boundwright.slnx](../../Boundwright.slnx), laid out as described in
 [SPEC §22](../../SPEC.md#22-repository-layout-and-engineering-approach), with these
 projects. Folder name equals assembly name.
 
@@ -78,7 +78,7 @@ string; see [AGENTS.md](../../AGENTS.md) for the rule.
 
 ## Verification
 
-`dotnet build Boundwright.sln -warnaserror` and `dotnet test Boundwright.sln`, both wired as
+`dotnet build Boundwright.slnx -warnaserror` and `dotnet test Boundwright.slnx`, both wired as
 editor tasks in [.vscode/tasks.json](../../.vscode/tasks.json).
 
 The [Contracts unit tests](../../tests/unit/Boundwright.Contracts.Tests) exercise the

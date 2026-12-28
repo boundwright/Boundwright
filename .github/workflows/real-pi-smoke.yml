@@ -51,7 +51,7 @@ jobs:
           test "$(pi --version)" = "${pin}"
 
       - name: Restore
-        run: dotnet restore Boundwright.sln
+        run: dotnet restore Boundwright.slnx
 
       - name: Run the real-Pi opt-in test
         env:

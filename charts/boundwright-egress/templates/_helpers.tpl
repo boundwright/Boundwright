@@ -41,3 +41,6 @@ ConfigMap without this placeholder would crash the proxy instead of leaving it d
 {{- define "boundwright-egress.placeholderAclName" -}}
 {{ include "boundwright-egress.fullname" . }}-acl-base
 {{- end -}}
+{{- define "boundwright-egress.renderedAclName" -}}
+{{ include "boundwright-egress.fullname" . }}-acl-profile
+{{- end -}}

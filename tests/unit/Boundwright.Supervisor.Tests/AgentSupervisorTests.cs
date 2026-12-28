@@ -1,6 +1,5 @@
 using Boundwright.Contracts.Lifecycle;
 using Boundwright.Contracts.Runtime;
-using Boundwright.Supervisor;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Boundwright.Supervisor.Tests;

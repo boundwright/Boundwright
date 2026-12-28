@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Development-only local stack: PostgreSQL, the Control Plane, the LLM Gateway, and the Console.
 #
+# PROVIDER_BASE_URL points the Gateway at a different OpenAI-compatible upstream for this run (for example a local
+# Ollama at http://127.0.0.1:11434/v1), and .dev/provider-key supplies its key. Neither is required; with no key the
+# Gateway starts and reports keyConfigured false rather than refusing.
+#
 # This starts host processes, never an image, so a code change is picked up by `dotnet watch` (hot reload) and
 # Vite (HMR) with no rebuild. Every listener is bound to 127.0.0.1. Credentials are generated into .dev/
 # (gitignored) by the first `up` and are never in the repository.
@@ -248,6 +252,11 @@ start_gateway() {
   # false rather than the process refusing to start.
   if [ -s "$PROVIDER_KEY_FILE" ]; then
     args+=("LlmGateway__Provider__ApiKey=$(cat "$PROVIDER_KEY_FILE")")
+  fi
+  # The upstream endpoint is an operator choice like the key, and it has to be settable without editing a committed file:
+  # pointing a local stack at a local model is how the attempt path is exercised without spending a provider budget.
+  if [ -n "${PROVIDER_BASE_URL:-}" ]; then
+    args+=("LlmGateway__Provider__BaseUrl=$PROVIDER_BASE_URL")
   fi
   start_process gateway "${args[@]}" dotnet watch \
     --project "$REPO_ROOT/src/Boundwright.LlmGateway" --non-interactive --no-launch-profile run

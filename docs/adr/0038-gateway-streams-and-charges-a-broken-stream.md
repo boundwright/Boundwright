@@ -97,7 +97,7 @@ mechanism that ADR anticipated for exactly this case.
   even after asking for `include_usage`, so a provider that still reports nothing leaves the stream held at the
   reservation and flagged, exactly as the non-streaming path does.
 - Each event's payload is forwarded unmodified, so a tool-call delta or a provider-specific field reaches the
-  client intact. Line endings are normalised to LF — the form an SSE client parses — so the framing is valid
+  client intact. Line endings are normalized to LF — the form an SSE client parses — so the framing is valid
   SSE rather than a byte-for-byte copy of a CRLF provider. The Gateway parses only `data:` lines for `usage`
   and `[DONE]`, and writes no frame content to a log.
 - A request that is still streaming when its lease lapses keeps its reservation under
@@ -113,11 +113,11 @@ mechanism that ADR anticipated for exactly this case.
 
 ## Verification
 
-`dotnet test Boundwright.sln`. [GatewayStreamingTests](../../tests/unit/Boundwright.LlmGateway.Tests/GatewayStreamingTests.cs)
+`dotnet test Boundwright.slnx`. [GatewayStreamingTests](../../tests/unit/Boundwright.LlmGateway.Tests/GatewayStreamingTests.cs)
 boots the real pipeline and covers ordered forwarding, the unchanged non-streaming body, a refusal with no
 token and over the request cap before any byte, settle on reported usage, charge on a mid-stream break, the
 unknown-usage hold, the upstream close and charge on a client disconnect, a provider refusal, and the absence
 of the key and the prompt in the stream. [HttpProviderClientTests](../../tests/unit/Boundwright.LlmGateway.Tests/HttpProviderClientTests.cs)
 covers the wire edge: chunk-split reading, the usage on the last event, the `[DONE]` marker, an
-EOF-truncated body flagged rather than settled, CRLF framing normalised to LF, a JSON answer that is not a
+EOF-truncated body flagged rather than settled, CRLF framing normalized to LF, a JSON answer that is not a
 stream, and an error status that keeps its body.

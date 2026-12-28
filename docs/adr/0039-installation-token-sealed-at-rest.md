@@ -126,7 +126,7 @@ coordinate. Starting and answering each claim with a `503` is the silent degrada
 
 ## Verification
 
-`dotnet test Boundwright.sln`. Against real PostgreSQL through Testcontainers and the real host:
+`dotnet test Boundwright.slnx`. Against real PostgreSQL through Testcontainers and the real host:
 
 - `GitHubTokenClaimTests.Claim_carries_an_installation_token_for_the_bound_repository` — a claim for a run
   with a repository binding returns the token, once.

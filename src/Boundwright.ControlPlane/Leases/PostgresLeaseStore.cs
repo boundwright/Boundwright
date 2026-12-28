@@ -670,7 +670,7 @@ public sealed class PostgresLeaseStore : ILeaseStore
             return LeaseHeartbeatResult.Refused(LeaseFence.Lapsed);
         }
 
-        var fence = leaseRecord.ToDomain().CheckWrite(run.LeaseEpoch, workerId, leaseEpoch, now);
+        var fence = leaseRecord.ToDomain().CheckWrite(run.LeaseEpoch, workerId, leaseEpoch, run.State, now);
         if (fence != LeaseFence.Accepted)
         {
             // A refused beat never extends anything: that is what would let a partitioned worker

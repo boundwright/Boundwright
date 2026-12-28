@@ -58,6 +58,9 @@ public sealed class WorkspaceAgentJobTests
         AttemptId: "attempt-agent",
         TaskId: 42,
         RequirementsRevision: 3,
+        RepositoryUrl: "https://github.com/boundwright/boundwright.git",
+        Branch: "task/118",
+        Instruction: "Make the change and reply.",
         InstallationToken: InstallationToken,
         Deadline: Now.AddMinutes(90),
         ControlSurfaceToken: ControlCapability);
@@ -135,6 +138,8 @@ public sealed class WorkspaceAgentJobTests
                 WorkspaceAgentEnvironment.InstallationToken,
                 WorkspaceAgentEnvironment.TaskId,
                 WorkspaceAgentEnvironment.RequirementsRevision,
+                WorkspaceAgentEnvironment.RepositoryUrl,
+                WorkspaceAgentEnvironment.RepositoryBranch,
                 PiAgentRuntimeEnvironment.GatewayBaseUrl,
                 PiAgentRuntimeEnvironment.Model,
                 WorkspaceAgentEnvironment.HttpProxy,
@@ -173,6 +178,27 @@ public sealed class WorkspaceAgentJobTests
 
         Assert.NotEmpty(pi);
         Assert.All(platform, name => Assert.DoesNotContain(name, pi, StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void TheEntrypointIsStartedWithItsSubcommand_BecauseCommandDiscardsTheImagesCmd()
+    {
+        // Kubernetes `command` replaces the image's ENTRYPOINT and drops its CMD. A Job that set only the entrypoint ran it
+        // bare: it logged "starting:" with nothing after it, exited 0, and the Job reported success while no agent ran
+        // (#117). The documented image's CMD is ["pi"], so the argument has to travel with the command.
+        var container = Assert.Single(WorkspaceObjectRenderer.AgentJob(Desired()).Spec.Template.Spec.Containers);
+
+        Assert.Equal(["/usr/local/bin/boundwright-entrypoint"], container.Command);
+        // The entrypoint's subcommand, then the runtime's own carrier for the instruction: Pi's one-shot prompt.
+        Assert.Equal(["pi", "--print", "Make the change and reply."], container.Args);
+
+        Assert.False(WorkspaceAgentOptions.SatisfiesEnabledRequirements(new WorkspaceAgentOptions
+        {
+            Enabled = true,
+            Image = Image,
+            Model = Model,
+            Arguments = [],
+        }));
     }
 
     [Fact]
@@ -234,6 +260,7 @@ public sealed class WorkspaceAgentJobTests
             CredentialSecretKey = WorkspaceAgentEnvironment.AttemptTokenSecretKey,
             GatewayBaseUrl = "http://gateway.example/v1",
             Model = Model,
+            Instruction = "Make the change and reply.",
         });
 
         Assert.Equal(

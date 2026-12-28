@@ -89,7 +89,7 @@ ledger.**
 
 ## Verification
 
-`dotnet test Boundwright.sln`.
+`dotnet test Boundwright.slnx`.
 
 - `PostgresGrantStoreTests.AnOrdinaryCredential_CannotSpendTheFinalizationReserve` — the agent's token
   is refused a reservation that would reach into the reserve. **Passing `allowFinalizationReserve`

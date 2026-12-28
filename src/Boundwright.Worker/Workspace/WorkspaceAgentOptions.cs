@@ -34,6 +34,13 @@ public sealed partial class WorkspaceAgentOptions
     public string Command { get; set; } = "/usr/local/bin/boundwright-entrypoint";
 
     /// <summary>
+    /// The arguments the entrypoint is started with. Setting <see cref="Command"/> replaces the image's <c>ENTRYPOINT</c> and
+    /// drops its <c>CMD</c>, so the entrypoint's subcommand has to be supplied here — for the documented image, <c>pi</c>.
+    /// Empty would start the entrypoint with no subcommand, which exits 0 and looks like a completed attempt (#117).
+    /// </summary>
+    public IReadOnlyList<string> Arguments { get; set; } = ["pi"];
+
+    /// <summary>
     /// The coding runtime the image runs, selecting its environment contract from
     /// <see cref="AgentRuntimeEnvironmentCatalog"/> — <c>pi</c> today. It is the image family's own id, not the model's, so
     /// a Codex or Copilot attempt is a registration rather than a second set of names in the shared contract. An id that
@@ -103,6 +110,7 @@ public sealed partial class WorkspaceAgentOptions
             && !string.IsNullOrWhiteSpace(agent.Model)
             && (agent.ContextWindow is null or > 0)
             && (agent.MaxOutputTokens is null or > 0)
+            && (string.IsNullOrWhiteSpace(agent.Command) || agent.Arguments.Count > 0)
             && !string.IsNullOrWhiteSpace(agent.WorkspacePath)
             && agent.WorkspacePath.StartsWith('/')
             && agent.RunAsUser > 0
@@ -122,7 +130,8 @@ public sealed partial class WorkspaceAgentOptions
     public const string EnabledRequirementsMessage =
         "Worker:Workspace:Agent with Enabled=true requires Image of the form name@sha256:<64 hex>, a registered Runtime "
         + "id (pi), a non-empty Model, "
-        + "a positive ContextWindow and MaxOutputTokens when either is set, a WorkspacePath that "
+        + "a positive ContextWindow and MaxOutputTokens when either is set, at least one entrypoint argument when "
+        + "Command is set, a WorkspacePath that "
         + "starts with '/', a positive RunAsUser, a non-negative BackoffLimit, a non-negative FinalizationReserveSeconds, "
         + "and a positive TerminationGracePeriodSeconds (SEC-08, SPEC §19).";
 

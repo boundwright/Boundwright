@@ -24,6 +24,13 @@ public interface IAgentRuntimeEnvironment
     /// </summary>
     /// <param name="context">The values the runtime needs: Gateway address, model, and the Secret holding the credential.</param>
     IReadOnlyList<AgentEnvironmentVariable> Environment(AgentRuntimeContext context);
+
+    /// <summary>
+    /// The arguments that carry the attempt's instruction to the runtime, appended after the operator's own arguments. Pi
+    /// takes a one-shot prompt as <c>--print &lt;text&gt;</c>; a runtime with no such form returns an empty list and is expected
+    /// to read the instruction another way.
+    /// </summary>
+    IReadOnlyList<string> InstructionArguments(AgentRuntimeContext context) => [];
 }
 
 /// <summary>
@@ -49,6 +56,13 @@ public sealed record AgentRuntimeContext
 
     /// <summary>The model's maximum output tokens, when the operator declared one.</summary>
     public int? MaxOutputTokens { get; init; }
+
+    /// <summary>
+    /// The task revision's instruction: what the attempt is asked to do. It is the run's own text, so it is delivered to the
+    /// runtime as a prompt rather than an environment variable, and only the runtime knows which flag carries it
+    /// (SPEC §16.1).
+    /// </summary>
+    public required string Instruction { get; init; }
 }
 
 /// <summary>

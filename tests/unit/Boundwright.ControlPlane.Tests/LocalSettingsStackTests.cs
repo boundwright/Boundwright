@@ -49,7 +49,7 @@ public sealed class LocalSettingsStackTests
     {
         // The test runs from artifacts/bin/..., so walk up to the directory that holds the solution.
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Boundwright.sln")))
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Boundwright.slnx")))
         {
             directory = directory.Parent;
         }

@@ -86,7 +86,7 @@ public sealed class PostgresCommandDeliveryStore(
             return new CommandPullResult.Refused(LeaseFence.WrongWorker);
         }
 
-        var fence = lease.ToDomain().CheckWrite(run.LeaseEpoch, request.WorkerId, request.LeaseEpoch, now);
+        var fence = lease.ToDomain().CheckWrite(run.LeaseEpoch, request.WorkerId, request.LeaseEpoch, run.State, now);
         if (fence != LeaseFence.Accepted)
         {
             // A partitioned worker must not observe commands it no longer owns, so a refused pull
@@ -223,7 +223,7 @@ public sealed class PostgresCommandDeliveryStore(
             return CommandAcknowledgementResult.Refused(LeaseFence.WrongWorker);
         }
 
-        var fence = lease.ToDomain().CheckWrite(run.LeaseEpoch, workerId, request.LeaseEpoch, now);
+        var fence = lease.ToDomain().CheckWrite(run.LeaseEpoch, workerId, request.LeaseEpoch, run.State, now);
         if (fence != LeaseFence.Accepted)
         {
             await transaction.CommitAsync(cancellationToken);

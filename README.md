@@ -185,9 +185,9 @@ K3s is **not** needed for the current skeleton or the M0 checks.
 ### Build, test, format
 
 ```bash
-dotnet build Boundwright.sln -warnaserror
-dotnet test  Boundwright.sln
-dotnet format Boundwright.sln --verify-no-changes
+dotnet build Boundwright.slnx -warnaserror
+dotnet test  Boundwright.slnx
+dotnet format Boundwright.slnx --verify-no-changes
 ```
 
 All three must be clean; CI runs exactly these, plus a changed-files analyzer gate. Build output goes

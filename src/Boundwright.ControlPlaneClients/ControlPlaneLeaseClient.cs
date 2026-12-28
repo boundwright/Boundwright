@@ -23,7 +23,7 @@ public sealed class ControlPlaneLeaseClient(
     WorkerControlPlaneOptions options,
     ILogger<ControlPlaneLeaseClient> logger) : ILeaseClient
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions Json = ControlPlaneJson.Options;
 
     public async Task<LeaseAcquisition> ClaimAsync(CancellationToken cancellationToken)
     {

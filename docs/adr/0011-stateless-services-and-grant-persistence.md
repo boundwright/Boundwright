@@ -79,7 +79,7 @@ deployment does.
 
 ## Verification
 
-`dotnet test Boundwright.sln`. `PostgresGrantStoreTests` runs against real PostgreSQL via
+`dotnet test Boundwright.slnx`. `PostgresGrantStoreTests` runs against real PostgreSQL via
 Testcontainers and constructs a **separate store per instance** over separate contexts, then asserts
 that two instances racing for one concurrency slot or one request slot produce exactly one winner,
 that reservations accumulate in one ledger, that settlement on one instance is visible to the next,

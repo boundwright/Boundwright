@@ -1,8 +1,6 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
-using Boundwright.Contracts.Lifecycle;
-using Boundwright.ControlPlaneClients;
 using Boundwright.Worker;
 using Boundwright.Worker.ControlSurface;
 using Microsoft.AspNetCore.Builder;

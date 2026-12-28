@@ -1,6 +1,5 @@
 using Boundwright.Contracts.Lifecycle;
 using Boundwright.Contracts.Llm;
-using Boundwright.LlmGateway;
 using Microsoft.Extensions.Options;
 
 namespace Boundwright.LlmGateway.Tests;

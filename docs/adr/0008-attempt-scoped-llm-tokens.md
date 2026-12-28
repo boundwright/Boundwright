@@ -108,7 +108,7 @@ issuer; selecting one remains open under [ADR-0003](0003-development-jwt-authent
 
 ## Verification
 
-`dotnet test Boundwright.sln`. The `Contracts` tests cover each refusal reason and the precedence
+`dotnet test Boundwright.slnx`. The `Contracts` tests cover each refusal reason and the precedence
 between them; the `LlmGateway` tests boot the real pipeline and cover a forwarded request, an
 unknown/expired/revoked token, a model outside the grant, the request cap, budget refusal before
 forwarding, usage settlement, unknown-usage holding, provider transport failure, the output clamp,

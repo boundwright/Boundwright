@@ -129,7 +129,7 @@ port 80 or 443. The extension is loaded with `-e` rather than discovered from a 
 
 ## Verification
 
-`dotnet test Boundwright.sln`, with these tests failing without the change:
+`dotnet test Boundwright.slnx`, with these tests failing without the change:
 
 - `Immediate_WhenTheExtensionIsReachable_IsAppliedThroughTheChannel_AndNeverReachesStdin` starts a loopback extension
   stub, observes `-e` and the non-secret environment values, asserts `session.Capabilities` and

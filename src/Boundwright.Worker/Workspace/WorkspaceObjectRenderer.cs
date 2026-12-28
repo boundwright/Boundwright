@@ -20,6 +20,13 @@ public static class WorkspaceObjectRenderer
     private const string ApiVersion = "v1";
     private const string NetworkingApiVersion = "networking.k8s.io/v1";
 
+    /// <summary>The component label every attempt's runtime object carries, so a query can find the agent without a name match.</summary>
+    private const string AgentComponent = "agent";
+
+    /// <summary>The container's name, and the resource key used for both its request and its limit.</summary>
+    private const string AgentContainerName = "agent";
+    private const string MemoryResource = "memory";
+
     /// <summary>The namespace, with its Pod Security labels and owner metadata.</summary>
     public static V1Namespace Namespace(WorkspaceDesiredState desired) => new()
     {
@@ -121,12 +128,12 @@ public static class WorkspaceObjectRenderer
                     DefaultProperty = new Dictionary<string, ResourceQuantity>
                     {
                         ["cpu"] = new(desired.LimitRange.DefaultCpu),
-                        ["memory"] = new(desired.LimitRange.DefaultMemory),
+                        [MemoryResource] = new(desired.LimitRange.DefaultMemory),
                     },
                     DefaultRequest = new Dictionary<string, ResourceQuantity>
                     {
                         ["cpu"] = new(desired.LimitRange.DefaultRequestCpu),
-                        ["memory"] = new(desired.LimitRange.DefaultRequestMemory),
+                        [MemoryResource] = new(desired.LimitRange.DefaultRequestMemory),
                     },
                 },
             ],
@@ -236,7 +243,7 @@ public static class WorkspaceObjectRenderer
             {
                 Name = secret.Name,
                 NamespaceProperty = desired.Namespace,
-                Labels = LabelsWith(desired, "agent", agent.LeaseEpoch),
+                Labels = LabelsWith(desired, AgentComponent, agent.LeaseEpoch),
             },
             StringData = new Dictionary<string, string>(StringComparer.Ordinal)
             {
@@ -299,7 +306,7 @@ public static class WorkspaceObjectRenderer
 
         var container = new V1Container
         {
-            Name = "agent",
+            Name = AgentContainerName,
             Image = agent.Image,
             ImagePullPolicy = "IfNotPresent",
             SecurityContext = new V1SecurityContext
@@ -322,12 +329,12 @@ public static class WorkspaceObjectRenderer
                 Requests = new Dictionary<string, ResourceQuantity>
                 {
                     ["cpu"] = new(agent.Resources.RequestsCpu),
-                    ["memory"] = new(agent.Resources.RequestsMemory),
+                    [MemoryResource] = new(agent.Resources.RequestsMemory),
                 },
                 Limits = new Dictionary<string, ResourceQuantity>
                 {
                     ["cpu"] = new(agent.Resources.LimitsCpu),
-                    ["memory"] = new(agent.Resources.LimitsMemory),
+                    [MemoryResource] = new(agent.Resources.LimitsMemory),
                 },
             },
             VolumeMounts =
@@ -353,6 +360,7 @@ public static class WorkspaceObjectRenderer
             CredentialSecretKey = WorkspaceAgentEnvironment.AttemptTokenSecretKey,
             GatewayBaseUrl = agent.GatewayBaseUrl,
             Model = agent.Model,
+            Instruction = agent.Instruction,
             ContextWindow = agent.ContextWindow,
             MaxOutputTokens = agent.MaxOutputTokens,
         };
@@ -365,6 +373,16 @@ public static class WorkspaceObjectRenderer
         if (!string.IsNullOrWhiteSpace(agent.Command))
         {
             container.Command = [agent.Command];
+            // Kubernetes `command` replaces the image's ENTRYPOINT and discards its CMD, so the entrypoint's own subcommand
+            // has to be carried here. Omitting it ran the entrypoint bare: it logged "starting:" with nothing after it,
+            // exited 0, and the Job reported success while no agent ran (#117).
+            // The runtime then appends what carries the instruction, so the text is the runtime's to deliver rather than a
+            // second place that decides how a prompt is spelled.
+            container.Args =
+            [
+                .. agent.Arguments,
+                .. runtime.InstructionArguments(context),
+            ];
         }
 
         return new V1Job
@@ -375,7 +393,7 @@ public static class WorkspaceObjectRenderer
             {
                 Name = agent.Name,
                 NamespaceProperty = desired.Namespace,
-                Labels = LabelsWith(desired, "agent", agent.LeaseEpoch),
+                Labels = LabelsWith(desired, AgentComponent, agent.LeaseEpoch),
             },
             Spec = new V1JobSpec
             {
@@ -385,7 +403,7 @@ public static class WorkspaceObjectRenderer
                 {
                     Metadata = new V1ObjectMeta
                     {
-                        Labels = LabelsWith(desired, "agent", agent.LeaseEpoch),
+                        Labels = LabelsWith(desired, AgentComponent, agent.LeaseEpoch),
                     },
                     Spec = new V1PodSpec
                     {
@@ -444,6 +462,16 @@ public static class WorkspaceObjectRenderer
         {
             Name = WorkspaceAgentEnvironment.InstallationToken,
             ValueFrom = SecretKey(agent.SecretName, WorkspaceAgentEnvironment.InstallationTokenSecretKey),
+        },
+        new V1EnvVar
+        {
+            Name = WorkspaceAgentEnvironment.RepositoryUrl,
+            Value = agent.RepositoryUrl,
+        },
+        new V1EnvVar
+        {
+            Name = WorkspaceAgentEnvironment.RepositoryBranch,
+            Value = agent.RepositoryBranch,
         },
         new V1EnvVar
         {

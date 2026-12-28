@@ -104,8 +104,11 @@ workspace:
     enabled: false
     # Example, the documented agent image from examples/agent-pi-dotnet: a digest, never a tag.
     image: ""
-    # The entrypoint the agent image documents.
+    # The entrypoint the agent image documents, and the arguments it is started with. Setting `command` replaces the
+    # image's ENTRYPOINT and drops its CMD, so the entrypoint's subcommand must be named here: the documented image's is
+    # `pi`. An empty list starts the entrypoint with no subcommand, which exits 0 and looks like a finished attempt.
     command: /usr/local/bin/boundwright-entrypoint
+    arguments: ["pi"]
     # The pull Secret the attempt Pod references, when the image is on a registry that needs one. Empty means the node
     # pulls anonymously, or the namespace's ServiceAccount already carries the pull secret. A digest-pinned image on a
     # private registry needs this: without it the Pod sits in ImagePullBackOff with "failed to fetch anonymous token".

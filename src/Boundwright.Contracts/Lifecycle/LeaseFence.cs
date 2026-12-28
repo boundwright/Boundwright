@@ -20,4 +20,13 @@ public enum LeaseFence
 
     /// <summary>The lease expired or was released, so nothing it was held for is still in force.</summary>
     Lapsed,
+
+    /// <summary>
+    /// The run is <c>Finished</c>, so the lease grants nothing even though no row has ended it yet. Distinct from
+    /// <see cref="Lapsed"/> because the two are not the same event: a finished run stopped on purpose and its release
+    /// may simply not have been recorded yet, while a lapsed lease is work that stopped on its own. Both end the
+    /// Worker's hold, and keeping them apart is what lets a caller report the right reason. See
+    /// <see cref="Lease.CheckWrite"/> for why the run's state, not only its epoch, is part of the judgement.
+    /// </summary>
+    RunFinished,
 }

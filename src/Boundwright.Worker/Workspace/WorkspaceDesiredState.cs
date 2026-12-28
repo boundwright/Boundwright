@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using Boundwright.Worker.Runtime;
 using Boundwright.Worker.Workspace.Cluster;
 
 namespace Boundwright.Worker.Workspace;
@@ -66,62 +67,46 @@ public sealed record WorkspaceDesiredState
             return;
         }
 
-        if (!WorkspaceAgentOptions.IsDigestPinned(agent.Image))
-        {
-            throw new InvalidOperationException(
-                $"The attempt Job's image '{agent.Image}' is not digest-pinned; SEC-08 requires name@sha256:<64 hex>.");
-        }
+        // Each rule is one entry, so the set of checks is a list a reader can scan rather than a ladder of `if`s. The first
+        // failure is the refusal, with the message that says which field is wrong (SPEC §16.7).
+        (bool Holds, string Message)[] rules =
+        [
+            (WorkspaceAgentOptions.IsDigestPinned(agent.Image),
+                $"The attempt Job's image '{agent.Image}' is not digest-pinned; SEC-08 requires name@sha256:<64 hex>."),
+            (AgentRuntimeEnvironmentCatalog.Contains(agent.Runtime),
+                $"The attempt Job's runtime '{agent.Runtime}' is not registered."),
+            (!string.IsNullOrWhiteSpace(agent.Model),
+                "The attempt Job needs a configured model id; the agent image refuses to start without one (SPEC §19 LC-09)."),
+            (agent.ContextWindow is null or > 0 && agent.MaxOutputTokens is null or > 0,
+                "The attempt Job's ContextWindow and MaxOutputTokens must be positive when they are set."),
+            (string.IsNullOrWhiteSpace(agent.Command) || agent.Arguments.Count > 0,
+                "The attempt Job's entrypoint needs at least one argument; command replaces the image's CMD, so a bare "
+                + "entrypoint runs no subcommand and exits 0 (SPEC §16.7)."),
+            (agent.RunAsUser > 0, "The attempt Job's RunAsUser must be positive."),
+            (!string.IsNullOrWhiteSpace(agent.WorkspacePath) && agent.WorkspacePath.StartsWith('/'),
+                "The attempt Job's WorkspacePath must be an absolute path."),
+            (agent.BackoffLimit >= 0, "The attempt Job's BackoffLimit must not be negative."),
+            (agent.ActiveDeadlineSeconds > 0,
+                "The attempt Job needs a positive activeDeadlineSeconds derived from the run deadline."),
+            (agent.TerminationGracePeriodSeconds > 0,
+                "The attempt Job needs a positive termination grace, kept below the Worker's stop timeout."),
+            (agent.TaskId > 0 && agent.RequirementsRevision > 0,
+                "The attempt Job's task and requirements revision ids must be positive."),
+            (!string.IsNullOrWhiteSpace(agent.SecretName) && !string.IsNullOrWhiteSpace(agent.GatewayBaseUrl),
+                "The attempt Job needs a Secret name and a configured Gateway base URL."),
+            (!string.IsNullOrWhiteSpace(agent.RepositoryUrl) && !string.IsNullOrWhiteSpace(agent.RepositoryBranch),
+                "The attempt Job needs the task revision's repository URL and branch; the image clones from them "
+                + "(SPEC §16.7)."),
+            (!string.IsNullOrWhiteSpace(agent.ProxyUrl),
+                "The attempt Job needs the configured egress proxy URL so git and gh use the only permitted path."),
+        ];
 
-        if (agent.RunAsUser <= 0)
+        foreach (var (holds, message) in rules)
         {
-            throw new InvalidOperationException("The attempt Job's RunAsUser must be positive.");
-        }
-
-        if (string.IsNullOrWhiteSpace(agent.WorkspacePath) || !agent.WorkspacePath.StartsWith('/'))
-        {
-            throw new InvalidOperationException("The attempt Job's WorkspacePath must be an absolute path.");
-        }
-
-        if (agent.BackoffLimit < 0)
-        {
-            throw new InvalidOperationException("The attempt Job's BackoffLimit must not be negative.");
-        }
-
-        if (agent.ActiveDeadlineSeconds <= 0)
-        {
-            throw new InvalidOperationException("The attempt Job needs a positive activeDeadlineSeconds derived from the run deadline.");
-        }
-
-        if (agent.TerminationGracePeriodSeconds <= 0)
-        {
-            throw new InvalidOperationException("The attempt Job needs a positive termination grace, kept below the Worker's stop timeout.");
-        }
-
-        if (agent.TaskId <= 0 || agent.RequirementsRevision <= 0)
-        {
-            throw new InvalidOperationException("The attempt Job's task and requirements revision ids must be positive.");
-        }
-
-        if (string.IsNullOrWhiteSpace(agent.SecretName) || string.IsNullOrWhiteSpace(agent.GatewayBaseUrl))
-        {
-            throw new InvalidOperationException("The attempt Job needs a Secret name and a configured Gateway base URL.");
-        }
-
-        if (string.IsNullOrWhiteSpace(agent.Model))
-        {
-            throw new InvalidOperationException(
-                "The attempt Job needs a configured model id; the agent image refuses to start without one (SPEC §19 LC-09).");
-        }
-
-        if (agent.ContextWindow is <= 0 || agent.MaxOutputTokens is <= 0)
-        {
-            throw new InvalidOperationException(
-                "The attempt Job's ContextWindow and MaxOutputTokens must be positive when they are set.");
-        }
-
-        if (string.IsNullOrWhiteSpace(agent.ProxyUrl))
-        {
-            throw new InvalidOperationException("The attempt Job needs the configured egress proxy URL so git and gh use the only permitted path.");
+            if (!holds)
+            {
+                throw new InvalidOperationException(message);
+            }
         }
     }
 

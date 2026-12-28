@@ -72,7 +72,7 @@ applier.
 
 ## Verification
 
-`dotnet test Boundwright.sln`. The Contracts tests cover each rejection and conflict reason,
+`dotnet test Boundwright.slnx`. The Contracts tests cover each rejection and conflict reason,
 the check ordering, and that a duplicate does not advance state or version; the endpoint
 tests boot the real pipeline and cover 202/409/422/404/401/400 plus sequence stability
 across a redelivery.

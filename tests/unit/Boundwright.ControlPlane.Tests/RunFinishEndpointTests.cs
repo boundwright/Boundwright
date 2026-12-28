@@ -71,6 +71,46 @@ public sealed class RunFinishEndpointTests(PostgresFixture fixture)
     }
 
     [Fact]
+    public async Task AFinishReport_EndsTheLease_SoTheWorkerCanTakeTheNextRun()
+    {
+        // A run the platform finished must not keep fencing writes. The Worker renews its lease and pulls the run's
+        // commands on a timer, so an open lease row after the run ended meant both kept succeeding on a run that was over
+        // and the Worker never claimed the next run until the lease expired — an hour, live (#117).
+        var (runId, leaseId, epoch) = await ClaimRunAsync();
+        await ReportStartedAsync(runId, leaseId, epoch);
+
+        Assert.Equal(HttpStatusCode.OK, (await ReportFinishedAsync(runId, leaseId, epoch, AgentRunOutcome.Completed)).StatusCode);
+
+        await using var db = await fixture.CreateDbContextAsync();
+        var lease = await db.Leases.SingleAsync(l => l.LeaseId == leaseId);
+
+        Assert.NotNull(lease.EndedAt);
+        Assert.NotEqual(lease.ExpiresAt, lease.EndedAt);
+    }
+
+    [Fact]
+    public async Task ABufferAfterTheLeaseEnded_CannotRenewOrPull_SoTheHoldIsGoneForGood()
+    {
+        // The other half: the fence now refuses a finished run even before any sweep or release touches the row, which is
+        // what makes the end-of-lease write a fast path rather than the only protection.
+        var (runId, leaseId, epoch) = await ClaimRunAsync();
+        await ReportStartedAsync(runId, leaseId, epoch);
+        Assert.Equal(HttpStatusCode.OK, (await ReportFinishedAsync(runId, leaseId, epoch, AgentRunOutcome.Completed)).StatusCode);
+
+        var heartbeat = await _client.PostAsync(
+            $"/v1/workers/{WorkerId}/leases/{leaseId}/heartbeat",
+            new StringContent(
+                JsonSerializer.Serialize(new { leaseEpoch = epoch }),
+                Encoding.UTF8,
+                "application/json"));
+        var pull = await _client.GetAsync(
+            $"/v1/workers/{WorkerId}/runs/{runId}/commands?leaseId={leaseId}&leaseEpoch={epoch}&afterSequence=0");
+
+        Assert.Equal(HttpStatusCode.Conflict, heartbeat.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, pull.StatusCode);
+    }
+
+    [Fact]
     public async Task ARepeatFinishReport_IsAnIdempotentNoOp_AndAppendsNoSecondEvent()
     {
         var (runId, leaseId, epoch) = await ClaimRunAsync();

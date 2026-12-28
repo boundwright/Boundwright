@@ -81,7 +81,9 @@ public sealed class WorkerLoopWorkspaceTests
     }
 
     private static WorkerLease Lease(long epoch = 1) =>
-        new(1, 1, epoch, Now.AddSeconds(60), AttemptId: "attempt-1", TaskId: 1, RequirementsRevision: 1, Deadline: Now.AddMinutes(90));
+        new(1, 1, epoch, Now.AddSeconds(60), AttemptId: "attempt-1", TaskId: 1, RequirementsRevision: 1,
+            RepositoryUrl: "https://github.com/boundwright/boundwright.git", Branch: "main",
+            Instruction: "do the work", Deadline: Now.AddMinutes(90));
 
     private static async Task RunUntilAsync(WorkerLoop loop, Func<bool> until)
     {

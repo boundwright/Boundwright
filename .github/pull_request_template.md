@@ -44,9 +44,9 @@ Closes #
 -->
 
 ```text
-dotnet build Boundwright.sln -warnaserror
-dotnet test Boundwright.sln
-dotnet format Boundwright.sln --verify-no-changes
+dotnet build Boundwright.slnx -warnaserror
+dotnet test Boundwright.slnx
+dotnet format Boundwright.slnx --verify-no-changes
 ./scripts/ci/check-analyzers.sh
 ```
 
