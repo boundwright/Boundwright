@@ -1,7 +1,5 @@
 using Boundwright.ControlPlane.Authorization;
-using Boundwright.ControlPlane.Persistence;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace Boundwright.ControlPlane.Telegram;
 
@@ -97,24 +95,10 @@ public static class TelegramEndpoints
     }
 
     private static async Task<IResult> ListRefusalsAsync(
-        ControlPlaneDbContext db,
+        ITelegramIntakeStore store,
         CancellationToken cancellationToken)
     {
-        var refusals = await db.TelegramRefusals
-            .AsNoTracking()
-            .OrderByDescending(refusal => refusal.RefusalId)
-            .Take(100)
-            .Select(refusal => new TelegramRefusalResponse(
-                refusal.RefusalId,
-                refusal.BotId,
-                refusal.ChatId,
-                refusal.SenderNumericId,
-                refusal.MessageId,
-                refusal.Decision,
-                refusal.Reason,
-                refusal.OccurredAt))
-            .ToListAsync(cancellationToken);
-        return Results.Ok(refusals);
+        return Results.Ok(await store.ListRefusalsAsync(cancellationToken));
     }
 
     private static IResult LeaseResult(TelegramPollerLeaseResult result) => result switch
@@ -126,20 +110,3 @@ public static class TelegramEndpoints
         _ => throw new InvalidOperationException($"Unhandled Telegram lease result {result.GetType().Name}."),
     };
 }
-
-public sealed class TelegramPollerLeaseRequest
-{
-    public long BotId { get; set; }
-    public string OwnerId { get; set; } = string.Empty;
-    public long Generation { get; set; }
-}
-
-public sealed record TelegramRefusalResponse(
-    long RefusalId,
-    long BotId,
-    long ChatId,
-    long SenderNumericId,
-    long? MessageId,
-    string Decision,
-    string Reason,
-    DateTimeOffset OccurredAt);

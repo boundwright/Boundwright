@@ -31,10 +31,3 @@ public static class TelegramRefusalReason
     public static IReadOnlyList<string> All { get; } =
         [SenderNotAllowlisted, NoOwnedProject, SenderDoesNotOwnProject, ChatProjectUnbound];
 }
-
-/// <summary>How the Control Plane resolved one Telegram delivery.</summary>
-public enum TelegramUpdateStatus
-{
-    Terminal,
-    Retryable,
-}

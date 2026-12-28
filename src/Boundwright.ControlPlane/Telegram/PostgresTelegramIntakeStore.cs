@@ -37,6 +37,7 @@ public sealed class PostgresTelegramIntakeStore(
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await LockBotAsync(request.BotId, cancellationToken);
         var now = timeProvider.GetUtcNow();
         var lease = await LockLeaseAsync(request.BotId, cancellationToken);
         if (lease is null
@@ -52,7 +53,8 @@ public sealed class PostgresTelegramIntakeStore(
                 cancellationToken);
         if (existing is not null)
         {
-            var nextOffset = await AdvanceOffsetAsync(request.BotId, cancellationToken);
+            var nextOffset = await AdvanceOffsetAsync(request.BotId, request.UpdateId, cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return existing.TaskId is { } taskId
                 ? new TelegramIntakeResult.Replay(taskId, nextOffset)
@@ -61,9 +63,10 @@ public sealed class PostgresTelegramIntakeStore(
 
         if (!TryParseImplement(request.Text, directory, out var projectId, out var instruction))
         {
-            db.TelegramUpdates.Add(NewUpdate(request, TelegramUpdateStatus.Terminal, now));
-            await db.SaveChangesAsync(cancellationToken);
-            var nextOffset = await AdvanceOffsetAsync(request.BotId, cancellationToken);
+            // Unsupported messages are deliberately ignored: they are not an intake decision and
+            // therefore do not get a telegram_updates row. The observed update is still terminal
+            // for offset purposes so one malformed chat message cannot wedge the poller.
+            var nextOffset = await AdvanceOffsetAsync(request.BotId, request.UpdateId, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return new TelegramIntakeResult.Terminal(nextOffset);
@@ -83,13 +86,13 @@ public sealed class PostgresTelegramIntakeStore(
                 ChatId = request.ChatId,
                 SenderNumericId = request.SenderNumericId,
                 MessageId = request.MessageId,
-                Decision = "Refused",
+                Decision = TelegramRefusalDecision.Refused,
                 Reason = refused.Reason,
                 OccurredAt = now,
             });
             db.TelegramUpdates.Add(NewUpdate(request, TelegramUpdateStatus.Terminal, now));
             await db.SaveChangesAsync(cancellationToken);
-            var nextOffset = await AdvanceOffsetAsync(request.BotId, cancellationToken);
+            var nextOffset = await AdvanceOffsetAsync(request.BotId, request.UpdateId, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return new TelegramIntakeResult.Terminal(nextOffset, refused.Reason);
@@ -131,7 +134,7 @@ public sealed class PostgresTelegramIntakeStore(
         });
         db.TelegramUpdates.Add(NewUpdate(request, TelegramUpdateStatus.Terminal, now, taskRecord.TaskId));
         await db.SaveChangesAsync(cancellationToken);
-        var createdOffset = await AdvanceOffsetAsync(request.BotId, cancellationToken);
+        var createdOffset = await AdvanceOffsetAsync(request.BotId, request.UpdateId, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new TelegramIntakeResult.Created(taskRecord.TaskId, createdOffset);
@@ -148,6 +151,7 @@ public sealed class PostgresTelegramIntakeStore(
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await LockBotAsync(botId, cancellationToken);
         var now = timeProvider.GetUtcNow();
         var lease = await LockLeaseAsync(botId, cancellationToken);
         if (lease is not null && lease.ExpiresAt > now)
@@ -191,6 +195,25 @@ public sealed class PostgresTelegramIntakeStore(
             .Select(offset => (long?)offset.NextUpdateId)
             .SingleOrDefaultAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<TelegramRefusalResponse>> ListRefusalsAsync(
+        CancellationToken cancellationToken)
+    {
+        return await db.TelegramRefusals
+            .AsNoTracking()
+            .OrderByDescending(refusal => refusal.RefusalId)
+            .Take(100)
+            .Select(refusal => new TelegramRefusalResponse(
+                refusal.RefusalId,
+                refusal.BotId,
+                refusal.ChatId,
+                refusal.SenderNumericId,
+                refusal.MessageId,
+                refusal.Decision,
+                refusal.Reason,
+                refusal.OccurredAt))
+            .ToListAsync(cancellationToken);
+    }
+
     private TimeSpan LeaseDuration => options.Value.PollerLeaseDuration;
 
     private async Task<TelegramPollerLeaseResult> UpdateLeaseAsync(
@@ -206,6 +229,7 @@ public sealed class PostgresTelegramIntakeStore(
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await LockBotAsync(botId, cancellationToken);
         var now = timeProvider.GetUtcNow();
         var lease = await LockLeaseAsync(botId, cancellationToken);
         if (lease is null
@@ -229,33 +253,32 @@ public sealed class PostgresTelegramIntakeStore(
             .FromSql($"SELECT * FROM control_plane.telegram_poller_leases WHERE \"BotId\" = {botId} FOR UPDATE")
             .SingleOrDefaultAsync(cancellationToken);
 
-    private async Task<long> AdvanceOffsetAsync(long botId, CancellationToken cancellationToken)
+    private System.Threading.Tasks.Task LockBotAsync(long botId, CancellationToken cancellationToken) =>
+        db.Database.ExecuteSqlRawAsync(
+            "SELECT pg_advisory_xact_lock({0})",
+            [botId],
+            cancellationToken);
+
+    private async Task<long> AdvanceOffsetAsync(
+        long botId,
+        long observedUpdateId,
+        CancellationToken cancellationToken)
     {
         var offset = await db.TelegramPollerOffsets.SingleOrDefaultAsync(
             value => value.BotId == botId,
             cancellationToken);
         if (offset is null)
         {
-            var first = await db.TelegramUpdates
-                .Where(update => update.BotId == botId)
-                .Select(update => (long?)update.UpdateId)
-                .MinAsync(cancellationToken);
-            if (first is null)
+            offset = new TelegramPollerOffsetRecord
             {
-                return 0;
-            }
-
-            offset = new TelegramPollerOffsetRecord { BotId = botId, NextUpdateId = first.Value };
+                BotId = botId,
+                NextUpdateId = checked(observedUpdateId + 1),
+            };
             db.TelegramPollerOffsets.Add(offset);
         }
-
-        while (await db.TelegramUpdates.AnyAsync(
-                   update => update.BotId == botId
-                       && update.UpdateId == offset.NextUpdateId
-                       && update.Status == TelegramUpdateStatus.Terminal,
-                   cancellationToken))
+        else if (observedUpdateId >= offset.NextUpdateId)
         {
-            offset.NextUpdateId = checked(offset.NextUpdateId + 1);
+            offset.NextUpdateId = checked(observedUpdateId + 1);
         }
 
         return offset.NextUpdateId;

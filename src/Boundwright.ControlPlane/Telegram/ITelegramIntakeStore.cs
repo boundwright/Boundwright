@@ -24,4 +24,6 @@ public interface ITelegramIntakeStore
         CancellationToken cancellationToken);
 
     Task<long?> GetOffsetAsync(long botId, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<TelegramRefusalResponse>> ListRefusalsAsync(CancellationToken cancellationToken);
 }

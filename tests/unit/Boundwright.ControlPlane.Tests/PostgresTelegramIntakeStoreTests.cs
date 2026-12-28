@@ -129,6 +129,61 @@ public sealed class PostgresTelegramIntakeStoreTests(PostgresFixture fixture) : 
         Assert.NotEqual(source.ProjectId, target.ProjectId);
     }
 
+    [Fact]
+    public async Task An_unsupported_message_writes_no_update_row_but_advances_the_observed_offset()
+    {
+        await using var db = await fixture.CreateDbContextAsync();
+        var store = CreateStore(db, ValidOptions(1));
+        var lease = Assert.IsType<TelegramPollerLeaseResult.Granted>(
+            await store.AcquireLeaseAsync(BotId, "poller-a", CancellationToken.None));
+
+        var result = Assert.IsType<TelegramIntakeResult.Terminal>(
+            await store.ProcessAsync(NewRequest(lease.Generation, 10, "hello"), CancellationToken.None));
+
+        Assert.Equal(11, result.NextOffset);
+        Assert.Equal(0, await db.TelegramUpdates.CountAsync());
+        Assert.Equal(11, await store.GetOffsetAsync(BotId, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task A_gap_between_observed_terminal_updates_does_not_wedge_the_offset()
+    {
+        await using var db = await fixture.CreateDbContextAsync();
+        var project = await new PostgresProjectStore(db).CreateAsync(
+            NewProject(ActorId, "Telegram project"),
+            CancellationToken.None);
+        var store = CreateStore(db, ValidOptions(project.ProjectId));
+        var lease = Assert.IsType<TelegramPollerLeaseResult.Granted>(
+            await store.AcquireLeaseAsync(BotId, "poller-a", CancellationToken.None));
+
+        await store.ProcessAsync(
+            NewRequest(lease.Generation, 10, "/implement telegram first"),
+            CancellationToken.None);
+        var second = Assert.IsType<TelegramIntakeResult.Created>(await store.ProcessAsync(
+            NewRequest(lease.Generation, 12, "/implement telegram second"),
+            CancellationToken.None));
+
+        Assert.Equal(13, second.NextOffset);
+        Assert.Equal(13, await store.GetOffsetAsync(BotId, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Concurrent_first_lease_acquisition_grants_exactly_one_poller()
+    {
+        await using var firstDb = await fixture.CreateDbContextAsync();
+        await using var secondDb = await fixture.CreateDbContextAsync();
+        var options = ValidOptions(1);
+        var firstStore = CreateStore(firstDb, options);
+        var secondStore = CreateStore(secondDb, options);
+
+        var results = await Task.WhenAll(
+            firstStore.AcquireLeaseAsync(BotId, "poller-a", CancellationToken.None),
+            secondStore.AcquireLeaseAsync(BotId, "poller-b", CancellationToken.None));
+
+        Assert.Single(results, result => result is TelegramPollerLeaseResult.Granted);
+        Assert.Single(results, result => result is TelegramPollerLeaseResult.Refused);
+    }
+
     private static PostgresTelegramIntakeStore CreateStore(
         Persistence.ControlPlaneDbContext db,
         TelegramOptions options)
