@@ -21,8 +21,10 @@
     <Project Path="tests/unit/Boundwright.Integrations.Tests/Boundwright.Integrations.Tests.csproj" />
     <Project Path="tests/unit/Boundwright.LlmGateway.Tests/Boundwright.LlmGateway.Tests.csproj" />
     <Project Path="tests/unit/Boundwright.Supervisor.Tests/Boundwright.Supervisor.Tests.csproj" />
+    <Project Path="tests/unit/Boundwright.Telegram.Tests/Boundwright.Telegram.Tests.csproj" />
     <Project Path="tests/unit/Boundwright.Worker.Tests/Boundwright.Worker.Tests.csproj" />
   </Folder>
   <Project Path="src/Boundwright.ControlPlaneClients/Boundwright.ControlPlaneClients.csproj" />
   <Project Path="src/Boundwright.Supervisor/Boundwright.Supervisor.csproj" />
+  <Project Path="src/Boundwright.Telegram/Boundwright.Telegram.csproj" />
 </Solution>
