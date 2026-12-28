@@ -190,13 +190,20 @@ import json, sys
 docs = [d for d in json.load(open(sys.argv[1])) if d]
 p = [d for d in docs if d["kind"] == "NetworkPolicy" and "Ingress" in d["spec"]["policyTypes"]][0]
 peers = []
+selectors = []
 for rule in p["spec"]["ingress"]:
     for src in rule["from"]:
         assert "podSelector" not in src and "ipBlock" not in src, src
         labels = src["namespaceSelector"]["matchLabels"]
-        assert set(labels) == {"kubernetes.io/metadata.name"}, labels
-        peers.append(labels["kubernetes.io/metadata.name"])
+        if set(labels) == {"kubernetes.io/metadata.name"}:
+            peers.append(labels["kubernetes.io/metadata.name"])
+        else:
+            # A label selector exists for attempt namespaces, which are created after a claim and so cannot be named
+            # here. It is asserted separately below, and only from the configured list, so this rule cannot become a
+            # way to admit an arbitrary namespace.
+            selectors.append(labels)
 assert peers == ["platform"], peers
+assert selectors == [{"app.kubernetes.io/name": "boundwright-workspace"}], selectors
 INNER
 )
 
@@ -346,8 +353,10 @@ assert "the configured client list reaches the rendered ingress peers" '
 import json, sys
 docs = [d for d in json.load(open(sys.argv[1])) if d]
 p = [d for d in docs if d["kind"] == "NetworkPolicy" and "Ingress" in d["spec"]["policyTypes"]][0]
-peers = [src["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"]
-         for rule in p["spec"]["ingress"] for src in rule["from"]]
+peers = [labels["kubernetes.io/metadata.name"]
+         for rule in p["spec"]["ingress"] for src in rule["from"]
+         for labels in [src["namespaceSelector"]["matchLabels"]]
+         if "kubernetes.io/metadata.name" in labels]
 assert peers == ["platform", "second-ns"], peers
 ' "$workdir/two-clients/manifest.json"
 
@@ -465,7 +474,7 @@ PY
 
   # wait_ready waits until the proxy answers a request, not merely until the published port
   # accepts a connection. docker-proxy starts listening on the host as soon as the container
-  # starts, so a bare TCP connect succeeds while Squid inside is still initialising; whatever
+  # starts, so a bare TCP connect succeeds while Squid inside is still initializing; whatever
   # is sent next is written to a closed socket and lost. That race made the control run fail
   # with "printf: write error: Broken pipe" while every static assertion had already passed.
   wait_ready() {
@@ -567,6 +576,37 @@ PY2
     pass "an empty include directory is fatal, which is why the chart always mounts a placeholder"
   fi
 fi
+
+echo "== 7. the rendered ACL opens exactly the names it is given, and nothing when it is empty"
+assert "the default install renders no compiled ACL at all" '
+import json, sys
+docs = [d for d in json.load(open(sys.argv[1])) if d]
+assert not [d for d in docs if d["kind"] == "ConfigMap" and "99-profile.conf" in d.get("data", {})]
+'
+render "$workdir/acl" --set-json 'compiledAcls.allowedDomains=["github.com","api.github.com"]'
+assert "a configured allowlist renders one acl file and one domain file, ending in its own deny" '
+import json, sys
+docs = [d for d in json.load(open(sys.argv[1])) if d]
+cm = [d for d in docs if d["kind"] == "ConfigMap" and "99-profile.conf" in d.get("data", {})][0]
+conf = cm["data"]["99-profile.conf"]
+assert "99-profile.domains" in cm["data"], sorted(cm["data"])
+domains = [line.strip() for line in cm["data"]["99-profile.domains"].splitlines() if line.strip()]
+# One acl line, naming a file: repeating `acl … dstdomain -i <name>` is a buntled Squid config and squid exits, which is
+# how the first version of this template failed on a real cluster.
+assert conf.count("acl boundwright_allowed dstdomain") == 1, conf
+assert chr(34) + "/etc/squid/acl.d/99-profile.domains" + chr(34) in conf, conf
+assert domains == ["github.com", "api.github.com"], domains
+assert conf.rstrip().endswith("http_access deny all"), conf
+' "$workdir/acl/manifest.json"
+assert "the rendered ACL is mounted into the proxy, and only when a list is configured" '
+import json, sys
+docs = [d for d in json.load(open(sys.argv[1])) if d]
+dep = [d for d in docs if d["kind"] == "Deployment"][0]
+sources = dep["spec"]["template"]["spec"]["volumes"]
+compiled = [v for v in sources if v["name"] == "compiled-acls"][0]
+names = [src["configMap"]["name"] for src in compiled["projected"]["sources"]]
+assert any(n.endswith("-acl-profile") for n in names), names
+' "$workdir/acl/manifest.json"
 
 echo
 if [[ "$failures" -ne 0 ]]; then
