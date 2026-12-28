@@ -45,7 +45,9 @@ public static class ControlPlaneCapabilities
     /// SPEC §9.1, §11.1, ADR-0031, ADR-0034.
     /// </summary>
     public const string Tasks = "tasks";
+    public const string Telegram = "telegram";
+    public const string TelegramRefusals = "telegram-refusals";
 
     /// <summary>Every capability this build enforces, and therefore every policy it registers.</summary>
-    public static IReadOnlyList<string> All { get; } = [Budget, Kill, Steer, Checkpoint, Finalize, Workers, Metrics, Tasks];
+    public static IReadOnlyList<string> All { get; } = [Budget, Kill, Steer, Checkpoint, Finalize, Workers, Metrics, Tasks, Telegram, TelegramRefusals];
 }

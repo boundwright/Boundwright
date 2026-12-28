@@ -16,7 +16,7 @@ partial class ControlPlaneDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226205032_TaskIterations";
+    public override string LastMigrationId => "20261228100930_TelegramIntake";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -717,6 +717,128 @@ partial class ControlPlaneDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("TaskId", "RequirementsRevision");
 
                 b.ToTable("task_revisions", "control_plane");
+            });
+
+        modelBuilder.Entity("Boundwright.ControlPlane.Persistence.TelegramPollerLeaseRecord", b =>
+            {
+                b.Property<long>("BotId")
+                    .HasColumnType("bigint");
+
+                b.Property<DateTimeOffset>("ExpiresAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<long>("Generation")
+                    .HasColumnType("bigint");
+
+                b.Property<string>("OwnerId")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)");
+
+                b.HasKey("BotId");
+
+                b.ToTable("telegram_poller_leases", "control_plane");
+            });
+
+        modelBuilder.Entity("Boundwright.ControlPlane.Persistence.TelegramPollerOffsetRecord", b =>
+            {
+                b.Property<long>("BotId")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("NextUpdateId")
+                    .HasColumnType("bigint");
+
+                b.Property<long?>("HighestObservedUpdateId")
+                    .HasColumnType("bigint");
+
+                b.HasKey("BotId");
+
+                b.ToTable("telegram_poller_offsets", "control_plane");
+            });
+
+        modelBuilder.Entity("Boundwright.ControlPlane.Persistence.TelegramRefusalRecord", b =>
+            {
+                var refusalId = b.Property<long>("RefusalId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(refusalId);
+
+                b.Property<long>("BotId")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("ChatId")
+                    .HasColumnType("bigint");
+
+                b.Property<string>("Decision")
+                    .IsRequired()
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)");
+
+                b.Property<long?>("MessageId")
+                    .HasColumnType("bigint");
+
+                b.Property<DateTimeOffset>("OccurredAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Reason")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.Property<long>("SenderNumericId")
+                    .HasColumnType("bigint");
+
+                b.HasKey("RefusalId");
+
+                b.ToTable("telegram_refusals", "control_plane");
+            });
+
+        modelBuilder.Entity("Boundwright.ControlPlane.Persistence.TelegramRetryableUpdateRecord", b =>
+            {
+                b.Property<long>("BotId")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("UpdateId")
+                    .HasColumnType("bigint");
+
+                b.HasKey("BotId", "UpdateId");
+
+                b.ToTable("telegram_retryable_updates", "control_plane");
+            });
+
+        modelBuilder.Entity("Boundwright.ControlPlane.Persistence.TelegramUpdateRecord", b =>
+            {
+                b.Property<long>("BotId")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("UpdateId")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("ChatId")
+                    .HasColumnType("bigint");
+
+                b.Property<long?>("MessageId")
+                    .HasColumnType("bigint");
+
+                b.Property<DateTimeOffset>("OccurredAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<long>("PollerGeneration")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("SenderNumericId")
+                    .HasColumnType("bigint");
+
+                b.Property<long?>("TaskId")
+                    .HasColumnType("bigint");
+
+                b.HasKey("BotId", "UpdateId");
+
+                b.HasIndex("BotId", "UpdateId")
+                    .IsUnique();
+
+                b.ToTable("telegram_updates", "control_plane");
             });
 
         modelBuilder.Entity("Boundwright.ControlPlane.Persistence.WorkerRecord", b =>

@@ -26,6 +26,7 @@ public static class TelegramRegistration
 
         services.AddSingleton<ITelegramDirectory, TelegramDirectory>();
         services.AddScoped<ITelegramIntakeAuthorization, TelegramIntakeAuthorization>();
+        services.AddScoped<ITelegramIntakeStore, PostgresTelegramIntakeStore>();
 
         return services;
     }

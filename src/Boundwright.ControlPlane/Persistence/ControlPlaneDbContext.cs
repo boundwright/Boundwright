@@ -24,6 +24,11 @@ public sealed class ControlPlaneDbContext(DbContextOptions<ControlPlaneDbContext
     public DbSet<TaskRecord> Tasks => Set<TaskRecord>();
     public DbSet<TaskRevisionRecord> TaskRevisions => Set<TaskRevisionRecord>();
     public DbSet<TaskIterationRecord> TaskIterations => Set<TaskIterationRecord>();
+    public DbSet<TelegramUpdateRecord> TelegramUpdates => Set<TelegramUpdateRecord>();
+    public DbSet<TelegramRefusalRecord> TelegramRefusals => Set<TelegramRefusalRecord>();
+    public DbSet<TelegramPollerLeaseRecord> TelegramPollerLeases => Set<TelegramPollerLeaseRecord>();
+    public DbSet<TelegramPollerOffsetRecord> TelegramPollerOffsets => Set<TelegramPollerOffsetRecord>();
+    public DbSet<TelegramRetryableUpdateRecord> TelegramRetryableUpdates => Set<TelegramRetryableUpdateRecord>();
 
     /// <summary>
     /// Schema For this service's tables and its own migration history. Every service owns a
@@ -128,6 +133,44 @@ public sealed class ControlPlaneDbContext(DbContextOptions<ControlPlaneDbContext
                 .WithMany()
                 .HasForeignKey(r => r.TaskId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<TelegramUpdateRecord>(update =>
+        {
+            update.ToTable("telegram_updates");
+            update.HasKey(x => new { x.BotId, x.UpdateId });
+            update.HasIndex(x => new { x.BotId, x.UpdateId }).IsUnique();
+        });
+
+        builder.Entity<TelegramRefusalRecord>(refusal =>
+        {
+            refusal.ToTable("telegram_refusals");
+            refusal.HasKey(x => x.RefusalId);
+            refusal.Property(x => x.RefusalId).UseIdentityByDefaultColumn();
+            refusal.Property(x => x.Decision).HasMaxLength(32).IsRequired();
+            refusal.Property(x => x.Reason).HasMaxLength(64).IsRequired();
+        });
+
+        builder.Entity<TelegramPollerLeaseRecord>(lease =>
+        {
+            lease.ToTable("telegram_poller_leases");
+            lease.HasKey(x => x.BotId);
+            lease.Property(x => x.BotId).ValueGeneratedNever();
+            lease.Property(x => x.OwnerId).HasMaxLength(MaxIdentifierLength).IsRequired();
+        });
+
+        builder.Entity<TelegramPollerOffsetRecord>(offset =>
+        {
+            offset.ToTable("telegram_poller_offsets");
+            offset.HasKey(x => x.BotId);
+            offset.Property(x => x.BotId).ValueGeneratedNever();
+        });
+
+        builder.Entity<TelegramRetryableUpdateRecord>(retryable =>
+        {
+            retryable.ToTable("telegram_retryable_updates");
+            retryable.HasKey(x => new { x.BotId, x.UpdateId });
+            retryable.Property(x => x.BotId).ValueGeneratedNever();
         });
 
         builder.Entity<AgentRunRecord>(run =>

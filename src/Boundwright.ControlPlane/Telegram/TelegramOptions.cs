@@ -38,6 +38,8 @@ public sealed class TelegramOptions
     /// <summary>The trusted <c>(chat, project)</c> repository and branch bindings.</summary>
     public List<TelegramChatBindingOptions> Bindings { get; set; } = [];
 
+    public TimeSpan PollerLeaseDuration { get; set; } = TimeSpan.FromSeconds(60);
+
     /// <summary>
     /// Every reason this configuration cannot start, or an empty list when it can. Disabled configuration
     /// is valid whatever it contains, because no code reads it in that state. SPEC §19, ADR-0051.
@@ -51,6 +53,11 @@ public sealed class TelegramOptions
 
         var problems = new List<string>();
 
+        if (PollerLeaseDuration <= TimeSpan.Zero)
+        {
+            problems.Add($"{SectionName}:PollerLeaseDuration must be positive.");
+        }
+
         if (BotId <= 0)
         {
             problems.Add(
@@ -60,7 +67,7 @@ public sealed class TelegramOptions
         ValidateSenders(problems);
 
         // A project id is usable only when at least one valid alias names it. A binding then has to
-        // name one of those projects; a binding to an unaliased id cannot be reached by the
+        // name one of those projects; a binding to an id without an alias cannot be reached by the
         // deterministic grammar and would be an enabled-but-unusable deployment.
         var configuredProjectIds = ValidateProjects(problems);
         ValidateBindings(problems, configuredProjectIds);
@@ -169,58 +176,7 @@ public sealed class TelegramOptions
         var usableBindings = 0;
         for (var index = 0; index < bindings.Count; index++)
         {
-            var binding = bindings[index];
-            if (binding is null)
-            {
-                problems.Add($"{SectionName}:Bindings[{index}] must not be null.");
-                continue;
-            }
-
-            var usable = true;
-            if (binding.ChatId == 0)
-            {
-                problems.Add(
-                    $"{SectionName}:Bindings[{index}]:ChatId must be a Telegram chat id; negative group ids are supported.");
-                usable = false;
-            }
-
-            if (binding.ProjectId <= 0)
-            {
-                problems.Add(
-                    $"{SectionName}:Bindings[{index}]:ProjectId must be a positive project id.");
-                usable = false;
-            }
-            else if (!configuredProjectIds.Contains(binding.ProjectId))
-            {
-                problems.Add(
-                    $"{SectionName}:Bindings[{index}]:ProjectId '{binding.ProjectId}' does not match any configured project alias.");
-                usable = false;
-            }
-
-            if (binding.ChatId != 0
-                && binding.ProjectId > 0
-                && !pairs.Add((binding.ChatId, binding.ProjectId)))
-            {
-                problems.Add(
-                    $"{SectionName}:Bindings contains the pair '({binding.ChatId}, {binding.ProjectId})' more than once.");
-                usable = false;
-            }
-
-            if (TaskTextRules.NormalizeIdentifier(binding.RepositoryUrl, out var urlProblem) is null)
-            {
-                problems.Add(
-                    $"{SectionName}:Bindings[{index}]:RepositoryUrl is invalid: {Describe(urlProblem)}.");
-                usable = false;
-            }
-
-            if (TaskTextRules.NormalizeIdentifier(binding.Branch, out var branchProblem) is null)
-            {
-                problems.Add(
-                    $"{SectionName}:Bindings[{index}]:Branch is invalid: {Describe(branchProblem)}.");
-                usable = false;
-            }
-
-            if (usable)
+            if (ValidateBinding(bindings[index], index, configuredProjectIds, pairs, problems))
             {
                 usableBindings++;
             }
@@ -231,6 +187,99 @@ public sealed class TelegramOptions
             problems.Add(
                 $"{SectionName}:Bindings must contain at least one usable (chat, project) binding when {SectionName}:Enabled is true.");
         }
+    }
+
+    private static bool ValidateBinding(
+        TelegramChatBindingOptions? binding,
+        int index,
+        HashSet<long> configuredProjectIds,
+        HashSet<(long ChatId, long ProjectId)> pairs,
+        List<string> problems)
+    {
+        if (binding is null)
+        {
+            problems.Add($"{SectionName}:Bindings[{index}] must not be null.");
+            return false;
+        }
+
+        var usable = true;
+        usable &= ValidateChatId(binding, index, problems);
+        usable &= ValidateProjectId(binding, index, configuredProjectIds, problems);
+        usable &= ValidatePair(binding, pairs, problems);
+        usable &= ValidateIdentifier(binding.RepositoryUrl, "RepositoryUrl", index, problems);
+        usable &= ValidateIdentifier(binding.Branch, "Branch", index, problems);
+        return usable;
+    }
+
+    private static bool ValidateChatId(
+        TelegramChatBindingOptions binding,
+        int index,
+        List<string> problems)
+    {
+        if (binding.ChatId != 0)
+        {
+            return true;
+        }
+
+        problems.Add(
+            $"{SectionName}:Bindings[{index}]:ChatId must be a Telegram chat id; negative group ids are supported.");
+        return false;
+    }
+
+    private static bool ValidateProjectId(
+        TelegramChatBindingOptions binding,
+        int index,
+        HashSet<long> configuredProjectIds,
+        List<string> problems)
+    {
+        if (binding.ProjectId <= 0)
+        {
+            problems.Add(
+                $"{SectionName}:Bindings[{index}]:ProjectId must be a positive project id.");
+            return false;
+        }
+
+        if (configuredProjectIds.Contains(binding.ProjectId))
+        {
+            return true;
+        }
+
+        problems.Add(
+            $"{SectionName}:Bindings[{index}]:ProjectId '{binding.ProjectId}' does not match any configured project alias.");
+        return false;
+    }
+
+    private static bool ValidatePair(
+        TelegramChatBindingOptions binding,
+        HashSet<(long ChatId, long ProjectId)> pairs,
+        List<string> problems)
+    {
+        if (binding.ChatId == 0
+            || binding.ProjectId <= 0
+            || pairs.Add((binding.ChatId, binding.ProjectId)))
+        {
+            return true;
+        }
+
+        problems.Add(
+            $"{SectionName}:Bindings contains the pair '({binding.ChatId}, {binding.ProjectId})' more than once.");
+        return false;
+    }
+
+    private static bool ValidateIdentifier(
+        string? value,
+        string name,
+        int index,
+        List<string> problems)
+    {
+        if (TaskTextRules.NormalizeIdentifier(value, out var problem) is not null)
+        {
+            return true;
+        }
+
+        problems.Add(
+            $"{SectionName}:Bindings[{index}]:{name} is invalid: {Describe(problem)}.");
+        return false;
     }
 
     private static string Describe(TaskFieldProblem? problem) => problem switch
