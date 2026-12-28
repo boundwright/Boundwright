@@ -67,7 +67,7 @@ public sealed class TelegramOptions
         ValidateSenders(problems);
 
         // A project id is usable only when at least one valid alias names it. A binding then has to
-        // name one of those projects; a binding to an unaliased id cannot be reached by the
+        // name one of those projects; a binding to an id without an alias cannot be reached by the
         // deterministic grammar and would be an enabled-but-unusable deployment.
         var configuredProjectIds = ValidateProjects(problems);
         ValidateBindings(problems, configuredProjectIds);
