@@ -55,7 +55,12 @@ public static class TelegramEndpoints
             return validation;
         }
 
-        var result = await store.AcquireLeaseAsync(request.BotId, ownerId!, cancellationToken);
+        if (ownerId is not { } normalizedOwnerId)
+        {
+            throw new InvalidOperationException("Owner id validation returned no normalized value.");
+        }
+
+        var result = await store.AcquireLeaseAsync(request.BotId, normalizedOwnerId, cancellationToken);
         return result switch
         {
             TelegramPollerLeaseResult.Granted granted => Results.Ok(
@@ -77,7 +82,12 @@ public static class TelegramEndpoints
             return validation;
         }
 
-        var result = await store.RenewLeaseAsync(botId, ownerId!, request.Generation, cancellationToken);
+        if (ownerId is not { } normalizedOwnerId)
+        {
+            throw new InvalidOperationException("Owner id validation returned no normalized value.");
+        }
+
+        var result = await store.RenewLeaseAsync(botId, normalizedOwnerId, request.Generation, cancellationToken);
         return LeaseResult(result);
     }
 
@@ -92,7 +102,12 @@ public static class TelegramEndpoints
             return validation;
         }
 
-        var result = await store.ReleaseLeaseAsync(botId, ownerId!, request.Generation, cancellationToken);
+        if (ownerId is not { } normalizedOwnerId)
+        {
+            throw new InvalidOperationException("Owner id validation returned no normalized value.");
+        }
+
+        var result = await store.ReleaseLeaseAsync(botId, normalizedOwnerId, request.Generation, cancellationToken);
         return LeaseResult(result);
     }
 

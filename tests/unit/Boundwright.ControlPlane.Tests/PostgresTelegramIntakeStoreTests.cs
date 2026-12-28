@@ -198,6 +198,44 @@ public sealed class PostgresTelegramIntakeStoreTests(PostgresFixture fixture) : 
     }
 
     [Fact]
+    public async Task Multiple_retryable_updates_are_durable_and_retried_in_order()
+    {
+        await using var db = await fixture.CreateDbContextAsync();
+        var project = await new PostgresProjectStore(db).CreateAsync(
+            NewProject(ActorId, "Telegram project"),
+            CancellationToken.None);
+        var options = ValidOptions(project.ProjectId);
+        var store = CreateStore(db, options);
+        var lease = Assert.IsType<TelegramPollerLeaseResult.Granted>(
+            await store.AcquireLeaseAsync(BotId, "poller-a", CancellationToken.None));
+        var failingStore = CreateStore(db, options, new ThrowingAuthorization());
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => failingStore.ProcessAsync(
+            NewRequest(lease.Generation, 11, "/implement telegram first retry"),
+            CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => failingStore.ProcessAsync(
+            NewRequest(lease.Generation, 12, "/implement telegram second retry"),
+            CancellationToken.None));
+
+        var higher = Assert.IsType<TelegramIntakeResult.Created>(await store.ProcessAsync(
+            NewRequest(lease.Generation, 13, "/implement telegram higher"),
+            CancellationToken.None));
+        Assert.Equal(11, higher.NextOffset);
+
+        var firstRetried = Assert.IsType<TelegramIntakeResult.Created>(await store.ProcessAsync(
+            NewRequest(lease.Generation, 11, "/implement telegram first retry"),
+            CancellationToken.None));
+        Assert.Equal(12, firstRetried.NextOffset);
+
+        var secondRetried = Assert.IsType<TelegramIntakeResult.Created>(await store.ProcessAsync(
+            NewRequest(lease.Generation, 12, "/implement telegram second retry"),
+            CancellationToken.None));
+        Assert.Equal(14, secondRetried.NextOffset);
+        Assert.Equal(3, await db.Tasks.CountAsync());
+        Assert.Equal(0, await db.TelegramRetryableUpdates.CountAsync());
+    }
+
+    [Fact]
     public async Task Concurrent_first_lease_acquisition_grants_exactly_one_poller()
     {
         await using var firstDb = await fixture.CreateDbContextAsync();
@@ -236,6 +274,16 @@ public sealed class PostgresTelegramIntakeStoreTests(PostgresFixture fixture) : 
             long projectId,
             CancellationToken cancellationToken) =>
             Task.FromResult<TelegramAuthorizationDecision>(new TelegramAuthorizationDecision.Unavailable());
+    }
+
+    private sealed class ThrowingAuthorization : ITelegramIntakeAuthorization
+    {
+        public Task<TelegramAuthorizationDecision> AuthorizeAsync(
+            long senderNumericId,
+            long chatId,
+            long projectId,
+            CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("transient authorization failure");
     }
 
     private static TelegramIntakeRequest NewRequest(

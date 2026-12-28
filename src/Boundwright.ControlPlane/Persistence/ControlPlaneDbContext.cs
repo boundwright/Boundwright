@@ -28,6 +28,7 @@ public sealed class ControlPlaneDbContext(DbContextOptions<ControlPlaneDbContext
     public DbSet<TelegramRefusalRecord> TelegramRefusals => Set<TelegramRefusalRecord>();
     public DbSet<TelegramPollerLeaseRecord> TelegramPollerLeases => Set<TelegramPollerLeaseRecord>();
     public DbSet<TelegramPollerOffsetRecord> TelegramPollerOffsets => Set<TelegramPollerOffsetRecord>();
+    public DbSet<TelegramRetryableUpdateRecord> TelegramRetryableUpdates => Set<TelegramRetryableUpdateRecord>();
 
     /// <summary>
     /// Schema For this service's tables and its own migration history. Every service owns a
@@ -163,6 +164,13 @@ public sealed class ControlPlaneDbContext(DbContextOptions<ControlPlaneDbContext
             offset.ToTable("telegram_poller_offsets");
             offset.HasKey(x => x.BotId);
             offset.Property(x => x.BotId).ValueGeneratedNever();
+        });
+
+        builder.Entity<TelegramRetryableUpdateRecord>(retryable =>
+        {
+            retryable.ToTable("telegram_retryable_updates");
+            retryable.HasKey(x => new { x.BotId, x.UpdateId });
+            retryable.Property(x => x.BotId).ValueGeneratedNever();
         });
 
         builder.Entity<AgentRunRecord>(run =>

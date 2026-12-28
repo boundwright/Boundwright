@@ -36,6 +36,11 @@ public sealed class PostgresTelegramIntakeStore(
             return new TelegramIntakeResult.InvalidBot();
         }
 
+        if (!await PrepareRetryableAsync(request, cancellationToken))
+        {
+            return new TelegramIntakeResult.StaleGeneration();
+        }
+
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await LockBotAsync(request.BotId, cancellationToken);
         var now = timeProvider.GetUtcNow();
@@ -100,8 +105,6 @@ public sealed class PostgresTelegramIntakeStore(
 
         if (decision is not TelegramAuthorizationDecision.Authorized allowed)
         {
-            await MarkRetryableAsync(request.BotId, request.UpdateId, cancellationToken);
-            await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return new TelegramIntakeResult.Unavailable();
         }
@@ -283,18 +286,51 @@ public sealed class PostgresTelegramIntakeStore(
         else
         {
             offset.HighestObservedUpdateId = Math.Max(offset.HighestObservedUpdateId ?? observedUpdateId, observedUpdateId);
-            if (offset.RetryableUpdateId == observedUpdateId)
+            var retryable = await db.TelegramRetryableUpdates
+                .SingleOrDefaultAsync(
+                    value => value.BotId == botId && value.UpdateId == observedUpdateId,
+                    cancellationToken);
+            if (retryable is not null)
             {
-                offset.RetryableUpdateId = null;
-                offset.NextUpdateId = checked(Math.Max(offset.NextUpdateId, offset.HighestObservedUpdateId.Value + 1));
+                db.TelegramRetryableUpdates.Remove(retryable);
             }
-            else if (offset.RetryableUpdateId is null && observedUpdateId >= offset.NextUpdateId)
+
+            var firstRetryable = await db.TelegramRetryableUpdates
+                .Where(value => value.BotId == botId && value.UpdateId != observedUpdateId)
+                .Select(value => (long?)value.UpdateId)
+                .MinAsync(cancellationToken);
+            if (firstRetryable is { } retryableUpdateId)
             {
-                offset.NextUpdateId = checked(observedUpdateId + 1);
+                offset.NextUpdateId = retryableUpdateId;
+            }
+            else if (observedUpdateId >= offset.NextUpdateId)
+            {
+                offset.NextUpdateId = checked(Math.Max(offset.NextUpdateId, offset.HighestObservedUpdateId.Value + 1));
             }
         }
 
         return offset.NextUpdateId;
+    }
+
+    private async System.Threading.Tasks.Task<bool> PrepareRetryableAsync(
+        TelegramIntakeRequest request,
+        CancellationToken cancellationToken)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await LockBotAsync(request.BotId, cancellationToken);
+        var now = timeProvider.GetUtcNow();
+        var lease = await LockLeaseAsync(request.BotId, cancellationToken);
+        if (lease is null
+            || lease.Generation != request.PollerGeneration
+            || lease.ExpiresAt <= now)
+        {
+            return false;
+        }
+
+        await MarkRetryableAsync(request.BotId, request.UpdateId, cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return true;
     }
 
     private async System.Threading.Tasks.Task MarkRetryableAsync(
@@ -311,15 +347,23 @@ public sealed class PostgresTelegramIntakeStore(
             {
                 BotId = botId,
                 NextUpdateId = updateId,
-                RetryableUpdateId = updateId,
             });
-            return;
+        }
+        else
+        {
+            offset.NextUpdateId = Math.Min(offset.NextUpdateId, updateId);
         }
 
-        offset.RetryableUpdateId = offset.RetryableUpdateId is { } retryable
-            ? Math.Min(retryable, updateId)
-            : updateId;
-        offset.NextUpdateId = Math.Min(offset.NextUpdateId, offset.RetryableUpdateId.Value);
+        if (!await db.TelegramRetryableUpdates.AnyAsync(
+                value => value.BotId == botId && value.UpdateId == updateId,
+                cancellationToken))
+        {
+            db.TelegramRetryableUpdates.Add(new TelegramRetryableUpdateRecord
+            {
+                BotId = botId,
+                UpdateId = updateId,
+            });
+        }
     }
 
     private static TelegramUpdateRecord NewUpdate(

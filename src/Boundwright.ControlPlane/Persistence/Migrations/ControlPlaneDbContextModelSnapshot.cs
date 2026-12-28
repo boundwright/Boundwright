@@ -751,9 +751,6 @@ partial class ControlPlaneDbContextModelSnapshot : ModelSnapshot
                 b.Property<long?>("HighestObservedUpdateId")
                     .HasColumnType("bigint");
 
-                b.Property<long?>("RetryableUpdateId")
-                    .HasColumnType("bigint");
-
                 b.HasKey("BotId");
 
                 b.ToTable("telegram_poller_offsets", "control_plane");
@@ -795,6 +792,19 @@ partial class ControlPlaneDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("RefusalId");
 
                 b.ToTable("telegram_refusals", "control_plane");
+            });
+
+        modelBuilder.Entity("Boundwright.ControlPlane.Persistence.TelegramRetryableUpdateRecord", b =>
+            {
+                b.Property<long>("BotId")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("UpdateId")
+                    .HasColumnType("bigint");
+
+                b.HasKey("BotId", "UpdateId");
+
+                b.ToTable("telegram_retryable_updates", "control_plane");
             });
 
         modelBuilder.Entity("Boundwright.ControlPlane.Persistence.TelegramUpdateRecord", b =>

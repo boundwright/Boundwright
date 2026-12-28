@@ -34,12 +34,24 @@ public partial class _20261228100930_TelegramIntake : Migration
             {
                 BotId = table.Column<long>(type: "bigint", nullable: false),
                 NextUpdateId = table.Column<long>(type: "bigint", nullable: false),
-                HighestObservedUpdateId = table.Column<long>(type: "bigint", nullable: true),
-                RetryableUpdateId = table.Column<long>(type: "bigint", nullable: true)
+                HighestObservedUpdateId = table.Column<long>(type: "bigint", nullable: true)
             },
             constraints: table =>
             {
                 table.PrimaryKey("PK_telegram_poller_offsets", x => x.BotId);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "telegram_retryable_updates",
+            schema: "control_plane",
+            columns: table => new
+            {
+                BotId = table.Column<long>(type: "bigint", nullable: false),
+                UpdateId = table.Column<long>(type: "bigint", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_telegram_retryable_updates", x => new { x.BotId, x.UpdateId });
             });
 
         migrationBuilder.CreateTable(
@@ -102,6 +114,10 @@ public partial class _20261228100930_TelegramIntake : Migration
 
         migrationBuilder.DropTable(
             name: "telegram_refusals",
+            schema: "control_plane");
+
+        migrationBuilder.DropTable(
+            name: "telegram_retryable_updates",
             schema: "control_plane");
 
         migrationBuilder.DropTable(
