@@ -1,4 +1,5 @@
 using Boundwright.ControlPlane.Authorization;
+using Boundwright.ControlPlane.Persistence;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Boundwright.ControlPlane.Telegram;
@@ -49,12 +50,12 @@ public static class TelegramEndpoints
         ITelegramIntakeStore store,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(request.OwnerId))
+        if (ValidateOwnerId(request.OwnerId, out var ownerId) is { } validation)
         {
-            return Results.BadRequest(new { reason = "OwnerIdRequired" });
+            return validation;
         }
 
-        var result = await store.AcquireLeaseAsync(request.BotId, request.OwnerId, cancellationToken);
+        var result = await store.AcquireLeaseAsync(request.BotId, ownerId!, cancellationToken);
         return result switch
         {
             TelegramPollerLeaseResult.Granted granted => Results.Ok(
@@ -71,7 +72,12 @@ public static class TelegramEndpoints
         ITelegramIntakeStore store,
         CancellationToken cancellationToken)
     {
-        var result = await store.RenewLeaseAsync(botId, request.OwnerId, request.Generation, cancellationToken);
+        if (ValidateOwnerId(request.OwnerId, out var ownerId) is { } validation)
+        {
+            return validation;
+        }
+
+        var result = await store.RenewLeaseAsync(botId, ownerId!, request.Generation, cancellationToken);
         return LeaseResult(result);
     }
 
@@ -81,7 +87,12 @@ public static class TelegramEndpoints
         ITelegramIntakeStore store,
         CancellationToken cancellationToken)
     {
-        var result = await store.ReleaseLeaseAsync(botId, request.OwnerId, request.Generation, cancellationToken);
+        if (ValidateOwnerId(request.OwnerId, out var ownerId) is { } validation)
+        {
+            return validation;
+        }
+
+        var result = await store.ReleaseLeaseAsync(botId, ownerId!, request.Generation, cancellationToken);
         return LeaseResult(result);
     }
 
@@ -109,4 +120,17 @@ public static class TelegramEndpoints
         TelegramPollerLeaseResult.Unavailable => Results.StatusCode(StatusCodes.Status503ServiceUnavailable),
         _ => throw new InvalidOperationException($"Unhandled Telegram lease result {result.GetType().Name}."),
     };
+
+    private static IResult? ValidateOwnerId(string? value, out string? normalized)
+    {
+        normalized = IdentifierRules.Normalize(value, out var problem);
+        return problem switch
+        {
+            null => null,
+            IdentifierProblem.Missing => Results.BadRequest(new { reason = "OwnerIdRequired" }),
+            IdentifierProblem.TooLong => Results.BadRequest(new { reason = "OwnerIdTooLong" }),
+            IdentifierProblem.ControlCharacter => Results.BadRequest(new { reason = "OwnerIdInvalid" }),
+            var unexpected => throw new InvalidOperationException($"Unhandled identifier problem {unexpected}."),
+        };
+    }
 }

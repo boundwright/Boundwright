@@ -41,12 +41,31 @@ public sealed class TelegramIntakeEndpointTests(PostgresFixture fixture) : IClas
             scoping: ProjectScopingOptions.NoClaim);
         using var client = factory.CreateClient();
 
+        var overlongOwnerId = new string('o', 201);
+        var invalidAcquire = await client.PostAsJsonAsync(
+            "/v1/telegram/poller/leases",
+            new { botId = BotId, ownerId = overlongOwnerId });
+        Assert.Equal(HttpStatusCode.BadRequest, invalidAcquire.StatusCode);
+
         var leaseResponse = await client.PostAsJsonAsync(
             "/v1/telegram/poller/leases",
             new { botId = BotId, ownerId = "poller-a" });
         Assert.Equal(HttpStatusCode.OK, leaseResponse.StatusCode);
         var lease = await leaseResponse.Content.ReadFromJsonAsync<JsonObject>();
         var generation = lease!["generation"]!.GetValue<long>();
+
+        var invalidRenew = await client.PutAsJsonAsync(
+            $"/v1/telegram/poller/leases/{BotId}",
+            new { botId = BotId, ownerId = overlongOwnerId, generation });
+        using var invalidReleaseRequest = new HttpRequestMessage(
+            HttpMethod.Delete,
+            $"/v1/telegram/poller/leases/{BotId}")
+        {
+            Content = JsonContent.Create(new { botId = BotId, ownerId = overlongOwnerId, generation }),
+        };
+        var invalidRelease = await client.SendAsync(invalidReleaseRequest);
+        Assert.Equal(HttpStatusCode.BadRequest, invalidRenew.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, invalidRelease.StatusCode);
 
         var payload = new
         {
