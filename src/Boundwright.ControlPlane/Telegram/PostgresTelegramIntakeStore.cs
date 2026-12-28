@@ -253,7 +253,7 @@ public sealed class PostgresTelegramIntakeStore(
             .FromSql($"SELECT * FROM control_plane.telegram_poller_leases WHERE \"BotId\" = {botId} FOR UPDATE")
             .SingleOrDefaultAsync(cancellationToken);
 
-    private System.Threading.Tasks.Task LockBotAsync(long botId, CancellationToken cancellationToken) =>
+    private System.Threading.Tasks.Task<int> LockBotAsync(long botId, CancellationToken cancellationToken) =>
         db.Database.ExecuteSqlRawAsync(
             "SELECT pg_advisory_xact_lock({0})",
             [botId],
