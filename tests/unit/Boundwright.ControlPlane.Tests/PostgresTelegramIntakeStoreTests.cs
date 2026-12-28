@@ -1,0 +1,184 @@
+using Boundwright.Contracts.Telegram;
+using Boundwright.ControlPlane.Projects;
+using Boundwright.ControlPlane.Telegram;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using TaskState = Boundwright.Contracts.Tasks.TaskState;
+
+namespace Boundwright.ControlPlane.Tests;
+
+/// <summary>
+/// Telegram intake's correctness claims are database claims: the unique delivery key, the refusal row,
+/// the task/revision, and the fenced poller generation must all be observed against PostgreSQL.
+/// ADR-0051, issue #97.
+/// </summary>
+public sealed class PostgresTelegramIntakeStoreTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>, IAsyncLifetime
+{
+    private const long BotId = 123456;
+    private const long ChatId = -100;
+    private const long SenderNumericId = 12345;
+    private const string ActorId = "telegram-intake-owner";
+
+    public async Task InitializeAsync() => await fixture.ResetAsync();
+
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    [Fact]
+    public async Task One_update_creates_one_proposed_task_and_a_replay_returns_the_same_task()
+    {
+        await using var db = await fixture.CreateDbContextAsync();
+        var project = await new PostgresProjectStore(db).CreateAsync(
+            NewProject(ActorId, "Telegram project"),
+            CancellationToken.None);
+        var options = ValidOptions(project.ProjectId);
+        var store = CreateStore(db, options);
+        var lease = Assert.IsType<TelegramPollerLeaseResult.Granted>(
+            await store.AcquireLeaseAsync(BotId, "poller-a", CancellationToken.None));
+
+        var request = NewRequest(lease.Generation, 10, "/implement telegram fix this verbatim");
+        var created = Assert.IsType<TelegramIntakeResult.Created>(
+            await store.ProcessAsync(request, CancellationToken.None));
+        var replay = Assert.IsType<TelegramIntakeResult.Replay>(
+            await store.ProcessAsync(request, CancellationToken.None));
+
+        Assert.Equal(created.TaskId, replay.TaskId);
+        Assert.Equal(11, created.NextOffset);
+        Assert.Equal(11, replay.NextOffset);
+        Assert.Equal(1, await db.Tasks.CountAsync());
+        Assert.Equal(1, await db.TelegramUpdates.CountAsync());
+
+        var task = await db.Tasks.SingleAsync();
+        var revision = await db.TaskRevisions.SingleAsync();
+        Assert.Equal(task.TaskId, revision.TaskId);
+        Assert.Equal(TaskState.Proposed, task.State);
+        Assert.Equal("fix this verbatim", revision.Instruction);
+        Assert.Equal("https://example.test/telegram", revision.RepositoryUrl);
+        Assert.Equal("main", revision.Branch);
+    }
+
+    [Fact]
+    public async Task An_unknown_sender_writes_one_sender_not_allowlisted_refusal_and_no_task()
+    {
+        await using var db = await fixture.CreateDbContextAsync();
+        var project = await new PostgresProjectStore(db).CreateAsync(
+            NewProject(ActorId, "Telegram project"),
+            CancellationToken.None);
+        var store = CreateStore(db, ValidOptions(project.ProjectId));
+        var lease = Assert.IsType<TelegramPollerLeaseResult.Granted>(
+            await store.AcquireLeaseAsync(BotId, "poller-a", CancellationToken.None));
+
+        var result = await store.ProcessAsync(
+            NewRequest(lease.Generation, 10, "/implement telegram stranger", senderNumericId: 99999),
+            CancellationToken.None);
+
+        var terminal = Assert.IsType<TelegramIntakeResult.Terminal>(result);
+        Assert.Equal(TelegramRefusalReason.SenderNotAllowlisted, terminal.Reason);
+        Assert.Equal(1, await db.TelegramRefusals.CountAsync());
+        Assert.Equal(0, await db.Tasks.CountAsync());
+        Assert.Equal(TelegramRefusalReason.SenderNotAllowlisted, (await db.TelegramRefusals.SingleAsync()).Reason);
+    }
+
+    [Fact]
+    public async Task A_stale_generation_writes_no_update_task_or_offset()
+    {
+        await using var db = await fixture.CreateDbContextAsync();
+        var project = await new PostgresProjectStore(db).CreateAsync(
+            NewProject(ActorId, "Telegram project"),
+            CancellationToken.None);
+        var store = CreateStore(db, ValidOptions(project.ProjectId));
+        var first = Assert.IsType<TelegramPollerLeaseResult.Granted>(
+            await store.AcquireLeaseAsync(BotId, "poller-a", CancellationToken.None));
+        Assert.IsType<TelegramPollerLeaseResult.Granted>(
+            await store.ReleaseLeaseAsync(BotId, "poller-a", first.Generation, CancellationToken.None));
+        Assert.IsType<TelegramPollerLeaseResult.Granted>(
+            await store.AcquireLeaseAsync(BotId, "poller-b", CancellationToken.None));
+
+        var result = await store.ProcessAsync(
+            NewRequest(first.Generation, 10, "/implement telegram stale"),
+            CancellationToken.None);
+
+        Assert.IsType<TelegramIntakeResult.StaleGeneration>(result);
+        Assert.Equal(0, await db.TelegramUpdates.CountAsync());
+        Assert.Equal(0, await db.TelegramPollerOffsets.CountAsync());
+        Assert.Equal(0, await db.Tasks.CountAsync());
+    }
+
+    [Fact]
+    public async Task A_sender_who_owns_another_project_gets_one_sender_does_not_own_project_refusal()
+    {
+        await using var db = await fixture.CreateDbContextAsync();
+        var source = await new PostgresProjectStore(db).CreateAsync(
+            NewProject(ActorId, "Source project"),
+            CancellationToken.None);
+        var target = await new PostgresProjectStore(db).CreateAsync(
+            NewProject("another-owner", "Target project"),
+            CancellationToken.None);
+        var options = ValidOptions(target.ProjectId);
+        var store = CreateStore(db, options);
+        var lease = Assert.IsType<TelegramPollerLeaseResult.Granted>(
+            await store.AcquireLeaseAsync(BotId, "poller-a", CancellationToken.None));
+
+        var result = await store.ProcessAsync(
+            NewRequest(lease.Generation, 10, "/implement telegram foreign"),
+            CancellationToken.None);
+
+        var terminal = Assert.IsType<TelegramIntakeResult.Terminal>(result);
+        Assert.Equal(TelegramRefusalReason.SenderDoesNotOwnProject, terminal.Reason);
+        Assert.Equal(1, await db.TelegramRefusals.CountAsync());
+        Assert.Equal(0, await db.Tasks.CountAsync());
+        Assert.NotEqual(source.ProjectId, target.ProjectId);
+    }
+
+    private static PostgresTelegramIntakeStore CreateStore(
+        Persistence.ControlPlaneDbContext db,
+        TelegramOptions options)
+    {
+        var directory = new TelegramDirectory(Options.Create(options));
+        return new PostgresTelegramIntakeStore(
+            db,
+            directory,
+            new TelegramIntakeAuthorization(directory, new PostgresProjectStore(db)),
+            Options.Create(options),
+            TimeProvider.System);
+    }
+
+    private static TelegramIntakeRequest NewRequest(
+        long generation,
+        long updateId,
+        string text,
+        long senderNumericId = SenderNumericId) => new()
+    {
+        BotId = BotId,
+        SenderNumericId = senderNumericId,
+        ChatId = ChatId,
+        UpdateId = updateId,
+        PollerGeneration = generation,
+        MessageId = updateId,
+        Text = text,
+    };
+
+    private static TelegramOptions ValidOptions(long projectId) => new()
+    {
+        Enabled = true,
+        BotId = BotId,
+        Senders = [new TelegramSenderOptions { NumericId = SenderNumericId, ActorId = ActorId }],
+        Projects = [new TelegramProjectOptions { Alias = "telegram", ProjectId = projectId }],
+        Bindings =
+        [
+            new TelegramChatBindingOptions
+            {
+                ChatId = ChatId,
+                ProjectId = projectId,
+                RepositoryUrl = "https://example.test/telegram",
+                Branch = "main",
+            },
+        ],
+    };
+
+    private static NewProject NewProject(string owner, string displayName) => new()
+    {
+        OwnerActorId = owner,
+        DisplayName = displayName,
+        CreatedAt = DateTimeOffset.UtcNow,
+    };
+}

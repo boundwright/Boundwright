@@ -185,6 +185,7 @@ app.MapCommandListEndpoints();
 app.MapAgentRunEventEndpoints();
 app.MapWorkspaceEndpoints();
 app.MapAuditEventEndpoints();
+app.MapTelegramEndpoints();
 
 // Keep an unknown API path an API 404 rather than the SPA's index page. Mapped endpoints win over the fallback,
 // so this only catches the paths no endpoint claims.
