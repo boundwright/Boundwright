@@ -189,7 +189,7 @@ public sealed class TelegramOptions
         }
     }
 
-    private bool ValidateBinding(
+    private static bool ValidateBinding(
         TelegramChatBindingOptions? binding,
         int index,
         HashSet<long> configuredProjectIds,
