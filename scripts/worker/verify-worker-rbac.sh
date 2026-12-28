@@ -23,7 +23,7 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 chart="$repo_root/charts/boundwright-worker"
-source_file="$repo_root/src/Boundwright.Worker/KubernetesWorkspaceCluster.cs"
+source_file="$repo_root/src/Boundwright.Worker/Workspace/Cluster/KubernetesWorkspaceCluster.cs"
 release="worker-check"
 workdir="$(mktemp -d)"
 trap 'rm -rf "$workdir"' EXIT
@@ -38,7 +38,10 @@ if ! helm lint "$chart" >"$workdir/lint.txt" 2>&1; then
   sed 's/^/        /' "$workdir/lint.txt"
 fi
 
-helm template "$release" "$chart" >"$workdir/manifest.yaml"
+# `workspace.storageClass` has no default: it names a class that exists on the target cluster, which the chart cannot
+# know (Docker Desktop has `hostpath`, K3s has `local-path`, neither has `standard`). The install passes the cluster's
+# default; the gate passes a placeholder, because what it asserts is RBAC, not storage.
+helm template "$release" "$chart" --set workspace.storageClass=local-path >"$workdir/manifest.yaml"
 ruby -ryaml -rjson -e 'puts JSON.generate(YAML.load_stream(File.read(ARGV[0])).compact)' \
   "$workdir/manifest.yaml" >"$workdir/manifest.json"
 pass "helm template renders"
@@ -199,7 +202,7 @@ ruby -rjson -e '
 echo "== 7. the Worker refuses more than one replica"
 # The lease and the control surface's assignment are process-local, so a second replica is a Worker that cannot answer
 # for the run the Service routes to it. The chart must fail the render rather than accept a value it cannot honour.
-if helm template "$release" "$chart" --set replicaCount=2 >"$workdir/two-replicas.txt" 2>&1; then
+if helm template "$release" "$chart" --set workspace.storageClass=local-path --set replicaCount=2 >"$workdir/two-replicas.txt" 2>&1; then
   fail "the chart rendered two Worker replicas even though the held lease is process-local"
 else
   pass "the chart refuses more than one Worker replica"
