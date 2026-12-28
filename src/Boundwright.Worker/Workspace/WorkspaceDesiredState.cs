@@ -130,7 +130,19 @@ public sealed record WorkspaceDesiredState
     public void Validate()
     {
         ValidateAgent(Agent);
+        ValidateRenderedTogether();
+        ValidateSecretSeparation();
+        ValidateNamespaceAndLabels();
+        ValidateNetwork();
+    }
 
+    /// <summary>
+    /// The Job, its credential Secret, and the Supervisor capability Secret are rendered together or not at all. One
+    /// without the others is a workspace whose attempt either has no credential or names a Secret nobody wrote, which the
+    /// API server refuses at apply — mapped by the provisioner to a retry that never converges. SPEC §17 SEC-06, ADR-0045.
+    /// </summary>
+    private void ValidateRenderedTogether()
+    {
         if ((Agent is null) != (AgentSecret is null)
             || (Agent is null) != (ControlSurfaceSecret is null))
         {
@@ -141,13 +153,28 @@ public sealed record WorkspaceDesiredState
         {
             throw new InvalidOperationException("The attempt Job must reference the same purpose-built Secret the workspace renders (SPEC §17 SEC-06).");
         }
+    }
 
+    /// <summary>
+    /// The capability must never share a Secret with the agent credential, or a mount of the one would hand the other to
+    /// the container it was kept away from. ADR-0045.
+    /// </summary>
+    private void ValidateSecretSeparation()
+    {
         if (ControlSurfaceSecret is { } capability
             && (string.IsNullOrWhiteSpace(capability.Name) || capability.Name == AgentSecret?.Name))
         {
             throw new InvalidOperationException("The Supervisor capability must live in its own named Secret, never the agent credential Secret (ADR-0045).");
         }
+    }
 
+    /// <summary>
+    /// A namespace must be named, carry <em>every</em> Pod Security label, and carry none that names a level below the
+    /// template's. A partial set and an edited level are both silent relaxations, and Pod Security is the control that
+    /// makes the rest of the namespace's policy meaningful. SPEC §17 SEC-02.
+    /// </summary>
+    private void ValidateNamespaceAndLabels()
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(Namespace);
 
         foreach (var (key, value) in Labels)
@@ -165,7 +192,16 @@ public sealed record WorkspaceDesiredState
             throw new InvalidOperationException(
                 "A workspace namespace must carry every Pod Security label; a partial set is a silent downgrade. SPEC §17 SEC-02.");
         }
+    }
 
+    /// <summary>
+    /// Default-deny both ways, no automounted API token, and every peer renderable: a peer namespace is a
+    /// <c>matchLabels</c> value the API server validates and a CIDR becomes an <c>ipBlock</c>, so a value that is neither
+    /// would widen the selector or be refused at apply, and a peer with no usable port would admit nothing.
+    /// SPEC §17 SEC-02, SEC-03.
+    /// </summary>
+    private void ValidateNetwork()
+    {
         if (!Network.PolicyTypes.Contains(NetworkPolicyType.Ingress, StringComparer.Ordinal)
             || !Network.PolicyTypes.Contains(NetworkPolicyType.Egress, StringComparer.Ordinal))
         {
@@ -185,10 +221,6 @@ public sealed record WorkspaceDesiredState
                 "A workspace allow policy must name at least the proxy, Gateway, and DNS peers; an empty allow list would starve the workload. SPEC §17 SEC-03.");
         }
 
-        // A peer namespace becomes a matchLabels value the API server validates, and a CIDR becomes an ipBlock, so a
-        // value that is not a DNS-1123 label or a valid CIDR would either widen the selector or be rejected at apply
-        // time. A peer with no usable port would render a rule that admits no traffic. Both are negative controls the
-        // template must fail before the cluster sees them (SPEC §17 SEC-03).
         static bool HasUsableDestination(WorkspacePeerSpec peer) =>
             (peer.Namespace is { } ns
                 ? WorkspacePeerNamespace.IsValid(ns)
