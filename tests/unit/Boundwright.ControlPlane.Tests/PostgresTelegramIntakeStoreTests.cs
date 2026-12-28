@@ -147,15 +147,15 @@ public sealed class PostgresTelegramIntakeStoreTests(PostgresFixture fixture) : 
         long updateId,
         string text,
         long senderNumericId = SenderNumericId) => new()
-    {
-        BotId = BotId,
-        SenderNumericId = senderNumericId,
-        ChatId = ChatId,
-        UpdateId = updateId,
-        PollerGeneration = generation,
-        MessageId = updateId,
-        Text = text,
-    };
+        {
+            BotId = BotId,
+            SenderNumericId = senderNumericId,
+            ChatId = ChatId,
+            UpdateId = updateId,
+            PollerGeneration = generation,
+            MessageId = updateId,
+            Text = text,
+        };
 
     private static TelegramOptions ValidOptions(long projectId) => new()
     {
