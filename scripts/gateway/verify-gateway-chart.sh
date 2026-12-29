@@ -351,6 +351,10 @@ refuse_render() {
 
 refuse_render "a missing Gateway image digest" --set image.digest=
 refuse_render "a tag-only Gateway image" --set image.digest=latest
+refuse_render "a missing Gateway pod name label" --set-json 'gateway.podLabels=null'
+refuse_render "an empty Gateway pod name label" --set-json 'gateway.podLabels={"app.kubernetes.io/name":""}'
+refuse_render "a Gateway pod label that collides with the Deployment selector" --set-json 'gateway.podLabels={"app.kubernetes.io/name":"boundwright-gateway","app.kubernetes.io/instance":"other"}'
+refuse_render "a Gateway pod label that collides with a common label" --set-json 'gateway.podLabels={"app.kubernetes.io/name":"boundwright-gateway","boundwright.io/role":"llm"}' --set-json 'commonLabels={"boundwright.io/role":"platform"}'
 
 refuse_render "a missing attempt selector (would admit every namespace)" --set-json 'attemptNamespaces=null'
 refuse_render "a missing Gateway pod selector (would target every pod in the namespace)" --set-json 'gateway=null'
