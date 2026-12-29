@@ -19,6 +19,10 @@ public sealed class FakeTelegramControlPlaneClient : ITelegramControlPlaneClient
 
     public long? Offset { get; set; }
 
+    public Queue<TelegramOffsetOutcome> OffsetAnswers { get; } = new();
+
+    public int OffsetReads { get; private set; }
+
     public List<TelegramIntakeSubmission> Submissions { get; } = [];
 
     public Queue<TelegramIntakeOutcome> Outcomes { get; } = new();
@@ -38,8 +42,14 @@ public sealed class FakeTelegramControlPlaneClient : ITelegramControlPlaneClient
         return Task.FromResult<TelegramLeaseOutcome>(new TelegramLeaseOutcome.Granted(generation, Expiry));
     }
 
-    public Task<long?> ReadOffsetAsync(CancellationToken cancellationToken) =>
-        Task.FromResult(Offset);
+    public Task<TelegramOffsetOutcome> ReadOffsetAsync(CancellationToken cancellationToken)
+    {
+        OffsetReads++;
+        return Task.FromResult(
+            OffsetAnswers.Count > 0
+                ? OffsetAnswers.Dequeue()
+                : new TelegramOffsetOutcome.Read(Offset));
+    }
 
     public Task<TelegramIntakeOutcome> SubmitAsync(
         TelegramIntakeSubmission submission,

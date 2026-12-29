@@ -45,7 +45,7 @@ public sealed class TelegramPoller(
 
         try
         {
-            var offset = await controlPlane.ReadOffsetAsync(cancellationToken);
+            var offset = await ReadOffsetAsync(cancellationToken);
             while (!cancellationToken.IsCancellationRequested)
             {
                 var renewed = await controlPlane.RenewLeaseAsync(lease.Generation, cancellationToken);
@@ -101,6 +101,30 @@ public sealed class TelegramPoller(
         }
 
         return TelegramPollerOutcome.Stopped;
+    }
+
+    /// <summary>
+    /// The durable offset, asked for again while the Control Plane cannot answer. A failed read is not "no
+    /// offset": polling with none would re-read Telegram's whole retained window, so the loop backs off the
+    /// way it does for an unavailable lease renewal ([ADR-0051](../../../docs/adr/0051-telegram-adapter.md)).
+    /// </summary>
+    private async Task<long?> ReadOffsetAsync(CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            var read = await controlPlane.ReadOffsetAsync(cancellationToken);
+            if (read is TelegramOffsetOutcome.Read durable)
+            {
+                return durable.NextOffset;
+            }
+
+            logger.LogWarning(
+                "The Telegram poller offset for bot {BotId} could not be read; backing off before asking again.",
+                options.BotId);
+            await BackoffAsync(cancellationToken);
+        }
+
+        throw new OperationCanceledException(cancellationToken);
     }
 
     private async Task<CycleResult> PollOnceAsync(

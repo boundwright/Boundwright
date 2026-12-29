@@ -13,7 +13,7 @@ public interface ITelegramControlPlaneClient
 
     Task<TelegramLeaseOutcome> ReleaseLeaseAsync(long generation, CancellationToken cancellationToken);
 
-    Task<long?> ReadOffsetAsync(CancellationToken cancellationToken);
+    Task<TelegramOffsetOutcome> ReadOffsetAsync(CancellationToken cancellationToken);
 
     Task<TelegramIntakeOutcome> SubmitAsync(
         TelegramIntakeSubmission submission,

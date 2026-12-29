@@ -67,7 +67,7 @@ public sealed class TelegramControlPlaneClient(
         return await SendLeaseAsync(request, cancellationToken);
     }
 
-    public async Task<long?> ReadOffsetAsync(CancellationToken cancellationToken)
+    public async Task<TelegramOffsetOutcome> ReadOffsetAsync(CancellationToken cancellationToken)
     {
         using var request = CreateRequest(
             HttpMethod.Get,
@@ -79,22 +79,18 @@ public sealed class TelegramControlPlaneClient(
             if (response.StatusCode != HttpStatusCode.OK)
             {
                 logger.LogWarning("Telegram offset read answered {StatusCode}.", (int)response.StatusCode);
-                return null;
+                return new TelegramOffsetOutcome.Failed();
             }
 
             using var document = await ReadDocumentAsync(response, cancellationToken);
-            return document.RootElement.TryGetProperty("nextOffset", out var value)
-                && value.ValueKind == JsonValueKind.Number
-                && value.TryGetInt64(out var offset)
-                    ? offset
-                    : null;
+            return ReadOffset(document.RootElement);
         }
         catch (Exception ex) when (IsTransportFailure(ex, cancellationToken))
         {
 #pragma warning disable S6667 // The exception message can carry the request URI; it is not logged.
             logger.LogWarning("Telegram offset read failed with {ErrorType}.", ex.GetType().Name);
 #pragma warning restore S6667
-            return null;
+            return new TelegramOffsetOutcome.Failed();
         }
     }
 
@@ -179,6 +175,26 @@ public sealed class TelegramControlPlaneClient(
 #pragma warning restore S6667
             return new TelegramLeaseOutcome.Unavailable();
         }
+    }
+
+    /// <summary>
+    /// The Control Plane's stored offset, or <see cref="TelegramOffsetOutcome.Failed"/> when the body does not
+    /// answer the question. An absent or null <c>nextOffset</c> is "no row yet"; any other value that is not a
+    /// number is malformed and is refused rather than read as no offset (SPEC §16.3).
+    /// </summary>
+    private static TelegramOffsetOutcome ReadOffset(JsonElement root)
+    {
+        if (!root.TryGetProperty("nextOffset", out var value) || value.ValueKind == JsonValueKind.Null)
+        {
+            return new TelegramOffsetOutcome.Read(null);
+        }
+
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var offset))
+        {
+            return new TelegramOffsetOutcome.Read(offset);
+        }
+
+        return new TelegramOffsetOutcome.Failed();
     }
 
     private async Task<TelegramIntakeOutcome> ReadCreatedAsync(

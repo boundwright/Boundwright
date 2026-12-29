@@ -139,6 +139,28 @@ public sealed class TelegramPollerTests
     }
 
     [Fact]
+    public async Task An_unreadable_offset_backs_off_before_the_first_poll_rather_than_polling_with_none()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var clock = new ImmediateTimeProvider();
+        var controlPlane = new FakeTelegramControlPlaneClient();
+        controlPlane.OffsetAnswers.Enqueue(new TelegramOffsetOutcome.Failed());
+        controlPlane.OffsetAnswers.Enqueue(new TelegramOffsetOutcome.Read(10));
+        var bot = new FakeTelegramBotClient
+        {
+            StopAfterPolls = 1,
+            Cancellation = cancellation,
+        };
+
+        await Create(controlPlane, bot, clock, TimeSpan.FromMilliseconds(250))
+            .RunAsync(cancellation.Token);
+
+        Assert.Equal(2, controlPlane.OffsetReads);
+        Assert.Contains(TimeSpan.FromMilliseconds(250), clock.Delays);
+        Assert.Equal(new long?[] { 10 }, bot.Offsets);
+    }
+
+    [Fact]
     public async Task A_lost_lease_stops_before_the_next_poll()
     {
         var controlPlane = new FakeTelegramControlPlaneClient

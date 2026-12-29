@@ -109,13 +109,45 @@ public sealed class TelegramControlPlaneClientTests
     {
         var (client, handler) = Create(HttpStatusCode.OK, """{"nextOffset":42}""");
 
-        var offset = await client.ReadOffsetAsync(CancellationToken.None);
+        var outcome = await client.ReadOffsetAsync(CancellationToken.None);
 
-        Assert.Equal(42, offset);
+        var durable = Assert.IsType<TelegramOffsetOutcome.Read>(outcome);
+        Assert.Equal(42, durable.NextOffset);
         Assert.Contains(
             "/v1/telegram/poller/offsets/123456",
             Assert.Single(handler.RequestUris),
             StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_stored_offset_that_is_absent_is_a_read_with_no_offset()
+    {
+        var (client, _) = Create(HttpStatusCode.OK, """{"nextOffset":null}""");
+
+        var outcome = await client.ReadOffsetAsync(CancellationToken.None);
+
+        var durable = Assert.IsType<TelegramOffsetOutcome.Read>(outcome);
+        Assert.Null(durable.NextOffset);
+    }
+
+    [Fact]
+    public async Task A_failed_offset_read_is_not_a_missing_offset()
+    {
+        var (client, _) = Create(HttpStatusCode.ServiceUnavailable, """{"reason":"unavailable"}""");
+
+        var outcome = await client.ReadOffsetAsync(CancellationToken.None);
+
+        Assert.IsType<TelegramOffsetOutcome.Failed>(outcome);
+    }
+
+    [Fact]
+    public async Task An_offset_that_is_not_a_number_is_refused_rather_than_read_as_none()
+    {
+        var (client, _) = Create(HttpStatusCode.OK, """{"nextOffset":"42"}""");
+
+        var outcome = await client.ReadOffsetAsync(CancellationToken.None);
+
+        Assert.IsType<TelegramOffsetOutcome.Failed>(outcome);
     }
 
     [Fact]

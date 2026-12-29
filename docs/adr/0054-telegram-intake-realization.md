@@ -47,3 +47,6 @@ first lease acquisition. The unreleased Telegram migration contains the retryabl
 no dead update status column.
 `TelegramIntakeEndpointTests` covers the HTTP lease and creation/replay marker. Configuration and
 authorization tests from ADR-0051 remain part of the acceptance surface.
+`TelegramControlPlaneClientTests` proves the adapter's offset read answers `Read` or `Failed` and never
+folds a failed read into "no row", and `TelegramPollerTests` proves the poller backs off on `Failed`
+instead of polling with no offset.
