@@ -18,6 +18,9 @@ public sealed class FakeWorkspaceCluster : IWorkspaceCluster
 
     public WorkspaceAgentJobStatus AgentJobStatus { get; set; } = WorkspaceAgentJobStatus.Running();
 
+    /// <summary>Thrown by the next <see cref="ObserveAgentJobAsync"/>, to model an RBAC denial or a transient read failure.</summary>
+    public Exception? ObserveThrows { get; set; }
+
     /// <summary>The authority refusal a startup probe reports, or null when every permission is present.</summary>
     public string? AuthorityRefusal { get; set; }
 
@@ -108,5 +111,13 @@ public sealed class FakeWorkspaceCluster : IWorkspaceCluster
         string attemptId,
         long leaseEpoch,
         CancellationToken cancellationToken)
-        => Task.FromResult(AgentJobStatus);
+    {
+        if (ObserveThrows is { } failure)
+        {
+            ObserveThrows = null;
+            throw failure;
+        }
+
+        return Task.FromResult(AgentJobStatus);
+    }
 }

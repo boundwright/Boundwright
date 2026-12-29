@@ -162,6 +162,103 @@ public sealed class WorkerLoopWorkspaceTests
     }
 
     [Fact]
+    public async Task AFencedFinishReport_StopsTheJobButDoesNotReleaseALeaseItNoLongerHolds()
+    {
+        // The Control Plane answers a finish report with 409 for a run in a state this report cannot move (a Starting run
+        // with no Supervisor yet, or one the platform already ended). Fenced means this Worker no longer holds the run, so
+        // it must stop the epoch's Job but must not release a lease it does not own (SPEC §11.3, §16.8).
+        var leases = new FakeLeaseClient();
+        leases.Enqueue(new LeaseAcquisition.Acquired(Lease() with { Deadline = DateTimeOffset.UtcNow.AddMinutes(90) }));
+        var cluster = new FakeWorkspaceCluster
+        {
+            AgentJobStatus = WorkspaceAgentJobStatus.Failed("provider returned 401"),
+        };
+        var controlPlane = new FakeWorkspaceControlPlaneClient();
+        var finishes = new FakeRunFinishClient { Result = RunFinishOutcome.Fenced };
+        var agent = new WorkspaceAgentOptions
+        {
+            Enabled = true,
+            Image = "ghcr.io/boundwright/boundwright/agent-pi-dotnet@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            Model = "deepseek-v4.1-flash:cloud",
+        };
+        var loop = CreateLoop(
+            leases,
+            CreateReconciler(cluster, controlPlane, agent),
+            out _,
+            finishes: finishes);
+
+        await RunUntilAsync(loop, () => cluster.Stopped.Count > 0);
+
+        Assert.Single(finishes.Reports);
+        Assert.Equal(("attempt-1", 1L), Assert.Single(cluster.Stopped));
+        // The fenced path drops the hold without a release: a lease this Worker cannot prove it holds is left to expire.
+        Assert.Empty(leases.Released);
+    }
+
+    [Fact]
+    public async Task AFencedFinishReport_RetriesATransientStopFailureBeforeDroppingTheLease()
+    {
+        var leases = new FakeLeaseClient();
+        leases.Enqueue(new LeaseAcquisition.Acquired(Lease() with { Deadline = DateTimeOffset.UtcNow.AddMinutes(90) }));
+        var cluster = new FakeWorkspaceCluster
+        {
+            AgentJobStatus = WorkspaceAgentJobStatus.Failed("provider returned 401"),
+        };
+        cluster.StopFailures.Enqueue(new InvalidOperationException("temporary delete failure"));
+        var controlPlane = new FakeWorkspaceControlPlaneClient();
+        var finishes = new FakeRunFinishClient { Result = RunFinishOutcome.Fenced };
+        var agent = new WorkspaceAgentOptions
+        {
+            Enabled = true,
+            Image = "ghcr.io/boundwright/boundwright/agent-pi-dotnet@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            Model = "deepseek-v4.1-flash:cloud",
+        };
+        var loop = CreateLoop(
+            leases,
+            CreateReconciler(cluster, controlPlane, agent),
+            out _,
+            finishes: finishes);
+
+        await RunUntilAsync(loop, () => finishes.Reports.Count > 1);
+
+        Assert.Equal(2, finishes.Reports.Count);
+        Assert.Equal(("attempt-1", 1L), Assert.Single(cluster.Stopped));
+        Assert.Empty(leases.Released);
+    }
+
+    [Fact]
+    public async Task AnAuthorityDeniedJobRead_StopsTheWorkerInsteadOfRetrying()
+    {
+        // Losing `get jobs` is a refusal of this Worker's authority, not a flaky API server. It must fail closed like every
+        // other cluster mutation, not hold a lease it can no longer manage. SPEC §19, ADR-0028.
+        var leases = new FakeLeaseClient();
+        leases.Enqueue(new LeaseAcquisition.Acquired(Lease() with { Deadline = DateTimeOffset.UtcNow.AddMinutes(90) }));
+        var cluster = new FakeWorkspaceCluster
+        {
+            ObserveThrows = new WorkspaceAuthorityDeniedException("forbidden: cannot get jobs"),
+        };
+        var controlPlane = new FakeWorkspaceControlPlaneClient();
+        var finishes = new FakeRunFinishClient();
+        var agent = new WorkspaceAgentOptions
+        {
+            Enabled = true,
+            Image = "ghcr.io/boundwright/boundwright/agent-pi-dotnet@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            Model = "deepseek-v4.1-flash:cloud",
+        };
+        var loop = CreateLoop(
+            leases,
+            CreateReconciler(cluster, controlPlane, agent),
+            out _,
+            finishes: finishes);
+
+        // The loop stops and shuts down, stopping the Job and releasing the lease it still holds on the way out.
+        await RunUntilAsync(loop, () => leases.Released.Count > 0);
+
+        Assert.Empty(finishes.Reports);
+        Assert.Equal(("attempt-1", 1L), Assert.Single(cluster.Stopped));
+    }
+
+    [Fact]
     public async Task TheRenderedControlSurfaceSecret_CarriesTheCapabilityTheSurfaceExpects()
     {
         var leases = new FakeLeaseClient();

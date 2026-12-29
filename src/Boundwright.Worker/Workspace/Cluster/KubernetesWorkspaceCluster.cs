@@ -388,36 +388,7 @@ public sealed class KubernetesWorkspaceCluster : IWorkspaceCluster
             throw Denied($"read the attempt Job '{jobName}'", ex);
         }
 
-        var status = job.Status;
-        if (status?.Failed > 0)
-        {
-            return WorkspaceAgentJobStatus.Failed(JobDetail(status, "Job reported failed pods."));
-        }
-
-        if (status?.Conditions?.Any(condition => string.Equals(condition.Type, "Failed", StringComparison.OrdinalIgnoreCase)) == true)
-        {
-            return WorkspaceAgentJobStatus.Failed(JobDetail(status, "Job reported a failed condition."));
-        }
-
-        if (status?.Succeeded > 0
-            || status?.Conditions?.Any(condition => string.Equals(condition.Type, "Complete", StringComparison.OrdinalIgnoreCase)) == true)
-        {
-            return WorkspaceAgentJobStatus.Succeeded(JobDetail(status, "Job completed."));
-        }
-
-        return WorkspaceAgentJobStatus.Running();
-    }
-
-    private static string JobDetail(V1JobStatus status, string fallback)
-    {
-        var condition = status.Conditions?.LastOrDefault(condition =>
-            string.Equals(condition.Type, "Failed", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(condition.Type, "Complete", StringComparison.OrdinalIgnoreCase));
-
-        return string.Join(
-            " ",
-            new[] { condition?.Reason, condition?.Message, fallback }
-                .Where(value => !string.IsNullOrWhiteSpace(value)));
+        return WorkspaceAgentJobStatusReader.Read(job.Status);
     }
 
     private async Task DeleteJobAsync(string jobName, string ns, CancellationToken cancellationToken)

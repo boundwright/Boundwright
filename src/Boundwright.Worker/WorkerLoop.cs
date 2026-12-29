@@ -315,6 +315,16 @@ public sealed class WorkerLoop(
         {
             status = await workspace.ObserveAgentJobAsync(held, stoppingToken);
         }
+        catch (WorkspaceAuthorityDeniedException ex)
+        {
+            // The cluster refused the read, so this Worker can no longer manage the attempt it holds. That is the same
+            // fail-closed posture every other cluster mutation takes, not a transient error to retry (SPEC §19, ADR-0028).
+            logger.LogCritical(
+                ex,
+                "The cluster denied reading the agent Job for run {RunId}; taking no new work. SPEC §19, ADR-0028.",
+                held.RunId);
+            return TerminalJobDecision.AuthorityDenied;
+        }
         catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
         {
             logger.LogWarning(
@@ -350,6 +360,26 @@ public sealed class WorkerLoop(
         if (report is RunFinishOutcome.Unavailable)
         {
             return TerminalJobDecision.KeepHolding;
+        }
+
+        if (report is RunFinishOutcome.Fenced)
+        {
+            // A fenced report means this Worker no longer holds the run, so it must not release a lease it does not own.
+            // It still stops this epoch's Job so no stale Pod outlives the attempt. Keep the held state after a
+            // transient stop failure so the next observation retries the stop before the lease is dropped
+            // (SPEC §11.3, §16.8).
+            var fencedStop = await StopWorkspaceAsync(held, stoppingToken);
+            if (fencedStop is WorkspaceStopResult.AuthorityDenied)
+            {
+                return TerminalJobDecision.AuthorityDenied;
+            }
+
+            if (fencedStop is WorkspaceStopResult.Failed)
+            {
+                return TerminalJobDecision.KeepHolding;
+            }
+
+            return TerminalJobDecision.DropLease;
         }
 
         var stopped = await StopWorkspaceAsync(held, stoppingToken);
