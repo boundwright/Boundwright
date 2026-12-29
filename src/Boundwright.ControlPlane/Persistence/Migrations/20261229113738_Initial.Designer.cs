@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Boundwright.ControlPlane.Persistence.Migrations;
 
 [DbContext(typeof(ControlPlaneDbContext))]
-[Migration("20261228100930_TelegramIntake")]
-partial class _20261228100930_TelegramIntake
+[Migration("20261229113738_Initial")]
+partial class _20261229113738_Initial
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -743,10 +743,10 @@ partial class _20261228100930_TelegramIntake
                 b.Property<long>("BotId")
                     .HasColumnType("bigint");
 
-                b.Property<long>("NextUpdateId")
+                b.Property<long?>("HighestObservedUpdateId")
                     .HasColumnType("bigint");
 
-                b.Property<long?>("HighestObservedUpdateId")
+                b.Property<long>("NextUpdateId")
                     .HasColumnType("bigint");
 
                 b.HasKey("BotId");

@@ -7,7 +7,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Boundwright.ControlPlane.Persistence.Migrations;
 
 /// <inheritdoc />
-public partial class _20261210182034_Initial : Migration
+public partial class _20261229113738_Initial : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -65,6 +65,87 @@ public partial class _20261210182034_Initial : Migration
             constraints: table =>
             {
                 table.PrimaryKey("PK_projects", x => x.ProjectId);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "telegram_poller_leases",
+            schema: "control_plane",
+            columns: table => new
+            {
+                BotId = table.Column<long>(type: "bigint", nullable: false),
+                OwnerId = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false),
+                Generation = table.Column<long>(type: "bigint", nullable: false),
+                ExpiresAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_telegram_poller_leases", x => x.BotId);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "telegram_poller_offsets",
+            schema: "control_plane",
+            columns: table => new
+            {
+                BotId = table.Column<long>(type: "bigint", nullable: false),
+                NextUpdateId = table.Column<long>(type: "bigint", nullable: false),
+                HighestObservedUpdateId = table.Column<long>(type: "bigint", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_telegram_poller_offsets", x => x.BotId);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "telegram_refusals",
+            schema: "control_plane",
+            columns: table => new
+            {
+                RefusalId = table.Column<long>(type: "bigint", nullable: false)
+                    .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityByDefaultColumn),
+                BotId = table.Column<long>(type: "bigint", nullable: false),
+                ChatId = table.Column<long>(type: "bigint", nullable: false),
+                SenderNumericId = table.Column<long>(type: "bigint", nullable: false),
+                MessageId = table.Column<long>(type: "bigint", nullable: true),
+                Decision = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: false),
+                Reason = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
+                OccurredAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_telegram_refusals", x => x.RefusalId);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "telegram_retryable_updates",
+            schema: "control_plane",
+            columns: table => new
+            {
+                BotId = table.Column<long>(type: "bigint", nullable: false),
+                UpdateId = table.Column<long>(type: "bigint", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_telegram_retryable_updates", x => new { x.BotId, x.UpdateId });
+            });
+
+        migrationBuilder.CreateTable(
+            name: "telegram_updates",
+            schema: "control_plane",
+            columns: table => new
+            {
+                BotId = table.Column<long>(type: "bigint", nullable: false),
+                UpdateId = table.Column<long>(type: "bigint", nullable: false),
+                ChatId = table.Column<long>(type: "bigint", nullable: false),
+                SenderNumericId = table.Column<long>(type: "bigint", nullable: false),
+                PollerGeneration = table.Column<long>(type: "bigint", nullable: false),
+                MessageId = table.Column<long>(type: "bigint", nullable: true),
+                TaskId = table.Column<long>(type: "bigint", nullable: true),
+                OccurredAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_telegram_updates", x => new { x.BotId, x.UpdateId });
             });
 
         migrationBuilder.CreateTable(
@@ -302,6 +383,8 @@ public partial class _20261210182034_Initial : Migration
                 Instruction = table.Column<string>(type: "text", nullable: false),
                 AgentId = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false),
                 AttemptId = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false),
+                Round = table.Column<long>(type: "bigint", nullable: true),
+                IterationRole = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: true),
                 WorkspaceId = table.Column<string>(type: "text", nullable: true),
                 RuntimeSessionId = table.Column<string>(type: "text", nullable: true),
                 State = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: false),
@@ -329,6 +412,7 @@ public partial class _20261210182034_Initial : Migration
             constraints: table =>
             {
                 table.PrimaryKey("PK_agent_runs", x => x.RunId);
+                table.CheckConstraint("CK_agent_runs_IterationRoundAndRole", "((\"Round\" IS NULL AND \"IterationRole\" IS NULL) OR (\"Round\" IS NOT NULL AND \"IterationRole\" IS NOT NULL))");
                 table.ForeignKey(
                     name: "FK_agent_runs_projects_ProjectId",
                     column: x => x.ProjectId,
@@ -436,6 +520,77 @@ public partial class _20261210182034_Initial : Migration
                     principalSchema: "control_plane",
                     principalTable: "agent_runs",
                     principalColumn: "RunId",
+                    onDelete: ReferentialAction.Cascade);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "run_pull_requests",
+            schema: "control_plane",
+            columns: table => new
+            {
+                RunId = table.Column<long>(type: "bigint", nullable: false),
+                BranchHeadSha = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: true),
+                PullRequestNumber = table.Column<int>(type: "integer", nullable: true),
+                PullRequestUrl = table.Column<string>(type: "character varying(800)", maxLength: 800, nullable: true),
+                PullRequestHeadSha = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: true),
+                CheckState = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: true),
+                ObservedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                AttemptedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                NextAttemptAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                UnavailableReason = table.Column<string>(type: "character varying(512)", maxLength: 512, nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_run_pull_requests", x => x.RunId);
+                table.ForeignKey(
+                    name: "FK_run_pull_requests_agent_runs_RunId",
+                    column: x => x.RunId,
+                    principalSchema: "control_plane",
+                    principalTable: "agent_runs",
+                    principalColumn: "RunId",
+                    onDelete: ReferentialAction.Cascade);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "task_iterations",
+            schema: "control_plane",
+            columns: table => new
+            {
+                TaskId = table.Column<long>(type: "bigint", nullable: false),
+                RequirementsRevision = table.Column<long>(type: "bigint", nullable: false),
+                Round = table.Column<long>(type: "bigint", nullable: false),
+                DevRunId = table.Column<long>(type: "bigint", nullable: false),
+                ReviewerRunId = table.Column<long>(type: "bigint", nullable: true),
+                PullRequestNumber = table.Column<int>(type: "integer", nullable: true),
+                ReviewTargetSha = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: true),
+                Verdict = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: true),
+                Outcome = table.Column<string>(type: "character varying(48)", maxLength: 48, nullable: true),
+                CreatedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                UpdatedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_task_iterations", x => new { x.TaskId, x.RequirementsRevision, x.Round });
+                table.ForeignKey(
+                    name: "FK_task_iterations_agent_runs_DevRunId",
+                    column: x => x.DevRunId,
+                    principalSchema: "control_plane",
+                    principalTable: "agent_runs",
+                    principalColumn: "RunId",
+                    onDelete: ReferentialAction.Restrict);
+                table.ForeignKey(
+                    name: "FK_task_iterations_agent_runs_ReviewerRunId",
+                    column: x => x.ReviewerRunId,
+                    principalSchema: "control_plane",
+                    principalTable: "agent_runs",
+                    principalColumn: "RunId",
+                    onDelete: ReferentialAction.Restrict);
+                table.ForeignKey(
+                    name: "FK_task_iterations_task_revisions_TaskId_RequirementsRevision",
+                    columns: x => new { x.TaskId, x.RequirementsRevision },
+                    principalSchema: "control_plane",
+                    principalTable: "task_revisions",
+                    principalColumns: new[] { "TaskId", "RequirementsRevision" },
                     onDelete: ReferentialAction.Cascade);
             });
 
@@ -563,7 +718,16 @@ public partial class _20261210182034_Initial : Migration
             schema: "control_plane",
             table: "agent_runs",
             columns: new[] { "TaskId", "RequirementsRevision" },
-            unique: true);
+            unique: true,
+            filter: "\"Round\" IS NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_agent_runs_TaskId_RequirementsRevision_Round_IterationRole",
+            schema: "control_plane",
+            table: "agent_runs",
+            columns: new[] { "TaskId", "RequirementsRevision", "Round", "IterationRole" },
+            unique: true,
+            filter: "\"Round\" IS NOT NULL");
 
         migrationBuilder.CreateIndex(
             name: "IX_audit_events_ProjectId_AuditEventId",
@@ -625,10 +789,45 @@ public partial class _20261210182034_Initial : Migration
             column: "OwnerActorId");
 
         migrationBuilder.CreateIndex(
+            name: "IX_run_pull_requests_NextAttemptAt",
+            schema: "control_plane",
+            table: "run_pull_requests",
+            column: "NextAttemptAt",
+            filter: "\"NextAttemptAt\" IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
+            name: "IX_task_iterations_DevRunId",
+            schema: "control_plane",
+            table: "task_iterations",
+            column: "DevRunId",
+            unique: true);
+
+        migrationBuilder.CreateIndex(
+            name: "IX_task_iterations_Outcome_UpdatedAt",
+            schema: "control_plane",
+            table: "task_iterations",
+            columns: new[] { "Outcome", "UpdatedAt" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_task_iterations_ReviewerRunId",
+            schema: "control_plane",
+            table: "task_iterations",
+            column: "ReviewerRunId",
+            unique: true,
+            filter: "\"ReviewerRunId\" IS NOT NULL");
+
+        migrationBuilder.CreateIndex(
             name: "IX_tasks_ProjectId_TaskId",
             schema: "control_plane",
             table: "tasks",
             columns: new[] { "ProjectId", "TaskId" });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_telegram_updates_BotId_UpdateId",
+            schema: "control_plane",
+            table: "telegram_updates",
+            columns: new[] { "BotId", "UpdateId" },
+            unique: true);
 
         migrationBuilder.CreateIndex(
             name: "EmailIndex",
@@ -687,6 +886,34 @@ public partial class _20261210182034_Initial : Migration
 
         migrationBuilder.DropTable(
             name: "leases",
+            schema: "control_plane");
+
+        migrationBuilder.DropTable(
+            name: "run_pull_requests",
+            schema: "control_plane");
+
+        migrationBuilder.DropTable(
+            name: "task_iterations",
+            schema: "control_plane");
+
+        migrationBuilder.DropTable(
+            name: "telegram_poller_leases",
+            schema: "control_plane");
+
+        migrationBuilder.DropTable(
+            name: "telegram_poller_offsets",
+            schema: "control_plane");
+
+        migrationBuilder.DropTable(
+            name: "telegram_refusals",
+            schema: "control_plane");
+
+        migrationBuilder.DropTable(
+            name: "telegram_retryable_updates",
+            schema: "control_plane");
+
+        migrationBuilder.DropTable(
+            name: "telegram_updates",
             schema: "control_plane");
 
         migrationBuilder.DropTable(
