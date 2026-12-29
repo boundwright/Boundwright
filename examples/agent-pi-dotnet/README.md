@@ -28,8 +28,9 @@ kubectl config get-contexts                      # a cluster with a node Ready
 curl -s http://localhost:11434/api/tags >/dev/null && echo ollama ok
 ```
 
-`start.sh` defaults to the Lima K3s context `boundwright`, which is also the platform E2E context;
-`CONTEXT=<name> ./start.sh …` overrides it for a one-off launch. The model provider points at Ollama on the host, one line in
+`start.sh` uses whatever kubectl context is current, so it acts on the cluster you are already
+pointed at; `CONTEXT=<name> ./start.sh …` overrides it, and `docker-desktop` is the fallback when
+the kubeconfig has no current context. The model provider points at Ollama on the host, one line in
 `pod.yaml`; change it for your machine.
 
 The image is private, so the kubelet needs its own credential. `pod.yaml` references a pull secret

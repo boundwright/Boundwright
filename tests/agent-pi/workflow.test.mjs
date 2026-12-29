@@ -1820,7 +1820,9 @@ cat >/dev/null 2>&1 || true
 exit 0
 `;
 
-test('the launch targets Lima by default, and CONTEXT still overrides it', (t) => {
+test('the launch targets the kubeconfig\'s current context, and CONTEXT still overrides it', (t) => {
+    // A hard-coded default silently aimed every command at `docker-desktop`: on a machine whose
+    // current context is another cluster, the Pod was created somewhere the operator was not looking.
     const box = sandbox(t, { kubectl: currentContextKubectl });
     const result = run(box, script('start.sh'), ['chat'], { TERM: 'xterm' });
     assert.equal(result.status, 0, result.stderr);
@@ -1828,7 +1830,7 @@ test('the launch targets Lima by default, and CONTEXT still overrides it', (t) =
     const argv = fs.readFileSync(box.recorder, 'utf8').split('\n');
     const contexts = argv.filter((_, i) => argv[i - 1] === '--context');
     assert.ok(contexts.length > 0, 'no call carried a context');
-    assert.deepEqual([...new Set(contexts)], ['boundwright']);
+    assert.deepEqual([...new Set(contexts)], ['kind-boundwright']);
 
     // The override stays available for a one-off launch against another cluster.
     const override = run(box, script('start.sh'), ['chat'], { TERM: 'xterm', CONTEXT: 'other-cluster' });

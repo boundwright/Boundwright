@@ -47,18 +47,9 @@ permissions:
 
 jobs:
   multiarch:
-    name: Verify multi-arch ${{ matrix.image }} image
+    name: Verify multi-arch images
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      max-parallel: 2
-      matrix:
-        include:
-          - image: Gateway
-            verify_command: ./scripts/m0/verify-multiarch.sh
-          - image: Control Plane
-            verify_command: ./scripts/m0/verify-multiarch.sh --control-plane
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -69,26 +60,18 @@ jobs:
       - name: Set up buildx
         uses: docker/setup-buildx-action@v4
 
-      - name: Verify image
-        run: ${{ matrix.verify_command }}
+      - name: Verify the Gateway image
+        run: ./scripts/m0/verify-multiarch.sh
+
+      - name: Verify the Control Plane image
+        run: ./scripts/m0/verify-multiarch.sh --control-plane
 
   publish:
-    name: Publish ${{ matrix.image }} image
+    name: Publish deployment images
     needs: multiarch
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      max-parallel: 2
-      matrix:
-        include:
-          - image: gateway
-            dockerfile: images/gateway/Dockerfile
-            description: Boundwright LLM Gateway image
-          - image: control-plane
-            dockerfile: images/control-plane/Dockerfile
-            description: Boundwright Control Plane image
     permissions:
       contents: read
       packages: write
@@ -115,36 +98,61 @@ jobs:
         id: namespace
         run: echo "prefix=ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
 
-      - name: Build and push image
-        id: image
+      - name: Build and push Gateway
+        id: gateway
         uses: docker/build-push-action@v7.4.0
         with:
           context: .
-          file: ${{ matrix.dockerfile }}
+          file: images/gateway/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
-            ${{ steps.namespace.outputs.prefix }}/${{ matrix.image }}:${{ github.sha }}
-            ${{ steps.namespace.outputs.prefix }}/${{ matrix.image }}:latest
+            ${{ steps.namespace.outputs.prefix }}/gateway:${{ github.sha }}
+            ${{ steps.namespace.outputs.prefix }}/gateway:latest
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.licenses=Apache-2.0
-            org.opencontainers.image.description=${{ matrix.description }}
+            org.opencontainers.image.description=Boundwright LLM Gateway image
 
-      - name: Attest image provenance
+      - name: Attest Gateway provenance
         uses: actions/attest-build-provenance@v4.2.2
         with:
-          subject-name: ${{ steps.namespace.outputs.prefix }}/${{ matrix.image }}
-          subject-digest: ${{ steps.image.outputs.digest }}
+          subject-name: ${{ steps.namespace.outputs.prefix }}/gateway
+          subject-digest: ${{ steps.gateway.outputs.digest }}
           push-to-registry: true
 
-      - name: Record published digest
+      - name: Build and push Control Plane
+        id: controlplane
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          file: images/control-plane/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ steps.namespace.outputs.prefix }}/control-plane:${{ github.sha }}
+            ${{ steps.namespace.outputs.prefix }}/control-plane:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=Apache-2.0
+            org.opencontainers.image.description=Boundwright Control Plane image
+
+      - name: Attest Control Plane provenance
+        uses: actions/attest-build-provenance@v4.2.2
+        with:
+          subject-name: ${{ steps.namespace.outputs.prefix }}/control-plane
+          subject-digest: ${{ steps.controlplane.outputs.digest }}
+          push-to-registry: true
+
+      - name: Record published digests
         run: |
           {
-            echo "## Published deployment image: ${{ matrix.image }}"
+            echo "## Published deployment images"
             echo ""
             echo "| image | manifest digest |"
             echo "| --- | --- |"
-            echo "| ${{ matrix.image }} | \`${{ steps.image.outputs.digest }}\` |"
+            echo "| gateway | \`${{ steps.gateway.outputs.digest }}\` |"
+            echo "| control-plane | \`${{ steps.controlplane.outputs.digest }}\` |"
           } >> "$GITHUB_STEP_SUMMARY"
