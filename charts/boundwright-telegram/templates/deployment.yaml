@@ -16,6 +16,8 @@ metadata:
     {{- include "boundwright-telegram.labels" . | nindent 4 }}
 spec:
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       {{- include "boundwright-telegram.selectorLabels" . | nindent 6 }}
