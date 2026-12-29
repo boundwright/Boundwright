@@ -862,13 +862,16 @@ from the binding; no message supplies either.
 deployment that turns Telegram off does not read or validate any of these values.
 
 The local stack deliberately ignores `appsettings.local.json` and uses environment variables as its one source of
-truth. To exercise the real Telegram adapter through `make dev-stack`, pass these non-secret attribution values when
-starting or restarting the stack. With `TELEGRAM_ENABLED=1`, `make dev-stack` starts Telegram after the Control Plane,
-and `make dev-stack-down` stops it with the other managed hosts:
+truth. To exercise the real Telegram adapter through `make dev-stack`, pass the two private credential file paths and
+these non-secret attribution values when starting or restarting the stack. The adapter receives paths, never token
+contents, in its process environment. With `TELEGRAM_ENABLED=1`, `make dev-stack` starts Telegram after the Control
+Plane, and `make dev-stack-down` stops it with the other managed hosts:
 
 ```bash
 TELEGRAM_ENABLED=1 \
 TELEGRAM_BOT_ID=<bot-id> \
+TELEGRAM_BOT_TOKEN_FILE=$HOME/.config/boundwright/telegram/bot-token \
+TELEGRAM_CONTROL_PLANE_TOKEN_FILE=$HOME/.config/boundwright/telegram/control-plane-token \
 TELEGRAM_SENDER_ID=<sender-id> \
 TELEGRAM_SENDER_ACTOR_ID=local-operator \
 TELEGRAM_PROJECT_ALIAS=boundwright \
@@ -879,7 +882,10 @@ TELEGRAM_BRANCH=main \
 make dev-stack-restart
 ```
 
-The BotFather token is not one of these variables; the Telegram host reads it through `Telegram:BotTokenFile`.
+`TELEGRAM_BOT_TOKEN_FILE` and `TELEGRAM_CONTROL_PLANE_TOKEN_FILE` must be private, readable files created by the
+procedures above. The BotFather token is not one of these variables; the Telegram host reads it through
+`Telegram:BotTokenFile`. `TELEGRAM_API_BASE_URL` and `TELEGRAM_POLLER_OWNER_ID` are optional overrides; the local
+defaults are `https://api.telegram.org` and `telegram-local`.
 
 ### Deployment secret
 
@@ -893,14 +899,20 @@ kubectl -n platform create secret generic boundwright-telegram-credentials \
   --from-file=control-plane-token=/private/path/control-plane-token
 ```
 
-The pod should set only non-secret configuration and mount the Secret with mode `0600`:
+The pod should set only non-secret configuration and mount the Secret group-readable by its non-root uid:
 
 ```yaml
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  fsGroupChangePolicy: OnRootMismatch
 env:
   - name: Telegram__BotId
     value: "123456789"
   - name: Telegram__ControlPlaneBaseUrl
-    value: "http://boundwright-control-plane.platform.svc.cluster.local"
+    value: "http://boundwright-control-plane.platform.svc.cluster.local:8080"
   - name: Telegram__BotTokenFile
     value: /var/run/secrets/boundwright/bot-token
   - name: Telegram__ControlPlaneTokenFile
@@ -913,7 +925,7 @@ volumes:
   - name: telegram-credentials
     secret:
       secretName: boundwright-telegram-credentials
-      defaultMode: 0600
+      defaultMode: 0440
 ```
 
 The Secret object itself must be provisioned by the deployment secret manager or an operator-side

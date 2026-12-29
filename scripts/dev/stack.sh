@@ -49,6 +49,10 @@ POSTGRES_PASSWORD_FILE="$DEV_DIR/postgres-password"
 # are passed to the Control Plane as environment settings because the stack deliberately ignores appsettings.local.json.
 TELEGRAM_ENABLED="${TELEGRAM_ENABLED:-0}"
 TELEGRAM_BOT_ID="${TELEGRAM_BOT_ID:-}"
+TELEGRAM_BOT_TOKEN_FILE="${TELEGRAM_BOT_TOKEN_FILE:-}"
+TELEGRAM_CONTROL_PLANE_TOKEN_FILE="${TELEGRAM_CONTROL_PLANE_TOKEN_FILE:-}"
+TELEGRAM_API_BASE_URL="${TELEGRAM_API_BASE_URL:-https://api.telegram.org}"
+TELEGRAM_POLLER_OWNER_ID="${TELEGRAM_POLLER_OWNER_ID:-telegram-local}"
 TELEGRAM_SENDER_ID="${TELEGRAM_SENDER_ID:-}"
 TELEGRAM_SENDER_ACTOR_ID="${TELEGRAM_SENDER_ACTOR_ID:-local-operator}"
 TELEGRAM_PROJECT_ALIAS="${TELEGRAM_PROJECT_ALIAS:-}"
@@ -336,9 +340,20 @@ start_telegram() {
     log "Telegram not started: set TELEGRAM_ENABLED=1 and provide the documented local Telegram settings."
     return 0
   fi
-  [ -f "$REPO_ROOT/src/Boundwright.Telegram/appsettings.local.json" ] || \
-    fail "TELEGRAM_ENABLED=1 requires src/Boundwright.Telegram/appsettings.local.json; create it from docs/dev-setup.md."
-  start_process telegram "$REPO_ROOT/scripts/dev/telegram.sh"
+  [ -n "$TELEGRAM_BOT_TOKEN_FILE" ] || fail "TELEGRAM_BOT_TOKEN_FILE is required when TELEGRAM_ENABLED=1."
+  [ -s "$TELEGRAM_BOT_TOKEN_FILE" ] || fail "TELEGRAM_BOT_TOKEN_FILE must name a readable bot token file."
+  [ -n "$TELEGRAM_CONTROL_PLANE_TOKEN_FILE" ] || fail "TELEGRAM_CONTROL_PLANE_TOKEN_FILE is required when TELEGRAM_ENABLED=1."
+  [ -s "$TELEGRAM_CONTROL_PLANE_TOKEN_FILE" ] || fail "TELEGRAM_CONTROL_PLANE_TOKEN_FILE must name a readable Control Plane token file."
+  start_process telegram \
+    env "$STACK_MARKER" \
+      "DOTNET_ENVIRONMENT=Development" \
+      "Telegram__BotId=$TELEGRAM_BOT_ID" \
+      "Telegram__BotTokenFile=$TELEGRAM_BOT_TOKEN_FILE" \
+      "Telegram__ApiBaseUrl=$TELEGRAM_API_BASE_URL" \
+      "Telegram__ControlPlaneBaseUrl=http://127.0.0.1:$CONTROL_PLANE_PORT" \
+      "Telegram__ControlPlaneTokenFile=$TELEGRAM_CONTROL_PLANE_TOKEN_FILE" \
+      "Telegram__PollerOwnerId=$TELEGRAM_POLLER_OWNER_ID" \
+      dotnet watch --project "$REPO_ROOT/src/Boundwright.Telegram" --non-interactive --no-launch-profile run
 }
 
 up() {

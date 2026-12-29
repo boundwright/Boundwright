@@ -38,6 +38,8 @@ images=(
   # The Worker image (#76). Same SDK and runtime digests as the gateway, listed per file so a drift is visible.
   "images/worker/Dockerfile|mcr.microsoft.com/dotnet/sdk|11.0"
   "images/worker/Dockerfile|mcr.microsoft.com/dotnet/aspnet|11.0"
+  "images/telegram/Dockerfile|mcr.microsoft.com/dotnet/sdk|11.0"
+  "images/telegram/Dockerfile|mcr.microsoft.com/dotnet/runtime-deps|11.0"
 )
 
 stale=0
@@ -91,11 +93,12 @@ echo
 echo "Boundwright images referenced by the install charts:"
 
 # chart|values path to the image repository|values path to the digest
-# Only the charts an install actually runs. The Control Plane and Gateway charts exist but the local install keeps those
-# processes on the host (`make dev-stack`), and there is no chart at all for PostgreSQL, so listing them would report tags
-# for images nothing starts.
+# The Control Plane and Gateway charts exist but the local install keeps those processes on the host (`make dev-stack`),
+# and there is no chart at all for PostgreSQL. The Telegram chart is included because it is a shipped deployment package,
+# even though the local install does not install it yet.
 charts=(
   "charts/boundwright-worker|image"
+  "charts/boundwright-telegram|image"
 )
 
 unpinned=0
@@ -118,6 +121,9 @@ for entry in "${charts[@]}"; do
 
   if [[ -n "$digest" ]]; then
     echo "  OK    ${chart}: ${repository}@${digest}"
+  elif [[ -z "$tag" ]]; then
+    echo "  REQUIRED ${chart}: set image.digest before rendering or installing"
+    unpinned=$((unpinned + 1))
   else
     echo "  TAG   ${chart}: ${repository}:${tag:-?} has no digest; a tag can be re-pointed (SEC-08)"
     unpinned=$((unpinned + 1))

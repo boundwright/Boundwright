@@ -1,0 +1,58 @@
+name: Telegram image and chart
+
+on:
+  pull_request:
+    paths:
+      - 'images/telegram/**'
+      - 'charts/boundwright-telegram/**'
+      - 'scripts/m0/verify-telegram-image.sh'
+      - 'scripts/telegram/**'
+      - 'src/Boundwright.Telegram/**'
+      - '.github/workflows/telegram.yml'
+      - 'Directory.Build.props'
+      - 'Directory.Packages.props'
+      - 'global.json'
+  push:
+    branches: [main]
+    paths:
+      - 'images/telegram/**'
+      - 'charts/boundwright-telegram/**'
+      - 'scripts/m0/verify-telegram-image.sh'
+      - 'scripts/telegram/**'
+      - 'src/Boundwright.Telegram/**'
+      - '.github/workflows/telegram.yml'
+      - 'Directory.Build.props'
+      - 'Directory.Packages.props'
+      - 'global.json'
+
+concurrency:
+  group: telegram-image-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Set up buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Verify the tooling the check needs
+        run: helm version --short
+      - name: Build both supported platforms
+        run: docker buildx build --build-context repo=. --platform linux/amd64,linux/arm64 --output type=oci,dest=/tmp/boundwright-telegram.oci images/telegram
+      - name: Verify the multi-platform OCI index
+        run: |
+          top_digest="$(tar -xOf /tmp/boundwright-telegram.oci index.json | jq -r '.manifests[0].digest | split(":")[1]')"
+          platforms="$(tar -xOf /tmp/boundwright-telegram.oci "blobs/sha256/$top_digest" | jq -r '.manifests[] | select(.platform.os != "unknown") | [.platform.os, .platform.architecture] | @tsv' | sort)"
+          test "$platforms" = $'linux\tamd64\nlinux\tarm64'
+      - name: Verify the image
+        run: make telegram-image-check
+      - name: Verify the chart
+        run: make telegram-chart-check
+      - name: Report base image pins
+        run: ./scripts/m0/check-base-images.sh
