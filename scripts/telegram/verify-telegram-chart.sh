@@ -6,7 +6,11 @@ chart="$repo_root/charts/boundwright-telegram"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-helm template telegram "$chart" >"$tmp/rendered.yaml"
+test_digest='sha256:0000000000000000000000000000000000000000000000000000000000000000'
+helm template telegram "$chart" \
+  --set "image.digest=$test_digest" \
+  --set "telegram.botId=123456789" \
+  >"$tmp/rendered.yaml"
 
 grep -q '^kind: Deployment$' "$tmp/rendered.yaml"
 grep -q '^  replicas: 1$' "$tmp/rendered.yaml"
@@ -15,7 +19,7 @@ grep -q 'readOnlyRootFilesystem: true' "$tmp/rendered.yaml"
 grep -q 'kind: NetworkPolicy$' "$tmp/rendered.yaml"
 grep -q 'ingress: \[\]' "$tmp/rendered.yaml"
 grep -q 'port: 443' "$tmp/rendered.yaml"
-grep -q 'port: 5031' "$tmp/rendered.yaml"
+grep -q 'port: 8080' "$tmp/rendered.yaml"
 grep -q 'api.telegram.org' "$chart/values.yaml"
 grep -q 'secretName: boundwright-telegram-credentials' "$tmp/rendered.yaml"
 grep -q 'path: bot-token' "$tmp/rendered.yaml"

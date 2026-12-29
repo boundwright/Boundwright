@@ -4,6 +4,9 @@
 {{- if not .Values.telegram.credentialsSecret }}
 {{- fail "telegram.credentialsSecret is required" }}
 {{- end }}
+{{- if not .Values.telegram.botId }}
+{{- fail "telegram.botId is required" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -34,7 +37,7 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           env:
             - name: Telegram__BotId
-              value: {{ .Values.telegram.botId | quote }}
+              value: {{ required "telegram.botId is required" .Values.telegram.botId | quote }}
             - name: Telegram__ApiBaseUrl
               value: {{ .Values.telegram.apiBaseUrl | quote }}
             - name: Telegram__BotTokenFile

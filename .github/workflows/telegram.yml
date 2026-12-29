@@ -13,6 +13,7 @@ on:
       - 'Directory.Packages.props'
       - 'global.json'
   push:
+    branches: [main]
     paths:
       - 'images/telegram/**'
       - 'charts/boundwright-telegram/**'
@@ -24,13 +25,24 @@ on:
       - 'Directory.Packages.props'
       - 'global.json'
 
+concurrency:
+  group: telegram-image-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: azure/setup-helm@v4
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Set up buildx
+        uses: docker/setup-buildx-action@v4
+      - name: Verify the tooling the check needs
+        run: helm version --short
       - name: Build both supported platforms
         run: docker buildx build --build-context repo=. --platform linux/amd64,linux/arm64 --tag boundwright/telegram:ci images/telegram
       - name: Verify the image

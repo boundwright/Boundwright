@@ -87,6 +87,7 @@ src/Boundwright.Workspace.Api  trusted cluster: fixed-template workspace operati
 src/Boundwright.Workspace.Cli  agent-facing CLI
 src/Boundwright.Integrations   GitHub App token minting; separate process for credentials
 src/Boundwright.Telegram       Telegram long-poll transport, intake submission, and replies
+images/telegram                Telegram adapter image, self-contained multi-arch
 images/gateway                PoC gateway image, multi-arch
 images/control-plane          Control Plane API + console SPA, one image and one origin, multi-arch
 images/agent-pi               Agent base image (Pi, gh, git, shell, Node), multi-arch
@@ -104,6 +105,8 @@ charts/boundwright-egress      P1 Helm chart: deny-by-default Squid proxy + its 
 charts/boundwright-worker      Vertical-slice chart: Worker Deployment, ServiceAccount, ClusterRole and policy
 charts/boundwright-gateway     P1 Helm chart: LLM Gateway policies (attempt namespaces in, DNS + provider out)
 charts/boundwright-control-plane  Vertical-slice chart: Control Plane API + bundled console, one image and one origin
+charts/boundwright-telegram      Telegram adapter singleton Deployment and outbound-only NetworkPolicy
+scripts/telegram                 Helm-template assertion gate for the Telegram chart
 scripts/egress                Helm-template assertion gate for the egress proxy chart
 scripts/gateway               Helm-template assertion gate for the LLM Gateway chart
 deploy/                       EgressProfile CRD, egress profile manifests, egress limits

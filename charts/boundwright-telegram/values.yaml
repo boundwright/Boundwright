@@ -2,9 +2,8 @@ namespace: boundwright
 
 image:
   repository: ghcr.io/boundwright/boundwright/telegram
-  # Pin this to the image digest produced by the release build. A local development install may set tag instead.
+  # Required: set this to the digest produced by the release build. The chart refuses to render a mutable tag.
   digest: ""
-  tag: local
   pullPolicy: IfNotPresent
 
 # The adapter owns one durable Telegram poller lease. A second pod is not useful horizontal scale and is refused by the
@@ -12,10 +11,11 @@ image:
 replicaCount: 1
 
 telegram:
+  # Required: the Bot API id is public identity, not a credential.
   botId: ""
   apiBaseUrl: https://api.telegram.org
   botTokenFile: /var/run/secrets/boundwright/bot-token
-  controlPlaneBaseUrl: http://boundwright-control-plane.boundwright.svc.cluster.local:5031
+  controlPlaneBaseUrl: http://boundwright-control-plane.boundwright.svc.cluster.local:8080
   controlPlaneTokenFile: /var/run/secrets/boundwright/control-plane-token
   pollerOwnerId: telegram-poller
   credentialsSecret: boundwright-telegram-credentials
@@ -33,7 +33,7 @@ networkPolicy:
     inCluster: true
     namespace: boundwright
     cidr: ""
-    port: 5031
+    port: 8080
   dns:
     namespace: kube-system
     port: 53

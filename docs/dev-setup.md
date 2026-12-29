@@ -906,7 +906,7 @@ env:
   - name: Telegram__BotId
     value: "123456789"
   - name: Telegram__ControlPlaneBaseUrl
-    value: "http://boundwright-control-plane.platform.svc.cluster.local"
+    value: "http://boundwright-control-plane.platform.svc.cluster.local:8080"
   - name: Telegram__BotTokenFile
     value: /var/run/secrets/boundwright/bot-token
   - name: Telegram__ControlPlaneTokenFile

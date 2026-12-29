@@ -24,9 +24,6 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
 {{- define "boundwright-telegram.image" -}}
-{{- if .Values.image.digest }}
-{{- printf "%s@%s" .Values.image.repository .Values.image.digest }}
-{{- else }}
-{{- printf "%s:%s" .Values.image.repository .Values.image.tag }}
-{{- end }}
+{{- $digest := required "image.digest is required; the Telegram chart refuses a mutable image tag" .Values.image.digest -}}
+{{- printf "%s@%s" .Values.image.repository $digest }}
 {{- end }}
