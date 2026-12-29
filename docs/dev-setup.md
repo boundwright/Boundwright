@@ -796,6 +796,11 @@ printf 'url = "https://api.telegram.org/bot%s/getMe"\n' "$token" \
 unset token
 ```
 
+For bare commands such as `/implement boundwright reference`, configure group privacy with BotFather: send
+`/setprivacy`, select the bot, and choose `Disable`. If privacy remains enabled, the bot only receives commands
+addressed explicitly as `/implement@your_bot_username`; making the bot a group administrator is the other way to
+receive all group messages, but is not required here.
+
 Create the private group, add the bot and the human operator, and send a fresh message such as `/start`. Stop
 `make telegram` first so it does not consume the update while you identify the ids. Then query the pending update
 through the same private token file:
@@ -812,10 +817,7 @@ Use the human `senderId` in `Senders` and the group `chatId` in `Bindings`. The 
 `BotId` in both the Telegram host settings and the Control Plane attribution settings. Do not paste the JSON output
 or either token into a commit, issue, pull request, or shared session.
 
-Add the human operator's Telegram account to the private group as well as the bot; a group containing
-only the bot has no allowlisted sender to attribute. Record the human's numeric sender id in the
-Control Plane `Senders` list and use the group's numeric chat id in `Bindings`. For the local stack,
-the first project is normally owned by `local-operator`, so the complete Control Plane block is:
+For the local stack, the first project is normally owned by `local-operator`, so the complete Control Plane block is:
 
 Put the block in `src/Boundwright.ControlPlane/appsettings.local.json`:
 
