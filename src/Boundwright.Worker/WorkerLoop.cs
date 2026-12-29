@@ -57,193 +57,33 @@ public sealed class WorkerLoop(
 
         // Due at once, so the loop checks the registration before its first claim rather than trusting
         // the startup answer for a whole interval. ADR-0025.
-        var nextRegistrationBeat = timeProvider.GetUtcNow();
-        var nextWorkspacePass = timeProvider.GetUtcNow();
-        WorkerLease? held = null;
-        var cursor = 0L;
-        var authorityDenied = false;
+        var state = new WorkerLoopState(timeProvider.GetUtcNow());
 
         try
         {
             while (!stoppingToken.IsCancellationRequested)
             {
-                // Liveness of the registration is independent of holding a lease: an idle worker must
-                // stay ready to be offered one. A lost or unconfirmed registration is re-registered
-                // rather than assumed, and a Control Plane that says Draining ends the loop.
-                if (timeProvider.GetUtcNow() >= nextRegistrationBeat)
+                var registrationDecision = await ServiceRegistrationAsync(state, stoppingToken);
+                if (registrationDecision is LoopDecision.Stop)
                 {
-                    var beat = await BeatRegistrationAsync(stoppingToken);
-                    if (beat is RegistrationBeatOutcome.Draining)
-                    {
-                        break;
-                    }
-
-                    if (beat is RegistrationBeatOutcome.Unavailable)
-                    {
-                        await DelayAsync(options.PollInterval, stoppingToken);
-                        continue;
-                    }
-
-                    nextRegistrationBeat = timeProvider.GetUtcNow() + options.HeartbeatInterval;
-                }
-
-                // Reclaiming a finished run's namespace is independent of holding a lease: an idle Worker
-                // still has cleanup work waiting, and holding reclaim behind a claim would let finished
-                // namespaces accumulate while the queue is empty. SPEC §11.2, LC-13.
-                if (workspaces is not null && timeProvider.GetUtcNow() >= nextWorkspacePass)
-                {
-                    await DrainCleanupAsync(stoppingToken);
-                    nextWorkspacePass = timeProvider.GetUtcNow() + workspaces.ReconcileInterval;
-                }
-
-                if (held is null)
-                {
-                    if (await RetryWorkspaceStopsAsync(stoppingToken))
-                    {
-                        authorityDenied = true;
-                        break;
-                    }
-
-                    held = await TryClaimAsync(stoppingToken);
-
-                    // A fresh grant is a fresh run for this worker, so the cursor restarts. The Control
-                    // Plane decides what is still deliverable; a completed command is never repeated
-                    // even when the cursor goes back to zero. SPEC §16.4.
-                    cursor = 0;
-
-                    if (held is not null)
-                    {
-                        // The control surface must be able to speak for the run as soon as the Worker owns it: the Job
-                        // that starts the Supervisor is rendered from this lease. SPEC §11.3, ADR-0045.
-                        held = WithControlSurface(held);
-                    }
-
-                    if (held is not null && workspaces is not null)
-                    {
-                        // Provision before treating the run as usable: a run whose namespace does not
-                        // exist has nowhere for its Job to run, and recording it only after the workspace
-                        // is applied is what keeps WorkspaceId truthful. SPEC §16.8, ADR-0028.
-                        var provision = await ProvisionWorkspaceAsync(held, stoppingToken);
-                        if (provision is ProvisionDecision.Drop)
-                        {
-                            if (await StopWorkspaceAsync(held, stoppingToken) is WorkspaceStopResult.AuthorityDenied)
-                            {
-                                // Keep the lease so ShutdownAsync retries the stop; it will not release unless
-                                // the stop is confirmed (SPEC §16.8, §19).
-                                authorityDenied = true;
-                                break;
-                            }
-
-                            assignedRun?.Clear(held);
-                            held = null;
-                        }
-                        else if (provision is ProvisionDecision.FailClosed)
-                        {
-                            authorityDenied = true;
-                            if (await StopWorkspaceAsync(held, stoppingToken) is WorkspaceStopResult.Stopped)
-                            {
-                                await ReleaseAsync(held);
-                                assignedRun?.Clear(held);
-                                held = null;
-                            }
-
-                            break;
-                        }
-                    }
-
-                    continue;
-                }
-
-                var previousHold = held;
-                var renewed = await RenewOrLoseAsync(held, stoppingToken);
-                if (renewed is null)
-                {
-                    // A fenced or unconfirmed heartbeat ends the hold. Stop the old epoch before forgetting it, so a
-                    // new holder cannot find the Pod alive; the epoch in the name makes this safe even if a newer
-                    // holder already rendered its own Job (SPEC §11.3, §16.8, §19).
-                    if (await StopWorkspaceAsync(previousHold, stoppingToken) is WorkspaceStopResult.AuthorityDenied)
-                    {
-                        // Shutdown retries with a token that cannot cancel and only releases after a confirmed stop.
-                        authorityDenied = true;
-                        break;
-                    }
-
-                    assignedRun?.Clear(previousHold);
-                    held = null;
-                    continue;
-                }
-
-                held = WithControlSurface(renewed);
-
-                if (workspaces is not null)
-                {
-                    // Converge the held run's namespace on every pass, not only when due: a run this Worker
-                    // claimed must have its workspace before commands are accepted, and re-applying is a
-                    // converging no-op once it exists. A fenced answer ends the hold exactly as a fenced
-                    // pull would. SPEC §16.8, ADR-0028.
-                    var converged = await ProvisionWorkspaceAsync(held, stoppingToken);
-                    if (converged is ProvisionDecision.Drop)
-                    {
-                        if (await StopWorkspaceAsync(held, stoppingToken) is WorkspaceStopResult.AuthorityDenied)
-                        {
-                            // Keep it for the shutdown retry rather than forgetting a Pod the cluster refused to delete.
-                            authorityDenied = true;
-                            break;
-                        }
-
-                        assignedRun?.Clear(held);
-                        held = null;
-                        continue;
-                    }
-
-                    if (converged is ProvisionDecision.FailClosed)
-                    {
-                        authorityDenied = true;
-                        if (await StopWorkspaceAsync(held, stoppingToken) is WorkspaceStopResult.Stopped)
-                        {
-                            await ReleaseAsync(held);
-                            assignedRun?.Clear(held);
-                            held = null;
-                        }
-
-                        break;
-                    }
-                }
-
-                if (workspaces is not null && finishes is not null)
-                {
-                    var terminal = await ObserveTerminalJobAsync(held, workspaces, finishes, stoppingToken);
-                    if (terminal is TerminalJobDecision.KeepHolding)
-                    {
-                        // The Job is still running, or the finish report could not be confirmed. Continue with the
-                        // normal command/heartbeat path; the next pass observes it again.
-                    }
-                    else if (terminal is TerminalJobDecision.DropLease)
-                    {
-                        assignedRun?.Clear(held);
-                        held = null;
-                        cursor = 0;
-                        continue;
-                    }
-                    else if (terminal is TerminalJobDecision.AuthorityDenied)
-                    {
-                        authorityDenied = true;
-                        break;
-                    }
-                }
-
-                var currentHold = held;
-                var (nextHeld, nextCursor) = await PollCommandsAsync(held, cursor, stoppingToken);
-                if (nextHeld is null
-                    && await StopWorkspaceAsync(currentHold, stoppingToken) is WorkspaceStopResult.AuthorityDenied)
-                {
-                    // Keep the current hold so shutdown can retry; a denied stop is not a released lease.
-                    authorityDenied = true;
                     break;
                 }
 
-                held = nextHeld;
-                cursor = nextCursor;
+                if (registrationDecision is LoopDecision.Skip)
+                {
+                    continue;
+                }
+
+                await RunCleanupIfDueAsync(state, stoppingToken);
+
+                var decision = state.Held is null
+                    ? await AcquireLeaseAsync(state, stoppingToken)
+                    : await ProcessHeldLeaseAsync(state, stoppingToken);
+
+                if (decision is LoopDecision.Stop)
+                {
+                    break;
+                }
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -252,13 +92,216 @@ public sealed class WorkerLoop(
         }
         finally
         {
-            await ShutdownAsync(held, authorityDenied);
+            await ShutdownAsync(state.Held, state.AuthorityDenied);
 
-            if (held is not null)
+            if (state.Held is not null)
             {
-                assignedRun?.Clear(held);
+                assignedRun?.Clear(state.Held);
             }
         }
+    }
+
+    private async Task<LoopDecision> ServiceRegistrationAsync(
+        WorkerLoopState state,
+        CancellationToken stoppingToken)
+    {
+        // Liveness of the registration is independent of holding a lease: an idle worker must stay ready to be
+        // offered one. A lost or unconfirmed registration is re-registered rather than assumed, and a Control Plane
+        // that says Draining ends the loop.
+        if (timeProvider.GetUtcNow() < state.NextRegistrationBeat)
+        {
+            return LoopDecision.Continue;
+        }
+
+        var beat = await BeatRegistrationAsync(stoppingToken);
+        if (beat is RegistrationBeatOutcome.Draining)
+        {
+            return LoopDecision.Stop;
+        }
+
+        if (beat is RegistrationBeatOutcome.Unavailable)
+        {
+            await DelayAsync(options.PollInterval, stoppingToken);
+            return LoopDecision.Skip;
+        }
+
+        state.NextRegistrationBeat = timeProvider.GetUtcNow() + options.HeartbeatInterval;
+        return LoopDecision.Continue;
+    }
+
+    private async Task RunCleanupIfDueAsync(WorkerLoopState state, CancellationToken stoppingToken)
+    {
+        // Reclaiming a finished run's namespace is independent of holding a lease: an idle Worker still has cleanup
+        // work waiting, and holding reclaim behind a claim would let finished namespaces accumulate while the queue
+        // is empty. SPEC §11.2, LC-13.
+        if (workspaces is null || timeProvider.GetUtcNow() < state.NextWorkspacePass)
+        {
+            return;
+        }
+
+        await DrainCleanupAsync(stoppingToken);
+        state.NextWorkspacePass = timeProvider.GetUtcNow() + workspaces.ReconcileInterval;
+    }
+
+    private async Task<LoopDecision> AcquireLeaseAsync(
+        WorkerLoopState state,
+        CancellationToken stoppingToken)
+    {
+        if (await RetryWorkspaceStopsAsync(stoppingToken))
+        {
+            state.AuthorityDenied = true;
+            return LoopDecision.Stop;
+        }
+
+        state.Held = await TryClaimAsync(stoppingToken);
+
+        // A fresh grant is a fresh run for this worker, so the cursor restarts. The Control Plane decides what is
+        // still deliverable; a completed command is never repeated even when the cursor goes back to zero. SPEC §16.4.
+        state.Cursor = 0;
+
+        if (state.Held is null)
+        {
+            return LoopDecision.Continue;
+        }
+
+        // The control surface must be able to speak for the run as soon as the Worker owns it: the Job that starts
+        // the Supervisor is rendered from this lease. SPEC §11.3, ADR-0045.
+        state.Held = WithControlSurface(state.Held);
+        return workspaces is null
+            ? LoopDecision.Continue
+            : await ApplyProvisioningAsync(state, stoppingToken);
+    }
+
+    private async Task<LoopDecision> ProcessHeldLeaseAsync(
+        WorkerLoopState state,
+        CancellationToken stoppingToken)
+    {
+        var previousHold = state.Held!;
+        var renewed = await RenewOrLoseAsync(previousHold, stoppingToken);
+        if (renewed is null)
+        {
+            return await HandleLostLeaseAsync(state, previousHold, stoppingToken);
+        }
+
+        state.Held = WithControlSurface(renewed);
+
+        if (workspaces is not null)
+        {
+            var provisionDecision = await ApplyProvisioningAsync(state, stoppingToken);
+            if (provisionDecision is not LoopDecision.Continue)
+            {
+                return provisionDecision;
+            }
+        }
+
+        if (workspaces is not null && finishes is not null)
+        {
+            var terminalDecision = await ObserveTerminalJobAsync(state.Held, workspaces, finishes, stoppingToken);
+            if (terminalDecision is TerminalJobDecision.DropLease)
+            {
+                assignedRun?.Clear(state.Held);
+                state.Held = null;
+                state.Cursor = 0;
+                return LoopDecision.Continue;
+            }
+
+            if (terminalDecision is TerminalJobDecision.AuthorityDenied)
+            {
+                state.AuthorityDenied = true;
+                return LoopDecision.Stop;
+            }
+        }
+
+        var currentHold = state.Held;
+        var (nextHeld, nextCursor) = await PollCommandsAsync(currentHold, state.Cursor, stoppingToken);
+        if (nextHeld is null
+            && await StopWorkspaceAsync(currentHold, stoppingToken) is WorkspaceStopResult.AuthorityDenied)
+        {
+            // Keep the current hold so shutdown can retry; a denied stop is not a released lease.
+            state.AuthorityDenied = true;
+            return LoopDecision.Stop;
+        }
+
+        state.Held = nextHeld;
+        state.Cursor = nextCursor;
+        return LoopDecision.Continue;
+    }
+
+    private async Task<LoopDecision> HandleLostLeaseAsync(
+        WorkerLoopState state,
+        WorkerLease previousHold,
+        CancellationToken stoppingToken)
+    {
+        // A fenced or unconfirmed heartbeat ends the hold. Stop the old epoch before forgetting it, so a new holder
+        // cannot find the Pod alive; the epoch in the name makes this safe even if a newer holder already rendered
+        // its own Job (SPEC §11.3, §16.8, §19).
+        if (await StopWorkspaceAsync(previousHold, stoppingToken) is WorkspaceStopResult.AuthorityDenied)
+        {
+            // Shutdown retries with a token that cannot cancel and only releases after a confirmed stop.
+            state.AuthorityDenied = true;
+            return LoopDecision.Stop;
+        }
+
+        assignedRun?.Clear(previousHold);
+        state.Held = null;
+        return LoopDecision.Continue;
+    }
+
+    private async Task<LoopDecision> ApplyProvisioningAsync(
+        WorkerLoopState state,
+        CancellationToken stoppingToken)
+    {
+        var held = state.Held!;
+        var provision = await ProvisionWorkspaceAsync(held, stoppingToken);
+        if (provision is ProvisionDecision.Keep)
+        {
+            return LoopDecision.Continue;
+        }
+
+        if (provision is ProvisionDecision.Drop)
+        {
+            if (await StopWorkspaceAsync(held, stoppingToken) is WorkspaceStopResult.AuthorityDenied)
+            {
+                // Keep the lease so ShutdownAsync retries the stop; it will not release unless the stop is confirmed
+                // (SPEC §16.8, §19).
+                state.AuthorityDenied = true;
+                return LoopDecision.Stop;
+            }
+
+            assignedRun?.Clear(held);
+            state.Held = null;
+            return LoopDecision.Continue;
+        }
+
+        state.AuthorityDenied = true;
+        if (await StopWorkspaceAsync(held, stoppingToken) is WorkspaceStopResult.Stopped)
+        {
+            await ReleaseAsync(held);
+            assignedRun?.Clear(held);
+            state.Held = null;
+        }
+
+        return LoopDecision.Stop;
+    }
+
+    private enum LoopDecision
+    {
+        Continue,
+        Skip,
+        Stop,
+    }
+
+    private sealed class WorkerLoopState(DateTimeOffset now)
+    {
+        public DateTimeOffset NextRegistrationBeat { get; set; } = now;
+
+        public DateTimeOffset NextWorkspacePass { get; set; } = now;
+
+        public WorkerLease? Held { get; set; }
+
+        public long Cursor { get; set; }
+
+        public bool AuthorityDenied { get; set; }
     }
 
     private async Task<TerminalJobDecision> ObserveTerminalJobAsync(
