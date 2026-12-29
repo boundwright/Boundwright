@@ -321,6 +321,17 @@ render_pod() {
         }
         { print }
     ' "$out" >"$out.tmp" && mv "$out.tmp" "$out"
+    # Docker Desktop provides host.docker.internal; Lima/K3s provides host.lima.internal. Keep the
+    # manifest's Docker Desktop default for backwards compatibility, but let the operator select the
+    # provider endpoint for the cluster being used without editing a tracked file.
+    if [[ -n "${PI_BASE_URL:-}" ]]; then
+        awk -v base_url="$PI_BASE_URL" '
+            /name: PI_BASE_URL/ {
+                sub(/value: "[^"]*"/, "value: \"" base_url "\"")
+            }
+            { print }
+        ' "$out" >"$out.tmp" && mv "$out.tmp" "$out"
+    fi
     # A reference that named a repository overrides whatever pod.yaml holds. Three values, because the clone,
     # `gh`, and `git push` each resolve the repository independently.
     if [[ -n "${TASK_REPO:-}" ]]; then

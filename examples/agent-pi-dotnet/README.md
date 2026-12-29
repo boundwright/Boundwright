@@ -41,6 +41,15 @@ kubectl create secret docker-registry agent-registry --docker-server=ghcr.io \
   --docker-username="$(gh api user --jq .login)" --docker-password="$(gh auth token)"
 ```
 
+For a Lima/K3s cluster, point the interactive launcher at Lima's host gateway instead of Docker
+Desktop's hostname:
+
+```bash
+PI_BASE_URL=http://host.lima.internal:11434/v1 ./start.sh chat
+```
+
+The same override applies to task modes such as `reviewer`.
+
 A missing secret is not fatal at admission — the Pod starts only if the node already holds the
 image — so the symptom is a Pod stuck in `ImagePullBackOff` with `401 Unauthorized` in
 `kubectl describe pod`. `delete all` does not remove this secret, because it is yours rather than
