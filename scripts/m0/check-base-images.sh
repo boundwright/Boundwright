@@ -96,6 +96,7 @@ echo "Boundwright images referenced by the install charts:"
 # for images nothing starts.
 charts=(
   "charts/boundwright-worker|image"
+  "charts/boundwright-telegram|image"
 )
 
 unpinned=0

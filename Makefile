@@ -17,7 +17,7 @@ K := limactl shell $(VM_NAME) sudo k3s kubectl
         tunnel kubeconfig context kubectl egress egress-check lima-egress-check \
         egress-chart-check gateway-chart-check crds catalog-check crd-schema crd-schema-check \
         frontmatter-check agent-image-check supervisor-image-check pod-loopback-check \
-        worker-image-check worker-rbac-check install install-status uninstall \
+        worker-image-check worker-rbac-check telegram-image-check telegram-chart-check install install-status uninstall \
         dev-stack dev-stack-down dev-stack-restart dev-stack-status dev-stack-reset telegram \
         users-list users-create users-provision users-delete
 
@@ -106,6 +106,16 @@ supervisor-image-check:
 # default context is images/worker (SPEC §6.1, #76). Docker only; no registry.
 worker-image-check:
 	docker buildx build --build-context repo=. --tag boundwright/worker:local images/worker
+
+# Build the Telegram adapter image and assert its version label, non-root runtime, pinned bases, and fail-closed
+# incomplete configuration. Docker only; no registry and no Telegram credential.
+telegram-image-check:
+	./scripts/m0/verify-telegram-image.sh
+
+# Render the Telegram Deployment and NetworkPolicy and assert singleton, Secret-backed credentials, default-deny
+# ingress, and outbound-only Telegram/Control Plane peers. helm and grep only; no cluster and no credential.
+telegram-chart-check:
+	./scripts/telegram/verify-telegram-chart.sh
 
 # Render the Worker chart and compare its ClusterRole with the permissions the Worker proves at startup, then remove one
 # verb from the rendered Role and require the comparison to fail. helm, ruby, and bash only; no cluster, no credential.

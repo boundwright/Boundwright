@@ -1,0 +1,41 @@
+namespace: boundwright
+
+image:
+  repository: ghcr.io/boundwright/boundwright/telegram
+  # Pin this to the image digest produced by the release build. A local development install may set tag instead.
+  digest: ""
+  tag: local
+  pullPolicy: IfNotPresent
+
+# The adapter owns one durable Telegram poller lease. A second pod is not useful horizontal scale and is refused by the
+# verification script, even though the lease would make the extra pod idle.
+replicaCount: 1
+
+telegram:
+  botId: ""
+  apiBaseUrl: https://api.telegram.org
+  botTokenFile: /var/run/secrets/boundwright/bot-token
+  controlPlaneBaseUrl: http://boundwright-control-plane.boundwright.svc.cluster.local:5031
+  controlPlaneTokenFile: /var/run/secrets/boundwright/control-plane-token
+  pollerOwnerId: telegram-poller
+  credentialsSecret: boundwright-telegram-credentials
+
+# Standard Kubernetes NetworkPolicy cannot match a DNS name. The API CIDRs below are the operator-maintained address
+# set for api.telegram.org; keep the hostname in telegram.apiBaseUrl and update these CIDRs together when Telegram
+# changes its service addresses. The Control Plane may be a Service or an off-cluster host.
+networkPolicy:
+  telegramApiCidrs:
+    - 149.154.160.0/20
+    - 91.108.4.0/22
+    - 91.108.8.0/22
+    - 91.108.56.0/22
+  controlPlane:
+    inCluster: true
+    namespace: boundwright
+    cidr: ""
+    port: 5031
+  dns:
+    namespace: kube-system
+    port: 53
+
+resources: {}

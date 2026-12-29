@@ -1,0 +1,41 @@
+name: Telegram image and chart
+
+on:
+  pull_request:
+    paths:
+      - 'images/telegram/**'
+      - 'charts/boundwright-telegram/**'
+      - 'scripts/m0/verify-telegram-image.sh'
+      - 'scripts/telegram/**'
+      - 'src/Boundwright.Telegram/**'
+      - '.github/workflows/telegram.yml'
+      - 'Directory.Build.props'
+      - 'Directory.Packages.props'
+      - 'global.json'
+  push:
+    paths:
+      - 'images/telegram/**'
+      - 'charts/boundwright-telegram/**'
+      - 'scripts/m0/verify-telegram-image.sh'
+      - 'scripts/telegram/**'
+      - 'src/Boundwright.Telegram/**'
+      - '.github/workflows/telegram.yml'
+      - 'Directory.Build.props'
+      - 'Directory.Packages.props'
+      - 'global.json'
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: azure/setup-helm@v4
+      - name: Build both supported platforms
+        run: docker buildx build --build-context repo=. --platform linux/amd64,linux/arm64 --tag boundwright/telegram:ci images/telegram
+      - name: Verify the image
+        run: make telegram-image-check
+      - name: Verify the chart
+        run: make telegram-chart-check
+      - name: Report base image pins
+        run: ./scripts/m0/check-base-images.sh

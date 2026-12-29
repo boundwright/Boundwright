@@ -1,0 +1,68 @@
+{{- if ne (int .Values.replicaCount) 1 }}
+{{- fail "replicaCount must be exactly 1; the Telegram adapter is a durable poller singleton" }}
+{{- end }}
+{{- if not .Values.telegram.credentialsSecret }}
+{{- fail "telegram.credentialsSecret is required" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "boundwright-telegram.fullname" . }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "boundwright-telegram.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "boundwright-telegram.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "boundwright-telegram.selectorLabels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: telegram
+          image: {{ include "boundwright-telegram.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: Telegram__BotId
+              value: {{ .Values.telegram.botId | quote }}
+            - name: Telegram__ApiBaseUrl
+              value: {{ .Values.telegram.apiBaseUrl | quote }}
+            - name: Telegram__BotTokenFile
+              value: {{ .Values.telegram.botTokenFile | quote }}
+            - name: Telegram__ControlPlaneBaseUrl
+              value: {{ .Values.telegram.controlPlaneBaseUrl | quote }}
+            - name: Telegram__ControlPlaneTokenFile
+              value: {{ .Values.telegram.controlPlaneTokenFile | quote }}
+            - name: Telegram__PollerOwnerId
+              value: {{ .Values.telegram.pollerOwnerId | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: telegram-credentials
+              mountPath: /var/run/secrets/boundwright
+              readOnly: true
+      volumes:
+        - name: telegram-credentials
+          secret:
+            secretName: {{ .Values.telegram.credentialsSecret }}
+            defaultMode: 0600
+            items:
+              - key: bot-token
+                path: bot-token
+              - key: control-plane-token
+                path: control-plane-token

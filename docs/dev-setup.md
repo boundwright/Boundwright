@@ -862,13 +862,16 @@ from the binding; no message supplies either.
 deployment that turns Telegram off does not read or validate any of these values.
 
 The local stack deliberately ignores `appsettings.local.json` and uses environment variables as its one source of
-truth. To exercise the real Telegram adapter through `make dev-stack`, pass these non-secret attribution values when
-starting or restarting the stack. With `TELEGRAM_ENABLED=1`, `make dev-stack` starts Telegram after the Control Plane,
-and `make dev-stack-down` stops it with the other managed hosts:
+truth. To exercise the real Telegram adapter through `make dev-stack`, pass the two private credential file paths and
+these non-secret attribution values when starting or restarting the stack. The adapter receives paths, never token
+contents, in its process environment. With `TELEGRAM_ENABLED=1`, `make dev-stack` starts Telegram after the Control
+Plane, and `make dev-stack-down` stops it with the other managed hosts:
 
 ```bash
 TELEGRAM_ENABLED=1 \
 TELEGRAM_BOT_ID=<bot-id> \
+TELEGRAM_BOT_TOKEN_FILE=$HOME/.config/boundwright/telegram/bot-token \
+TELEGRAM_CONTROL_PLANE_TOKEN_FILE=$HOME/.config/boundwright/telegram/control-plane-token \
 TELEGRAM_SENDER_ID=<sender-id> \
 TELEGRAM_SENDER_ACTOR_ID=local-operator \
 TELEGRAM_PROJECT_ALIAS=boundwright \
@@ -879,7 +882,10 @@ TELEGRAM_BRANCH=main \
 make dev-stack-restart
 ```
 
-The BotFather token is not one of these variables; the Telegram host reads it through `Telegram:BotTokenFile`.
+`TELEGRAM_BOT_TOKEN_FILE` and `TELEGRAM_CONTROL_PLANE_TOKEN_FILE` must be private, readable files created by the
+procedures above. The BotFather token is not one of these variables; the Telegram host reads it through
+`Telegram:BotTokenFile`. `TELEGRAM_API_BASE_URL` and `TELEGRAM_POLLER_OWNER_ID` are optional overrides; the local
+defaults are `https://api.telegram.org` and `telegram-local`.
 
 ### Deployment secret
 

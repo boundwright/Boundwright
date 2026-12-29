@@ -1,0 +1,52 @@
+{{- $np := .Values.networkPolicy }}
+{{- $dns := $np.dns }}
+{{- if not $np.telegramApiCidrs }}
+{{- fail "networkPolicy.telegramApiCidrs must contain the current api.telegram.org address set" }}
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "boundwright-telegram.fullname" . }}
+  namespace: {{ .Values.namespace }}
+  labels:
+    {{- include "boundwright-telegram.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "boundwright-telegram.selectorLabels" . | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ required "networkPolicy.dns.namespace is required" $dns.namespace | quote }}
+      ports:
+        - protocol: UDP
+          port: {{ int $dns.port }}
+        - protocol: TCP
+          port: {{ int $dns.port }}
+    {{- range $cidr := $np.telegramApiCidrs }}
+    - to:
+        - ipBlock:
+            cidr: {{ $cidr | quote }}
+      ports:
+        - protocol: TCP
+          port: 443
+    {{- end }}
+    {{- if $np.controlPlane.inCluster }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ required "networkPolicy.controlPlane.namespace is required" $np.controlPlane.namespace | quote }}
+      ports:
+        - protocol: TCP
+          port: {{ int $np.controlPlane.port }}
+    {{- else }}
+    - to:
+        - ipBlock:
+            cidr: {{ required "networkPolicy.controlPlane.cidr is required when controlPlane.inCluster is false" $np.controlPlane.cidr | quote }}
+      ports:
+        - protocol: TCP
+          port: {{ int $np.controlPlane.port }}
+    {{- end }}
