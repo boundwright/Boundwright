@@ -37,6 +37,7 @@
     "codemod",
     "configmap",
     "CONTENTROOT",
+    "controlplane",
     "coredump",
     "crds",
     "creds",
