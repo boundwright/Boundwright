@@ -13,6 +13,9 @@ public sealed class FakeTelegramBotClient : ITelegramBotClient
 
     public bool SendSucceeds { get; set; } = true;
 
+    /// <summary>An exception the Bot API call throws instead of answering, or null.</summary>
+    public Exception? SendThrows { get; set; }
+
     public int StopAfterPolls { get; set; } = int.MaxValue;
 
     public CancellationTokenSource? Cancellation { get; set; }
@@ -36,6 +39,11 @@ public sealed class FakeTelegramBotClient : ITelegramBotClient
         string text,
         CancellationToken cancellationToken)
     {
+        if (SendThrows is { } failure)
+        {
+            return Task.FromException<bool>(failure);
+        }
+
         Replies.Add((chatId, text));
         return Task.FromResult(SendSucceeds);
     }

@@ -18,4 +18,15 @@ public interface ITelegramControlPlaneClient
     Task<TelegramIntakeOutcome> SubmitAsync(
         TelegramIntakeSubmission submission,
         CancellationToken cancellationToken);
+
+    Task<TelegramNotificationOutcome> ReadNotificationsAsync(
+        long botId,
+        string ownerId,
+        int max,
+        CancellationToken cancellationToken);
+
+    Task<TelegramNotificationReportOutcome> ReportNotificationAsync(
+        long notificationId,
+        TelegramNotificationDelivery delivery,
+        CancellationToken cancellationToken);
 }

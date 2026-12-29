@@ -16,7 +16,7 @@ partial class ControlPlaneDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261229113738_Initial";
+    public override string LastMigrationId => "20270101000000_AddTelegramNotifications";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -719,6 +719,77 @@ partial class ControlPlaneDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("task_revisions", "control_plane");
             });
 
+        modelBuilder.Entity("Boundwright.ControlPlane.Persistence.TelegramNotificationRecord", b =>
+            {
+                var notificationId = b.Property<long>("NotificationId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(notificationId);
+
+                b.Property<int>("Attempts")
+                    .HasColumnType("integer");
+
+                b.Property<long>("BotId")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("ChatId")
+                    .HasColumnType("bigint");
+
+                b.Property<string>("ClaimOwner")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)");
+
+                b.Property<DateTimeOffset?>("ClaimedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("HeadSha")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.Property<string>("LastError")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.Property<string>("Message")
+                    .IsRequired()
+                    .HasMaxLength(512)
+                    .HasColumnType("character varying(512)");
+
+                b.Property<int>("PullRequestNumber")
+                    .HasColumnType("integer");
+
+                b.Property<long>("RequirementsRevision")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("Round")
+                    .HasColumnType("bigint");
+
+                b.Property<DateTimeOffset?>("SentAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("State")
+                    .IsRequired()
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)");
+
+                b.Property<long>("TaskId")
+                    .HasColumnType("bigint");
+
+                b.HasIndex("BotId", "State", "CreatedAt");
+
+                b.HasIndex("TaskId", "RequirementsRevision")
+                    .IsUnique();
+
+                b.HasKey("NotificationId");
+
+                b.ToTable("telegram_notifications", "control_plane");
+            });
+
         modelBuilder.Entity("Boundwright.ControlPlane.Persistence.TelegramPollerLeaseRecord", b =>
             {
                 b.Property<long>("BotId")
@@ -1114,6 +1185,15 @@ partial class ControlPlaneDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Boundwright.ControlPlane.Persistence.TaskRecord", null)
                     .WithMany()
                     .HasForeignKey("TaskId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Boundwright.ControlPlane.Persistence.TelegramNotificationRecord", b =>
+            {
+                b.HasOne("Boundwright.ControlPlane.Persistence.TaskRevisionRecord", null)
+                    .WithMany()
+                    .HasForeignKey("TaskId", "RequirementsRevision")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

@@ -210,4 +210,63 @@ public sealed class TelegramControlPlaneClientTests
         Assert.Equal(123456, body.RootElement.GetProperty("botId").GetInt64());
         Assert.Equal("poller-a", body.RootElement.GetProperty("ownerId").GetString());
     }
+
+    [Fact]
+    public async Task A_notification_read_returns_the_claimed_rows()
+    {
+        var (client, handler) = Create(
+            HttpStatusCode.OK,
+            """{"notifications":[{"notificationId":11,"chatId":-100,"message":"Task 42 reached consensus."}]}""");
+
+        var outcome = await client.ReadNotificationsAsync(123456, "poller-a", 10, CancellationToken.None);
+
+        var read = Assert.IsType<TelegramNotificationOutcome.Read>(outcome);
+        var notification = Assert.Single(read.Notifications);
+        Assert.Equal(11, notification.NotificationId);
+        Assert.Equal(-100, notification.ChatId);
+        Assert.Equal("Task 42 reached consensus.", notification.Message);
+        Assert.Contains("ownerId=poller-a", handler.RequestUris[0], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_notification_entry_without_its_message_is_a_failed_read_rather_than_an_empty_batch()
+    {
+        var (client, _) = Create(
+            HttpStatusCode.OK,
+            """{"notifications":[{"notificationId":11,"chatId":-100}]}""");
+
+        var outcome = await client.ReadNotificationsAsync(123456, "poller-a", 10, CancellationToken.None);
+
+        Assert.IsType<TelegramNotificationOutcome.Failed>(outcome);
+    }
+
+    [Fact]
+    public async Task A_notification_read_that_is_not_an_object_is_a_failed_read()
+    {
+        var (client, _) = Create(HttpStatusCode.OK, "[]");
+
+        var outcome = await client.ReadNotificationsAsync(123456, "poller-a", 10, CancellationToken.None);
+
+        Assert.IsType<TelegramNotificationOutcome.Failed>(outcome);
+    }
+
+    [Fact]
+    public async Task A_notification_report_is_accepted_only_on_200()
+    {
+        var (accepted, _) = Create(HttpStatusCode.OK, "{}");
+        var (refused, _) = Create(HttpStatusCode.Conflict, "{}");
+
+        Assert.Equal(
+            TelegramNotificationReportOutcome.Accepted,
+            await accepted.ReportNotificationAsync(
+                11,
+                new TelegramNotificationDelivery(123456, "poller-a", true, null),
+                CancellationToken.None));
+        Assert.Equal(
+            TelegramNotificationReportOutcome.Refused,
+            await refused.ReportNotificationAsync(
+                11,
+                new TelegramNotificationDelivery(123456, "poller-a", false, "BotApiRefused"),
+                CancellationToken.None));
+    }
 }

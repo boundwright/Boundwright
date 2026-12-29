@@ -148,6 +148,82 @@ public sealed class TelegramControlPlaneClient(
         }
     }
 
+    public async Task<TelegramNotificationOutcome> ReadNotificationsAsync(
+        long botId,
+        string ownerId,
+        int max,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(ownerId);
+
+        var path = string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"v1/telegram/notifications/{botId}?ownerId={Uri.EscapeDataString(ownerId)}&max={max}");
+        using var request = CreateRequest(HttpMethod.Get, path);
+
+        try
+        {
+            using var response = await http.SendAsync(request, cancellationToken);
+            if (response.StatusCode != HttpStatusCode.OK)
+            {
+                logger.LogWarning(
+                    "Telegram notification read answered {StatusCode}.",
+                    (int)response.StatusCode);
+                return new TelegramNotificationOutcome.Failed();
+            }
+
+            using var document = await ReadDocumentAsync(response, cancellationToken);
+            return ReadNotifications(document.RootElement);
+        }
+        catch (Exception ex) when (IsTransportFailure(ex, cancellationToken))
+        {
+#pragma warning disable S6667 // The exception message can carry the request URI; it is not logged.
+            logger.LogWarning("Telegram notification read failed with {ErrorType}.", ex.GetType().Name);
+#pragma warning restore S6667
+            return new TelegramNotificationOutcome.Failed();
+        }
+    }
+
+    public async Task<TelegramNotificationReportOutcome> ReportNotificationAsync(
+        long notificationId,
+        TelegramNotificationDelivery delivery,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(delivery);
+
+        using var request = CreateRequest(
+            HttpMethod.Post,
+            $"v1/telegram/notifications/{notificationId}/deliveries");
+        request.Content = JsonContent.Create(new
+        {
+            botId = delivery.BotId,
+            ownerId = delivery.OwnerId,
+            sent = delivery.Sent,
+            reason = delivery.Reason,
+        });
+
+        try
+        {
+            using var response = await http.SendAsync(request, cancellationToken);
+            if (response.StatusCode == HttpStatusCode.OK)
+            {
+                return TelegramNotificationReportOutcome.Accepted;
+            }
+
+            logger.LogWarning(
+                "Telegram notification report answered {StatusCode}.",
+                (int)response.StatusCode);
+            return TelegramNotificationReportOutcome.Refused;
+        }
+        catch (Exception ex) when (IsTransportFailure(ex, cancellationToken))
+        {
+#pragma warning disable S6667 // The exception message can carry the request URI; it is not logged.
+            logger.LogWarning("Telegram notification report failed with {ErrorType}.", ex.GetType().Name);
+#pragma warning restore S6667
+            return TelegramNotificationReportOutcome.Refused;
+        }
+    }
+
     private async Task<TelegramLeaseOutcome> SendLeaseAsync(
         HttpRequestMessage request,
         CancellationToken cancellationToken)
@@ -282,6 +358,36 @@ public sealed class TelegramControlPlaneClient(
 
         logger.LogWarning("Telegram poller lease returned a grant without its generation or expiry.");
         return new TelegramLeaseOutcome.Unavailable();
+    }
+
+    /// <summary>
+    /// The claimed notifications of one read. A body that is not the expected object, or an entry without its
+    /// id, chat, or message, is refused rather than read as an empty batch (SPEC §16.3).
+    /// </summary>
+    private static TelegramNotificationOutcome ReadNotifications(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object
+            || !root.TryGetProperty("notifications", out var list)
+            || list.ValueKind != JsonValueKind.Array)
+        {
+            return new TelegramNotificationOutcome.Failed();
+        }
+
+        var notifications = new List<TelegramPendingNotification>(list.GetArrayLength());
+        foreach (var entry in list.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object
+                || TryReadLong(entry, "notificationId") is not { } notificationId
+                || TryReadLong(entry, "chatId") is not { } chatId
+                || TryReadString(entry, "message") is not { } message)
+            {
+                return new TelegramNotificationOutcome.Failed();
+            }
+
+            notifications.Add(new TelegramPendingNotification(notificationId, chatId, message));
+        }
+
+        return new TelegramNotificationOutcome.Read(notifications);
     }
 
     private static async Task<JsonDocument> ReadDocumentAsync(

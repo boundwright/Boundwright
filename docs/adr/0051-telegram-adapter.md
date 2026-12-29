@@ -551,8 +551,9 @@ is already unconfirmed — it is an enhancement to intake rather than a prerequi
 - The flow the operator described — free text in, a proposed project and a card, confirm, then
   implement → review → QA with updates posted back — is recorded here as the target. Its intake half
   is unblocked by the deterministic grammar, which needs no model; the free-text half is not. The interpreter waits on the platform-workload credential; the card,
-  buttons, and progress updates are follow-ups not yet filed, except the outbound consensus message, which
-  is [#82](https://github.com/boundwright/Boundwright/issues/82).
+  buttons, and progress updates are follow-ups not yet filed. The outbound consensus message of
+  [#82](https://github.com/boundwright/Boundwright/issues/82) is realized as a durable outbox the transport claims
+  ([ADR-0055](0055-telegram-consensus-notification.md)); nothing else is sent.
 
 ## Verification
 

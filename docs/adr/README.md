@@ -65,6 +65,7 @@ See [AGENTS.md](../../AGENTS.md) for how the repository is worked in and
 | [0052](0052-multiple-agent-runtimes.md)                     | Agent runtime, toolchain, authentication, and orchestration boundaries                       | Accepted (architecture; Codex adapter deferred)                          |
 | [0053](0053-codex-image-and-common-agent-tooling.md)        | Codex image and common agent tooling                                                         | Accepted (Codex image; shared-base extraction deferred)                  |
 | [0054](0054-telegram-intake-realization.md)                 | Control Plane Telegram intake persistence and API realization                                | Accepted (issue #97)                                                     |
+| [0055](0055-telegram-consensus-notification.md)             | One consensus notification is a durable outbox row the transport claims                      | Accepted (PoC)                                                           |
 
 The backlog these come from is [SPEC §25](../../SPEC.md#25-open-decisions-and-adr-backlog); the
 ordering follows [SPEC §22](../../SPEC.md#22-repository-layout-and-engineering-approach) ("Write

@@ -1,3 +1,4 @@
+using Boundwright.Contracts.Telegram;
 using Boundwright.ControlPlane.Auth;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -29,6 +30,7 @@ public sealed class ControlPlaneDbContext(DbContextOptions<ControlPlaneDbContext
     public DbSet<TelegramPollerLeaseRecord> TelegramPollerLeases => Set<TelegramPollerLeaseRecord>();
     public DbSet<TelegramPollerOffsetRecord> TelegramPollerOffsets => Set<TelegramPollerOffsetRecord>();
     public DbSet<TelegramRetryableUpdateRecord> TelegramRetryableUpdates => Set<TelegramRetryableUpdateRecord>();
+    public DbSet<TelegramNotificationRecord> TelegramNotifications => Set<TelegramNotificationRecord>();
 
     /// <summary>
     /// Schema For this service's tables and its own migration history. Every service owns a
@@ -132,6 +134,33 @@ public sealed class ControlPlaneDbContext(DbContextOptions<ControlPlaneDbContext
             revision.HasOne<TaskRecord>()
                 .WithMany()
                 .HasForeignKey(r => r.TaskId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<TelegramNotificationRecord>(notification =>
+        {
+            notification.ToTable("telegram_notifications");
+            notification.HasKey(x => x.NotificationId);
+            notification.Property(x => x.NotificationId).UseIdentityByDefaultColumn();
+            notification.Property(x => x.HeadSha).HasMaxLength(64).IsRequired();
+            notification.Property(x => x.Message).HasMaxLength(TelegramConsensusMessage.MaxLength).IsRequired();
+            notification.Property(x => x.State).HasMaxLength(32).IsRequired();
+            notification.Property(x => x.LastError).HasMaxLength(64);
+            notification.Property(x => x.ClaimOwner).HasMaxLength(MaxIdentifierLength);
+
+            // One message per requirements revision is a database guarantee, so a reconciler that runs again
+            // after a restart cannot mint a second row for a consensus already notified. ADR-0055.
+            notification.HasIndex(x => new { x.TaskId, x.RequirementsRevision }).IsUnique();
+
+            // The delivery read takes this index: the pending rows of one bot, oldest first.
+            notification.HasIndex(x => new { x.BotId, x.State, x.CreatedAt });
+
+            // The row names one revision of one task, so the composite foreign key binds it to that immutable
+            // revision rather than to the task alone — the same key agent_runs and task_iterations declare.
+            // SPEC §10, §11.1.
+            notification.HasOne<TaskRevisionRecord>()
+                .WithMany()
+                .HasForeignKey(x => new { x.TaskId, x.RequirementsRevision })
                 .OnDelete(DeleteBehavior.Cascade);
         });
 

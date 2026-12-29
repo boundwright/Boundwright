@@ -1,6 +1,7 @@
 using Boundwright.Contracts.Events;
 using Boundwright.Contracts.GitHub;
 using Boundwright.Contracts.Lifecycle;
+using Boundwright.Contracts.Telegram;
 using Boundwright.ControlPlane.Iterations;
 using Boundwright.ControlPlane.Persistence;
 using Boundwright.ControlPlane.RunObservations;
@@ -512,6 +513,227 @@ public sealed class PostgresTaskIterationStoreTests(PostgresFixture fixture)
         var storedRun = await db.AgentRuns.SingleAsync(r => r.RunId == devRecord.RunId);
         Assert.Equal(1, storedRun.Round);
         Assert.Equal(IterationRole.Developer, storedRun.IterationRole);
+    }
+
+    [Fact]
+    public async Task Consensus_writes_one_notification_naming_the_repository_pull_request_sha_and_task()
+    {
+        var seed = await SeedRoundAsync(TaskState.Ready, round: 1, withReviewer: false);
+        await using (var origin = await fixture.CreateDbContextAsync())
+        {
+            await SeedTelegramOriginAsync(origin, seed.TaskId);
+        }
+
+        await ApproveAsync(seed);
+
+        await using var verify = await fixture.CreateDbContextAsync();
+        Assert.Equal(TaskState.Done, (await verify.Tasks.SingleAsync(t => t.TaskId == seed.TaskId)).State);
+
+        var notification = await verify.TelegramNotifications.SingleAsync();
+        Assert.Equal(seed.TaskId, notification.TaskId);
+        Assert.Equal(seed.RequirementsRevision, notification.RequirementsRevision);
+        Assert.Equal(1, notification.Round);
+        Assert.Equal(123456, notification.BotId);
+        Assert.Equal(-100, notification.ChatId);
+        Assert.Equal(PullRequestNumber, notification.PullRequestNumber);
+        Assert.Equal(Head, notification.HeadSha);
+        Assert.Equal(nameof(TelegramNotificationState.Pending), notification.State);
+        Assert.Equal(0, notification.Attempts);
+        Assert.Null(notification.SentAt);
+        Assert.Contains($"Task {seed.TaskId}", notification.Message, StringComparison.Ordinal);
+        Assert.Contains(TestTasks.RepositoryUrl, notification.Message, StringComparison.Ordinal);
+        Assert.Contains($"#{PullRequestNumber}", notification.Message, StringComparison.Ordinal);
+        Assert.Contains(Head, notification.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Consensus_for_a_task_that_did_not_originate_in_telegram_writes_no_notification()
+    {
+        var seed = await SeedRoundAsync(TaskState.Ready, round: 1, withReviewer: false);
+
+        await ApproveAsync(seed);
+
+        await using var verify = await fixture.CreateDbContextAsync();
+        Assert.Equal(TaskState.Done, (await verify.Tasks.SingleAsync(t => t.TaskId == seed.TaskId)).State);
+        Assert.Empty(await verify.TelegramNotifications.ToListAsync());
+    }
+
+    [Fact]
+    public async Task A_reconciler_run_after_consensus_writes_no_second_notification_and_the_index_refuses_one()
+    {
+        var seed = await SeedRoundAsync(TaskState.Ready, round: 1, withReviewer: false);
+        await using (var origin = await fixture.CreateDbContextAsync())
+        {
+            await SeedTelegramOriginAsync(origin, seed.TaskId);
+        }
+
+        await ApproveAsync(seed);
+
+        // A second pass over a finished task finds nothing to advance, so it cannot notify twice.
+        await using (var rerun = await fixture.CreateDbContextAsync())
+        {
+            var github = new ScriptedGitHubRepositoryClient();
+            github.EnqueueReview(ObservedReview(Diff, ReviewState.Approved));
+            await Store(rerun, Observation(ReviewCheck.Success), github)
+                .ReconcileAsync(Now.AddMinutes(2), maxIterations: 10, CancellationToken.None);
+        }
+
+        await using var verify = await fixture.CreateDbContextAsync();
+        var existing = await verify.TelegramNotifications.SingleAsync();
+
+        verify.TelegramNotifications.Add(new TelegramNotificationRecord
+        {
+            BotId = existing.BotId,
+            ChatId = existing.ChatId,
+            TaskId = existing.TaskId,
+            RequirementsRevision = existing.RequirementsRevision,
+            Round = existing.Round,
+            PullRequestNumber = existing.PullRequestNumber,
+            HeadSha = existing.HeadSha,
+            Message = existing.Message,
+            State = nameof(TelegramNotificationState.Pending),
+            Attempts = 0,
+            CreatedAt = Now,
+        });
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => verify.SaveChangesAsync());
+    }
+
+    [Fact]
+    public async Task A_task_capped_without_approval_sends_no_notification()
+    {
+        var seed = await SeedRoundAsync(
+            TaskState.Review,
+            round: 1,
+            withReviewer: true,
+            finishReviewer: true);
+        await using (var origin = await fixture.CreateDbContextAsync())
+        {
+            await SeedTelegramOriginAsync(origin, seed.TaskId);
+        }
+
+        await using var db = await fixture.CreateDbContextAsync();
+        var github = new ScriptedGitHubRepositoryClient();
+        github.EnqueueReview(ObservedReview(
+            Diff,
+            ReviewState.ChangesRequested,
+            comment: "Still wrong."));
+
+        await Store(db, Observation(ReviewCheck.Success), github, maxRounds: 1)
+            .ReconcileAsync(Now, maxIterations: 10, CancellationToken.None);
+
+        var iteration = await db.TaskIterations.SingleAsync(i => i.TaskId == seed.TaskId);
+        Assert.Equal(TaskIterationOutcome.RoundCapReached, iteration.Outcome);
+        Assert.Empty(await db.TelegramNotifications.ToListAsync());
+    }
+
+    [Fact]
+    public async Task A_cancelled_task_sends_no_notification()
+    {
+        var seed = await SeedRoundAsync(
+            TaskState.Review,
+            round: 1,
+            withReviewer: true,
+            finishReviewer: true);
+        await using (var setup = await fixture.CreateDbContextAsync())
+        {
+            await SeedTelegramOriginAsync(setup, seed.TaskId);
+            await setup.Tasks
+                .Where(t => t.TaskId == seed.TaskId)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(t => t.State, TaskState.Cancelled));
+        }
+
+        await using var db = await fixture.CreateDbContextAsync();
+        var github = new ScriptedGitHubRepositoryClient();
+        github.EnqueueReview(ObservedReview(Diff, ReviewState.Approved));
+
+        await Store(db, Observation(ReviewCheck.Success), github)
+            .ReconcileAsync(Now, maxIterations: 10, CancellationToken.None);
+
+        Assert.Equal(TaskState.Cancelled, (await db.Tasks.SingleAsync(t => t.TaskId == seed.TaskId)).State);
+        Assert.Empty(await db.TelegramNotifications.ToListAsync());
+    }
+
+    [Fact]
+    public async Task A_superseded_round_sends_no_notification()
+    {
+        var seed = await SeedRoundAsync(
+            TaskState.Review,
+            round: 1,
+            withReviewer: true,
+            finishReviewer: true);
+        await using (var setup = await fixture.CreateDbContextAsync())
+        {
+            await SeedTelegramOriginAsync(setup, seed.TaskId);
+            setup.TaskRevisions.Add(new TaskRevisionRecord
+            {
+                TaskId = seed.TaskId,
+                RequirementsRevision = seed.RequirementsRevision + 1,
+                Instruction = "Use the new requirements.",
+                RepositoryUrl = TestTasks.RepositoryUrl,
+                Branch = TestTasks.Branch,
+                CreatedAt = Now,
+            });
+            await setup.SaveChangesAsync();
+        }
+
+        await using var verify = await fixture.CreateDbContextAsync();
+        var github = new ScriptedGitHubRepositoryClient();
+        github.EnqueueReview(ObservedReview(Diff, ReviewState.Approved));
+
+        await Store(verify, Observation(ReviewCheck.Success), github)
+            .ReconcileAsync(Now, maxIterations: 10, CancellationToken.None);
+
+        var iteration = await verify.TaskIterations.SingleAsync(i => i.TaskId == seed.TaskId);
+        Assert.Equal(TaskIterationOutcome.Superseded, iteration.Outcome);
+        Assert.Empty(await verify.TelegramNotifications.ToListAsync());
+    }
+
+    /// <summary>
+    /// Starts the reviewer, finishes it, and reconciles once more so the approved current SHA moves the task
+    /// to <c>Done</c> through the store's own transaction.
+    /// </summary>
+    private async Task ApproveAsync(Seed seed)
+    {
+        await using (var first = await fixture.CreateDbContextAsync())
+        {
+            var github = new ScriptedGitHubRepositoryClient();
+            github.EnqueueReview(ObservedReview(Diff));
+            await Store(first, Observation(ReviewCheck.Success), github)
+                .ReconcileAsync(Now, maxIterations: 10, CancellationToken.None);
+        }
+
+        await using (var between = await fixture.CreateDbContextAsync())
+        {
+            var reviewerRunId = await between.AgentRuns
+                .Where(r => r.TaskId == seed.TaskId && r.IterationRole == IterationRole.Reviewer)
+                .Select(r => r.RunId)
+                .SingleAsync();
+            await FinishRunAsync(between, reviewerRunId);
+        }
+
+        await using var restarted = await fixture.CreateDbContextAsync();
+        var approved = new ScriptedGitHubRepositoryClient();
+        approved.EnqueueReview(ObservedReview(Diff, ReviewState.Approved));
+        await Store(restarted, Observation(ReviewCheck.Success), approved)
+            .ReconcileAsync(Now.AddMinutes(1), maxIterations: 10, CancellationToken.None);
+    }
+
+    private static async Task SeedTelegramOriginAsync(ControlPlaneDbContext db, long taskId)
+    {
+        db.TelegramUpdates.Add(new TelegramUpdateRecord
+        {
+            BotId = 123456,
+            UpdateId = 41,
+            ChatId = -100,
+            SenderNumericId = 12345,
+            PollerGeneration = 1,
+            MessageId = 9,
+            TaskId = taskId,
+            OccurredAt = Now,
+        });
+
+        await db.SaveChangesAsync();
     }
 
     private static async Task FinishRunAsync(ControlPlaneDbContext db, long runId)
