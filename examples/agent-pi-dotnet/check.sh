@@ -79,6 +79,7 @@ runnable_projects=(
     tests/unit/Boundwright.Integrations.Tests
     tests/unit/Boundwright.Worker.Tests
     tests/unit/Boundwright.Supervisor.Tests
+    tests/unit/Boundwright.Telegram.Tests
 )
 infra_projects=(
     tests/unit/Boundwright.ControlPlane.Tests

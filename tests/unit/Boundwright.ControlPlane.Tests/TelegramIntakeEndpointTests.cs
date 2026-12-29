@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Boundwright.Contracts.Audit;
+using Boundwright.ControlPlane.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -91,6 +93,45 @@ public sealed class TelegramIntakeEndpointTests(PostgresFixture fixture) : IClas
         var db = scope.ServiceProvider.GetRequiredService<Persistence.ControlPlaneDbContext>();
         Assert.Equal(1, await db.Tasks.CountAsync());
         Assert.Equal(1, await db.TelegramUpdates.CountAsync());
+    }
+
+    [Fact]
+    public async Task A_token_without_telegram_is_refused_403_and_that_refusal_is_audited()
+    {
+        // The bot's numeric-id request without the `telegram` capability is an ordinary capability refusal:
+        // the handler never runs, no task is written, and the refusal is a durable row under the bot's
+        // subject. ADR-0031, ADR-0034, ADR-0051.
+        using var factory = new ControlPlaneFactory(
+            fixture.ConnectionString,
+            subject: "telegram-bot",
+            capabilities: [.. ControlPlaneCapabilities.All.Where(capability =>
+                !string.Equals(capability, ControlPlaneCapabilities.Telegram, StringComparison.Ordinal))],
+            scoping: ProjectScopingOptions.NoClaim);
+        using var client = factory.CreateClient();
+
+        var response = await client.PostAsJsonAsync("/v1/telegram/intake", new
+        {
+            botId = BotId,
+            senderNumericId = SenderNumericId,
+            chatId = ChatId,
+            updateId = 20,
+            pollerGeneration = 1,
+            text = "/implement telegram #42",
+        });
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonObject>();
+        Assert.Equal("CapabilityRequired", problem!["reason"]!.GetValue<string>());
+        Assert.Equal(ControlPlaneCapabilities.Telegram, problem["capability"]!.GetValue<string>());
+
+        await using var db = await fixture.CreateDbContextAsync();
+        var refusal = await db.AuditEvents.SingleAsync(row =>
+            row.ActorId == "telegram-bot"
+            && row.Capability == ControlPlaneCapabilities.Telegram);
+        Assert.Equal(AuditDecision.Refused, refusal.Decision);
+        Assert.Equal(AuditDecisionReason.CapabilityRequired, refusal.Reason);
+        Assert.Equal(0, await db.Tasks.CountAsync());
+        Assert.Equal(0, await db.TelegramUpdates.CountAsync());
     }
 
     private async Task<long> CreateProjectAsync()
