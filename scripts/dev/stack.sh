@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Development-only local stack: PostgreSQL, the Control Plane, the LLM Gateway, and the Console.
+# Development-only local stack: PostgreSQL, the Control Plane, the LLM Gateway, the Console, and optionally Telegram.
 #
 # PROVIDER_BASE_URL points the Gateway at a different OpenAI-compatible upstream for this run (for example a local
 # Ollama at http://127.0.0.1:11434/v1), and .dev/provider-key supplies its key. Neither is required; with no key the
@@ -331,6 +331,16 @@ start_console() {
   wait_for_http console "http://127.0.0.1:$CONSOLE_PORT/"
 }
 
+start_telegram() {
+  if [ "$TELEGRAM_ENABLED" != "1" ]; then
+    log "Telegram not started: set TELEGRAM_ENABLED=1 and provide the documented local Telegram settings."
+    return 0
+  fi
+  [ -f "$REPO_ROOT/src/Boundwright.Telegram/appsettings.local.json" ] || \
+    fail "TELEGRAM_ENABLED=1 requires src/Boundwright.Telegram/appsettings.local.json; create it from docs/dev-setup.md."
+  start_process telegram "$REPO_ROOT/scripts/dev/telegram.sh"
+}
+
 up() {
   require docker
   require dotnet
@@ -364,6 +374,7 @@ up() {
 
   start_gateway
   start_control_plane
+  start_telegram
   start_console
 
   printf '\n'
@@ -372,6 +383,7 @@ up() {
   log "  Control Plane http://127.0.0.1:$CONTROL_PLANE_PORT"
   log "  LLM Gateway   http://127.0.0.1:$GATEWAY_PORT"
   log "  PostgreSQL    127.0.0.1:$POSTGRES_PORT"
+  [ "$TELEGRAM_ENABLED" = "1" ] && log "  Telegram      long-poll host enabled"
   log ""
   log "Sign in at the console as ${OPERATOR_USERNAME} with password: ${OPERATOR_PASSWORD}"
   log ""
@@ -380,6 +392,7 @@ up() {
 }
 
 down() {
+  stop_process telegram
   stop_process console
   stop_process control-plane
   stop_process gateway
@@ -411,6 +424,7 @@ status() {
   status_one gateway "LLM Gateway http://127.0.0.1:$GATEWAY_PORT"
   status_one control-plane "Control Plane http://127.0.0.1:$CONTROL_PLANE_PORT"
   status_one console "Console     http://127.0.0.1:$CONSOLE_PORT"
+  status_one telegram "Telegram    long-poll host"
 
   printf '\n'
   if postgres_ready; then log "postgres        healthy"; else log "postgres        not reachable"; fi

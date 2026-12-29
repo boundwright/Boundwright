@@ -13,14 +13,15 @@ need only Docker; see [M0 PoC checks](#m0-poc-checks).
 
 ## Local stack
 
-One command starts the trusted four — PostgreSQL, the Control Plane, the LLM Gateway, and the Console — as a
-development loop, and one stops or reports them:
+One command starts the trusted local stack — PostgreSQL, the Control Plane, the LLM Gateway, and the Console — as a
+development loop. When Telegram is enabled with the documented non-secret settings, the same lifecycle also starts
+and reports the Telegram long-poll host:
 
 ```bash
 make dev-stack           # start; prints the console URL and the operator's sign-in
 make dev-stack-status    # each process, and whether it answers
 make dev-stack-restart   # stop and start; state survives (see below)
-make dev-stack-down      # stop the three hosts; PostgreSQL is left running
+make dev-stack-down      # stop the managed hosts, including Telegram when enabled; PostgreSQL is left running
 make dev-stack-reset CONFIRM=yes   # destructive: stop and delete the volume and .dev/
 ```
 
@@ -827,7 +828,8 @@ deployment that turns Telegram off does not read or validate any of these values
 
 The local stack deliberately ignores `appsettings.local.json` and uses environment variables as its one source of
 truth. To exercise the real Telegram adapter through `make dev-stack`, pass these non-secret attribution values when
-starting or restarting the stack:
+starting or restarting the stack. With `TELEGRAM_ENABLED=1`, `make dev-stack` starts Telegram after the Control Plane,
+and `make dev-stack-down` stops it with the other managed hosts:
 
 ```bash
 TELEGRAM_ENABLED=1 \

@@ -18,7 +18,7 @@ K := limactl shell $(VM_NAME) sudo k3s kubectl
         egress-chart-check gateway-chart-check crds catalog-check crd-schema crd-schema-check \
         frontmatter-check agent-image-check supervisor-image-check pod-loopback-check \
         worker-image-check worker-rbac-check install install-status uninstall \
-        dev-stack dev-stack-down dev-stack-restart dev-stack-status dev-stack-reset \
+        dev-stack dev-stack-down dev-stack-restart dev-stack-status dev-stack-reset telegram \
         users-list users-create users-provision users-delete
 
 vm-create:

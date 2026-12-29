@@ -244,7 +244,8 @@ npm ci
 npm run dev                    # proxies /v1 to http://127.0.0.1:5031
 ```
 
-`make dev-stack` starts it with the other three, bound to `127.0.0.1` ([ADR-0046](docs/adr/0046-local-dev-stack.md)).
+When Telegram is enabled using the local setup values, `make dev-stack` starts it with the other managed hosts, bound
+to `127.0.0.1`; `make dev-stack-down` stops it as well ([ADR-0046](docs/adr/0046-local-dev-stack.md)).
 
 The Control Plane checks the user in `control_plane.users` and sets an `HttpOnly` session cookie, so a reload stays
 signed in and the page never reads the token ([ADR-0048](docs/adr/0048-console-session-cookie.md)). Put a local operator and its
