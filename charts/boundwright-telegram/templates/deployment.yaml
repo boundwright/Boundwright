@@ -29,6 +29,8 @@ spec:
         runAsNonRoot: true
         runAsUser: 10001
         runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -63,7 +65,7 @@ spec:
         - name: telegram-credentials
           secret:
             secretName: {{ .Values.telegram.credentialsSecret }}
-            defaultMode: 0600
+            defaultMode: 0440
             items:
               - key: bot-token
                 path: bot-token

@@ -899,7 +899,7 @@ kubectl -n platform create secret generic boundwright-telegram-credentials \
   --from-file=control-plane-token=/private/path/control-plane-token
 ```
 
-The pod should set only non-secret configuration and mount the Secret with mode `0600`:
+The pod should set only non-secret configuration and mount the Secret group-readable by its non-root uid:
 
 ```yaml
 env:
@@ -919,7 +919,7 @@ volumes:
   - name: telegram-credentials
     secret:
       secretName: boundwright-telegram-credentials
-      defaultMode: 0600
+      defaultMode: 0440
 ```
 
 The Secret object itself must be provisioned by the deployment secret manager or an operator-side
