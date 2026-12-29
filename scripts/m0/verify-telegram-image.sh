@@ -32,7 +32,9 @@ grep -q 'Telegram:BotId must be a positive numeric Telegram bot id' "$readonly_t
 
 printf '%s\n' fake-bot-token >"$readonly_tmp/bot-token"
 printf '%s\n' fake-control-plane-token >"$readonly_tmp/control-plane-token"
-chmod 0440 "$readonly_tmp/bot-token" "$readonly_tmp/control-plane-token"
+# Docker bind mounts retain the host file owner; world-readable mode is the
+# portable equivalent of the chart's fsGroup-backed 0440 Secret mount here.
+chmod 0444 "$readonly_tmp/bot-token" "$readonly_tmp/control-plane-token"
 docker run --detach --name "$readonly_container" --read-only \
     --env Telegram__BotId=1 \
     --env Telegram__ApiBaseUrl=https://api.telegram.org \
