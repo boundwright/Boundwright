@@ -261,6 +261,7 @@ assert "one Ingress policy in platform, selecting the Gateway pod, with exactly 
 assert "the chart deploys a non-root Gateway with no ServiceAccount token and the pinned image" '
 import json, sys
 docs = [d for d in json.load(open(sys.argv[1])) if d]
+assert {d["kind"] for d in docs} == {"Deployment", "Service", "NetworkPolicy"}, sorted({d["kind"] for d in docs})
 deployment = next(d for d in docs if d["kind"] == "Deployment")
 assert deployment["spec"]["template"]["spec"]["automountServiceAccountToken"] is False
 container = deployment["spec"]["template"]["spec"]["containers"][0]
@@ -268,6 +269,10 @@ assert container["image"] == "ghcr.io/boundwright/boundwright/gateway@" + "sha25
 assert deployment["spec"]["template"]["spec"]["securityContext"]["runAsUser"] == 10001
 service = next(d for d in docs if d["kind"] == "Service")
 assert service["spec"]["type"] == "ClusterIP"
+pod_labels = deployment["spec"]["template"]["metadata"]["labels"]
+for policy in (doc for doc in docs if doc["kind"] == "NetworkPolicy"):
+    for key, value in policy["spec"]["podSelector"].get("matchLabels", {}).items():
+        assert pod_labels.get(key) == value, (policy["metadata"]["name"], key, pod_labels)
 '
 
 echo "== 3. the Gateway's own egress is DNS plus the provider the operator names"
@@ -298,6 +303,7 @@ echo "== 4. the namespace and port are configuration"
 if render "$workdir/configured" \
   --set namespace=gateway-b \
   --set gateway.port=9090 \
+  --set-json 'gateway.podLabels={"app.kubernetes.io/name":"gateway-custom","boundwright.io/role":"llm"}' \
   --set-json 'attemptNamespaces.matchLabels={"app.kubernetes.io/name":"boundwright-workspace","boundwright.io/scope":"attempt"}'; then
   pass "helm template renders a moved Gateway"
 else
@@ -323,6 +329,13 @@ assert src["namespaceSelector"]["matchLabels"] == {
     "boundwright.io/scope": "attempt",
 }, src["namespaceSelector"]["matchLabels"]
 assert p["spec"]["ingress"][0]["ports"] == [{"protocol": "TCP", "port": 9090}], p["spec"]["ingress"][0]["ports"]
+deployment = next(d for d in json.load(open(sys.argv[1])) if d and d["kind"] == "Deployment")
+pod_labels = deployment["spec"]["template"]["metadata"]["labels"]
+assert pod_labels["app.kubernetes.io/name"] == "gateway-custom", pod_labels
+assert pod_labels["boundwright.io/role"] == "llm", pod_labels
+for policy in (d for d in json.load(open(sys.argv[1])) if d and d["kind"] == "NetworkPolicy"):
+    for key, value in policy["spec"]["podSelector"].get("matchLabels", {}).items():
+        assert pod_labels.get(key) == value, (policy["metadata"]["name"], key, pod_labels)
 ' "$workdir/configured/manifest.json"
 
 echo "== 5. the chart refuses an unsafe render"

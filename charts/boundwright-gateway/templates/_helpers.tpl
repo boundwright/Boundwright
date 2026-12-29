@@ -25,7 +25,8 @@ a future Deployment can use them without carrying a chart version.
 {{- end -}}
 
 {{- define "boundwright-gateway.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "boundwright-gateway.name" . }}
+{{- $podLabels := .Values.gateway.podLabels | default dict -}}
+app.kubernetes.io/name: {{ get $podLabels "app.kubernetes.io/name" | default (include "boundwright-gateway.name" .) }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/component: llm-gateway
 {{- end -}}
@@ -37,6 +38,15 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }}
 {{- with .Values.commonLabels }}
 {{- include "boundwright-gateway.validateLabels" . -}}
 {{ toYaml . }}
+{{- end }}
+{{- end -}}
+
+{{- define "boundwright-gateway.podLabels" -}}
+{{ include "boundwright-gateway.labels" . }}
+{{- range $key, $value := .Values.gateway.podLabels }}
+{{- if ne $key "app.kubernetes.io/name" }}
+{{ $key }}: {{ $value | quote }}
+{{- end }}
 {{- end }}
 {{- end -}}
 

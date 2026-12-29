@@ -493,13 +493,16 @@ The Gateway side of the attempt ↔ Gateway pair is
 - `…-egress-provider`: one policy with one rule per operator-stated provider destination, on that
   destination's port.
 
-It does not deploy the Gateway image (the install issue owns that) or admit the whole cluster, and
+It deploys the digest-pinned Gateway image and ClusterIP Service, does not admit the whole cluster, and
 an empty `egress.providerDestinations` renders no provider rule rather than a `0.0.0.0/0` allow. The
 template refuses a namespace that is not a DNS-1123 label, a port that is not an integer in 1..65535,
 and a malformed CIDR, including an IPv4-embedded IPv6 address with a leading-zero octet.
 
 ```bash
-helm install boundwright-gateway charts/boundwright-gateway --set namespace=platform \
+helm upgrade --install boundwright-gateway charts/boundwright-gateway --namespace platform \
+  --set namespace=platform \
+  --set-string image.digest="$GATEWAY_DIGEST" \
+  --set existingSecret=boundwright-gateway \
   --set-json 'egress.providerDestinations=[{"cidr":"203.0.113.0/24","port":443}]'
 make gateway-chart-check                                  # the gate CI runs
 ```

@@ -402,7 +402,7 @@ wait_ready() {
     # A pull failure also records the registry's own answer, which the message above abbreviates.
     kube get events --field-selector "involvedObject.name=$pod" \
         -o jsonpath='{range .items[?(@.type=="Warning")]}  event:   {.reason}: {.message}{"\n"}{end}' \
-        2>/dev/null >&2 || true
+        1>&2 2>/dev/null || true
     echo "  inspect: kubectl --context $(resolve_context) describe pod $pod" >&2
     return 1
 }

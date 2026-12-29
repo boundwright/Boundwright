@@ -123,7 +123,7 @@ jobs:
           push-to-registry: true
 
       - name: Build and push Control Plane
-        id: control-plane
+        id: controlplane
         uses: docker/build-push-action@v7.4.0
         with:
           context: .
@@ -143,5 +143,16 @@ jobs:
         uses: actions/attest-build-provenance@v4.2.2
         with:
           subject-name: ${{ steps.namespace.outputs.prefix }}/control-plane
-          subject-digest: ${{ steps.control-plane.outputs.digest }}
+          subject-digest: ${{ steps.controlplane.outputs.digest }}
           push-to-registry: true
+
+      - name: Record published digests
+        run: |
+          {
+            echo "## Published deployment images"
+            echo ""
+            echo "| image | manifest digest |"
+            echo "| --- | --- |"
+            echo "| gateway | \`${{ steps.gateway.outputs.digest }}\` |"
+            echo "| control-plane | \`${{ steps.controlplane.outputs.digest }}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"

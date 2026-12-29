@@ -103,7 +103,7 @@ scripts/worker                helm-template assertion gate for the Worker chart'
 charts/boundwright             P1 Helm chart: namespaces, Pod Security, quotas, default-deny
 charts/boundwright-egress      P1 Helm chart: deny-by-default Squid proxy + its own NetworkPolicies
 charts/boundwright-worker      Vertical-slice chart: Worker Deployment, ServiceAccount, ClusterRole and policy
-charts/boundwright-gateway     P1 Helm chart: LLM Gateway policies (attempt namespaces in, DNS + provider out)
+charts/boundwright-gateway     P1 Helm chart: digest-pinned LLM Gateway Deployment, Service, and policies
 charts/boundwright-control-plane  Vertical-slice chart: Control Plane API + bundled console, one image and one origin
 charts/boundwright-telegram      Telegram adapter singleton Deployment and outbound-only NetworkPolicy
 scripts/telegram                 Helm-template assertion gate for the Telegram chart
@@ -228,7 +228,7 @@ classifies the diff and the heavy groups run only when their inputs changed:
 | .NET restore, build, format, test, analyzer diff | `src/**`, `tests/**`, `*.cs`, `*.csproj`, `*.sln`, `*.props`/`*.targets`, `global.json`, `appsettings*.json`, `*.resx` | none of these can compile differently              |
 | console type-check, tests, Vite build            | `src/Boundwright.Console/**`                                                                                           | the SPA is what the Control Plane image serves     |
 | `node --test tests/agent-pi/*`                   | `images/agent-pi/agent/**`, `examples/agent-pi-dotnet/**`, `tests/agent-pi/**`                                         | shell and JavaScript, invisible to a .NET build    |
-| Worker RBAC, frontmatter                         | always                                                                                                                 | seconds, and they gate files the others never read |
+| Worker RBAC, Control Plane/Gateway charts, frontmatter | always                                                                                                           | seconds, and they gate files the others never read |
 
 A skipped group has nothing to prove for that change; the run's own summary says which groups ran, so a
 reader can tell a green gate from a gate that did not apply. A document-only change therefore reports a
