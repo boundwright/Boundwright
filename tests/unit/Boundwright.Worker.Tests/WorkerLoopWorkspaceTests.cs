@@ -1,4 +1,3 @@
-using Boundwright.ControlPlaneClients;
 using Boundwright.Contracts.Lifecycle;
 using Boundwright.Worker.ControlSurface;
 using Boundwright.Worker.Workspace;
