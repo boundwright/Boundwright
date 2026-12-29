@@ -44,7 +44,12 @@ jobs:
       - name: Verify the tooling the check needs
         run: helm version --short
       - name: Build both supported platforms
-        run: docker buildx build --build-context repo=. --platform linux/amd64,linux/arm64 --tag boundwright/telegram:ci images/telegram
+        run: docker buildx build --build-context repo=. --platform linux/amd64,linux/arm64 --output type=oci,dest=/tmp/boundwright-telegram.oci images/telegram
+      - name: Verify the multi-platform OCI index
+        run: |
+          top_digest="$(tar -xOf /tmp/boundwright-telegram.oci index.json | jq -r '.manifests[0].digest | split(":")[1]')"
+          platforms="$(tar -xOf /tmp/boundwright-telegram.oci "blobs/sha256/$top_digest" | jq -r '.manifests[] | select(.platform.os != "unknown") | [.platform.os, .platform.architecture] | @tsv' | sort)"
+          test "$platforms" = $'linux\tamd64\nlinux\tarm64'
       - name: Verify the image
         run: make telegram-image-check
       - name: Verify the chart
