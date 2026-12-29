@@ -180,10 +180,16 @@ public sealed class TelegramControlPlaneClient(
     /// <summary>
     /// The Control Plane's stored offset, or <see cref="TelegramOffsetOutcome.Failed"/> when the body does not
     /// answer the question. An absent or null <c>nextOffset</c> is "no row yet"; any other value that is not a
-    /// number is malformed and is refused rather than read as no offset (SPEC §16.3).
+    /// number, and a body that is not a JSON object at all, is refused rather than read as no offset
+    /// (SPEC §16.3).
     /// </summary>
     private static TelegramOffsetOutcome ReadOffset(JsonElement root)
     {
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            return new TelegramOffsetOutcome.Failed();
+        }
+
         if (!root.TryGetProperty("nextOffset", out var value) || value.ValueKind == JsonValueKind.Null)
         {
             return new TelegramOffsetOutcome.Read(null);
@@ -203,6 +209,12 @@ public sealed class TelegramControlPlaneClient(
     {
         using var document = await ReadDocumentAsync(response, cancellationToken);
         var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            logger.LogWarning("Telegram intake returned a creation that is not a JSON object.");
+            return new TelegramIntakeOutcome.Unavailable();
+        }
+
         if (TryReadLong(root, "taskId") is { } taskId
             && TryReadString(root, "state") is { } state
             && TryReadLong(root, "nextOffset") is { } nextOffset)
@@ -220,6 +232,12 @@ public sealed class TelegramControlPlaneClient(
     {
         using var document = await ReadDocumentAsync(response, cancellationToken);
         var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            logger.LogWarning("Telegram intake returned an acceptance that is not a JSON object.");
+            return new TelegramIntakeOutcome.Unavailable();
+        }
+
         if (TryReadLong(root, "nextOffset") is not { } nextOffset)
         {
             logger.LogWarning("Telegram intake returned an acceptance without an offset.");
@@ -248,6 +266,12 @@ public sealed class TelegramControlPlaneClient(
     {
         using var document = await ReadDocumentAsync(response, cancellationToken);
         var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            logger.LogWarning("Telegram poller lease returned a grant that is not a JSON object.");
+            return new TelegramLeaseOutcome.Unavailable();
+        }
+
         if (TryReadLong(root, "generation") is { } generation
             && root.TryGetProperty("expiresAt", out var expiresAt)
             && expiresAt.ValueKind == JsonValueKind.String

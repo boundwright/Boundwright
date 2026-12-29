@@ -163,8 +163,8 @@ editing that project. The
 directory for the deployment shape that never runs the entrypoint. In that mode:
 
 - Run `./examples/agent-pi-dotnet/check.sh all`. It runs the build, the format check, the analyzer
-  diff, and the four test projects that need no infrastructure — `Contracts`, `Integrations`,
-  `Worker`, `Supervisor` — and prints one line per step, keeping the full log outside the checkout.
+  diff, and the five test projects that need no infrastructure — `Contracts`, `Integrations`,
+  `Worker`, `Supervisor`, `Telegram` — and prints one line per step, keeping the full log outside the checkout.
   `check.sh list` prints what it runs and what it delegates, so the claim is checkable.
 - **The two PostgreSQL-backed projects** — `ControlPlane` and `LlmGateway` — are delegated to CI and
   reported as delegated. Never report them as passing locally, and never treat their absence as a

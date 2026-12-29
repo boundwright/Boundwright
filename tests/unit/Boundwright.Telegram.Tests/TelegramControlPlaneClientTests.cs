@@ -150,6 +150,50 @@ public sealed class TelegramControlPlaneClientTests
         Assert.IsType<TelegramOffsetOutcome.Failed>(outcome);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.Created, "[]")]
+    [InlineData(HttpStatusCode.Created, "null")]
+    [InlineData(HttpStatusCode.Created, "42")]
+    [InlineData(HttpStatusCode.OK, "[]")]
+    [InlineData(HttpStatusCode.OK, "null")]
+    [InlineData(HttpStatusCode.OK, "42")]
+    public async Task An_intake_answer_that_is_not_a_json_object_is_unavailable(
+        HttpStatusCode status,
+        string body)
+    {
+        var (client, _) = Create(status, body);
+
+        var outcome = await client.SubmitAsync(Submission(), CancellationToken.None);
+
+        Assert.IsType<TelegramIntakeOutcome.Unavailable>(outcome);
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("null")]
+    [InlineData("42")]
+    public async Task An_offset_read_of_a_body_that_is_not_a_json_object_is_a_failure(string body)
+    {
+        var (client, _) = Create(HttpStatusCode.OK, body);
+
+        var outcome = await client.ReadOffsetAsync(CancellationToken.None);
+
+        Assert.IsType<TelegramOffsetOutcome.Failed>(outcome);
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("null")]
+    [InlineData("42")]
+    public async Task A_lease_grant_that_is_not_a_json_object_is_unavailable(string body)
+    {
+        var (client, _) = Create(HttpStatusCode.OK, body);
+
+        var outcome = await client.AcquireLeaseAsync(CancellationToken.None);
+
+        Assert.IsType<TelegramLeaseOutcome.Unavailable>(outcome);
+    }
+
     [Fact]
     public async Task A_lease_grant_carries_its_generation_and_expiry()
     {
