@@ -25,6 +25,14 @@ spec:
     runAsGroup: 10001
     fsGroup: 10001
     seccompProfile: { type: RuntimeDefault }
+  # The image is private, so the kubelet needs a credential the operator's `docker login` does not give
+  # it. A reference to a secret that does not exist is tolerated — the Pod still starts if the node has
+  # the image — so this fails at the pull, with a `401` in the Pod events, rather than here.
+  #
+  #   kubectl create secret docker-registry agent-registry --docker-server=ghcr.io \
+  #     --docker-username="$(gh api user --jq .login)" --docker-password="$(gh auth token)"
+  imagePullSecrets:
+    - { name: agent-registry }
   containers:
     - name: agent
       # Pinned by digest, not by tag, so the example reproduces the same image tomorrow. That is
@@ -83,10 +91,10 @@ spec:
       # Both identities come from Secrets, never from this file, so the example carries no
       # personal data. Create them from your own git config and gh token:
       #
-      #   kubectl --context docker-desktop create secret generic agent-git \
+      #   kubectl create secret generic agent-git \
       #     --from-env-file=<(printf 'GIT_AUTHOR_NAME=%s\nGIT_AUTHOR_EMAIL=%s\n' \
       #         "$(git config --global user.name)" "$(git config --global user.email)")
-      #   kubectl --context docker-desktop create secret generic agent-github \
+      #   kubectl create secret generic agent-github \
       #     --from-env-file=<(printf 'GITHUB_TOKEN=%s\n' "$(gh auth token)")
       #
       # `optional: true` keeps the example runnable before either Secret exists; the entrypoint

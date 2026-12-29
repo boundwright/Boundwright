@@ -28,12 +28,23 @@ kubectl config get-contexts                      # a cluster with a node Ready
 curl -s http://localhost:11434/api/tags >/dev/null && echo ollama ok
 ```
 
-`pod.yaml` defaults to the `docker-desktop` context and to Ollama on the host. Both are one
-place in the file; change them for your machine.
+`start.sh` uses whatever kubectl context is current, so it acts on the cluster you are already
+pointed at; `CONTEXT=<name> ./start.sh …` overrides it, and `docker-desktop` is the fallback when
+the kubeconfig has no current context. The model provider points at Ollama on the host, one line in
+`pod.yaml`; change it for your machine.
 
-The image is private, so either log in where the cluster can see it, or create a pull secret and
-reference it with `imagePullSecrets`. Docker Desktop reuses your `docker login`; a Lima/K3s
-cluster does not.
+The image is private, so the kubelet needs its own credential. `pod.yaml` references a pull secret
+named `agent-registry`; create it once, from the `gh` login you already have:
+
+```bash
+kubectl create secret docker-registry agent-registry --docker-server=ghcr.io \
+  --docker-username="$(gh api user --jq .login)" --docker-password="$(gh auth token)"
+```
+
+A missing secret is not fatal at admission — the Pod starts only if the node already holds the
+image — so the symptom is a Pod stuck in `ImagePullBackOff` with `401 Unauthorized` in
+`kubectl describe pod`. `delete all` does not remove this secret, because it is yours rather than
+the example's.
 
 `pod.yaml` names the image by **digest**, not by tag, so two runs of the same file fetch the same
 bytes — not that the digest survives forever. GHCR prunes untagged versions, so an old pin can
@@ -59,12 +70,12 @@ Create them straight from what you already have, so nothing is retyped and nothi
 
 ```bash
 # Commit identity, from your global git config.
-kubectl --context docker-desktop create secret generic agent-git \
+kubectl create secret generic agent-git \
   --from-env-file=<(printf 'GIT_AUTHOR_NAME=%s\nGIT_AUTHOR_EMAIL=%s\n' \
       "$(git config --global user.name)" "$(git config --global user.email)")
 
 # Repository access, from the token gh already holds.
-kubectl --context docker-desktop create secret generic agent-github \
+kubectl create secret generic agent-github \
   --from-env-file=<(printf 'GITHUB_TOKEN=%s\n' "$(gh auth token)")
 ```
 
@@ -324,7 +335,7 @@ are the commands' own.
 ./usage-report.sh --json          # one JSON object per session
 
 # One task only, from the host, after copying its sessions out:
-kubectl --context docker-desktop cp agent-pi-dotnet-1:/tmp/boundwright-sessions/developer-123-review ./123
+kubectl cp agent-pi-dotnet-1:/tmp/boundwright-sessions/developer-123-review ./123
 ./usage-report.sh --session-dir ./123/sessions
 ```
 
@@ -491,7 +502,7 @@ renders the command into a temp file instead. A Pod cannot be patched after crea
 ```bash
 ./start.sh delete all
 ./start.sh clean 136        # or `docker`/`kubectl exec` into the pod before deleting it
-kubectl --context docker-desktop get pods,secret
+kubectl get pods,secret
 ```
 
 Prepared task text and session files live in `/tmp` inside a pod, so `delete` removes them with it.

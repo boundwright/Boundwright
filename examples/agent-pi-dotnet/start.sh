@@ -22,7 +22,20 @@ dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=runtime.sh
 source "$dir/runtime.sh"
 
-context="${CONTEXT:-docker-desktop}"
+# The context is whatever the operator is already pointed at, so this script never acts on a cluster
+# they did not choose. `docker-desktop` is the fallback for a kubeconfig with no current context set;
+# CONTEXT still overrides for a one-off launch against another cluster.
+#
+# Resolved on first use rather than here: some modes refuse before doing anything (an unsupported
+# `once` runtime), and those must not run a single kubectl command.
+resolved_context=""
+resolve_context() {
+    if [[ -z "$resolved_context" ]]; then
+        resolved_context="${CONTEXT:-$(kubectl config current-context 2>/dev/null || true)}"
+        resolved_context="${resolved_context:-docker-desktop}"
+    fi
+    printf '%s\n' "$resolved_context"
+}
 BOUNDWRIGHT_AGENT="${BOUNDWRIGHT_AGENT:-pi}"
 BOUNDWRIGHT_STACK="${BOUNDWRIGHT_STACK:-dotnet}"
 instance="${INSTANCE:-}"
@@ -85,7 +98,7 @@ fi
 # PI_CODING_AGENT_DIR for the process it starts. `kubectl exec` starts a new process from the
 # pod spec, so that variable is absent there and `pi` reports "No models available". Discover
 # the directory the entrypoint made and put the variable back before the shell runs.
-kube() { kubectl --context "$context" "$@"; }
+kube() { kubectl --context "$(resolve_context)" "$@"; }
 
 # remove_task_state ROOT NUMBER: remove every prepared-state directory for a task under ROOT, and print
 # one line per candidate. A state directory is named <role>-<number>[-<intent>], so the number is a middle
@@ -123,9 +136,16 @@ with tarfile.open(fileobj=sys.stdout.buffer, mode="w|") as archive:
 # ensure_container_notes: install the container boundary notes through the selected runtime's supported
 # global instruction location. The helper preserves operator-owned Codex instructions and never writes
 # into /workspace, so repository AGENTS.md files remain untouched.
+#
+# PI_CODING_AGENT_DIR is exported by the entrypoint for the process it starts, not for the container, so
+# `kubectl exec` does not see it. Discover the directory the entrypoint made and pass it in; without it
+# the helper cannot place the notes and reports that it installed nothing.
 ensure_container_notes() {
     kube exec -i "$pod" -- bash -lc 'cat > /tmp/container-notes.sh && chmod 700 /tmp/container-notes.sh' <"$dir/container-notes.sh"
-    kube exec "$pod" -- env "BOUNDWRIGHT_AGENT=$BOUNDWRIGHT_AGENT" bash /tmp/container-notes.sh
+    kube exec "$pod" -- env "BOUNDWRIGHT_AGENT=$BOUNDWRIGHT_AGENT" bash -lc '
+        agent_dir="$(ls -d /tmp/boundwright-pi-* 2>/dev/null | head -1)"
+        PI_CODING_AGENT_DIR="$agent_dir" bash /tmp/container-notes.sh
+    '
 }
 
 # parse_task_reference REF: split a task reference into TASK_NUMBER and TASK_REPO.
@@ -245,7 +265,7 @@ Environment:
   INSTANCE=<id>     reuse a named Pod instead of allocating one
   RESUMED=1         resume this task's previous Pi session; Codex refuses task resumption safely
   KEEP=1            with `once`, keep the Pod so the filesystem can be inspected
-  CONTEXT=<name>    kubectl context (default docker-desktop)
+  CONTEXT=<name>    kubectl context (default: the current context of your kubeconfig)
 
 Examples:
   ./start.sh chat --model boundwright/deepseek-v4.1-flash:cloud
@@ -360,11 +380,76 @@ create_allocated_pod() {
     return 1
 }
 
+# wait_ready: block until the Pod is Ready, and name why it is not when it never becomes Ready.
+#
+# The bare `kubectl wait` timeout says only "timed out waiting for the condition", which is the same
+# line for a pull that failed authorization and for a container that crash-loops. The two are fixed
+# differently, so the reason is read from the Pod's own status and events before exiting.
+wait_ready() {
+    local timeout="${1:-180s}" status="" reason="" message=""
+    if kube wait --for=condition=Ready "pod/$pod" --timeout="$timeout" >/dev/null; then
+        return 0
+    fi
+    echo "pod/$pod did not become Ready within $timeout" >&2
+    status="$(kube get pod "$pod" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
+    reason="$(kube get pod "$pod" \
+        -o jsonpath='{.status.containerStatuses[0].state.waiting.reason}' 2>/dev/null || true)"
+    message="$(kube get pod "$pod" \
+        -o jsonpath='{.status.containerStatuses[0].state.waiting.message}' 2>/dev/null || true)"
+    [[ -n "$status" ]] && echo "  phase:   ${status}" >&2
+    [[ -n "$reason" ]] && echo "  waiting: ${reason}" >&2
+    [[ -n "$message" ]] && echo "  detail:  ${message}" >&2
+    # A pull failure also records the registry's own answer, which the message above abbreviates.
+    kube get events --field-selector "involvedObject.name=$pod" \
+        -o jsonpath='{range .items[?(@.type=="Warning")]}  event:   {.reason}: {.message}{"\n"}{end}' \
+        2>/dev/null >&2 || true
+    echo "  inspect: kubectl --context $(resolve_context) describe pod $pod" >&2
+    return 1
+}
+
+# wait_entrypoint: block until the container's entrypoint has finished its own startup.
+#
+# `Ready` is true the moment the container starts, which is before the entrypoint has written the provider
+# config and cloned the repository. A task mode exec'd in during that window finds an empty /workspace and
+# no generated agent directory, and a reviewer that cannot fetch `pull/<n>/head` refuses rather than
+# substitute a revision — the right refusal for a race that should not exist.
+#
+# The entrypoint's last startup act is `log "starting: $*"`, so its presence in the log is the signal that
+# the clone is done. A container that has already exited has nothing left to wait for.
+wait_entrypoint() {
+    local timeout="${1:-120}" logs="" empty=0
+    local deadline=$(( SECONDS + timeout ))
+    while (( SECONDS < deadline )); do
+        logs="$(kube logs "$pod" 2>/dev/null || true)"
+        case "$logs" in
+            *"[entrypoint] starting: "*|*"[entrypoint] ERROR: "*) return 0 ;;
+        esac
+        # A container that died during startup will never log the marker; a terminal phase has nothing
+        # left to wait for, and the exec that follows reports the truth.
+        case "$(kube get pod "$pod" -o jsonpath='{.status.phase}' 2>/dev/null || true)" in
+            Failed|Succeeded) return 0 ;;
+        esac
+        # Every entrypoint startup step logs before it does the slow work, so an empty log means either
+        # the entrypoint is already past startup or this cluster cannot read logs. Neither is a reason
+        # to spend the timeout.
+        if [[ -z "$logs" ]]; then
+            empty=$(( empty + 1 ))
+            (( empty >= 4 )) && return 0
+        else
+            empty=0
+        fi
+        sleep 0.5
+    done
+    echo "warning: the entrypoint did not finish starting within ${timeout}s; continuing" >&2
+    return 0
+}
+
 apply_interactive() {
     local phase rendered
     if [[ "$allocate" == 1 ]]; then
         create_allocated_pod || exit 1
-        kube wait --for=condition=Ready "pod/$pod" --timeout=180s >/dev/null
+        wait_ready || exit 1
+        wait_entrypoint
         return
     fi
     phase="$(kube get pod "$pod" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
@@ -380,7 +465,8 @@ apply_interactive() {
             rm -f "$rendered"
             ;;
     esac
-    kube wait --for=condition=Ready "pod/$pod" --timeout=180s >/dev/null
+    wait_ready || exit 1
+    wait_entrypoint
 }
 
 # Internal, not a documented mode: a copy of this file is shipped to the Pod, and `clean` runs it there so
@@ -399,7 +485,7 @@ case "$mode" in
         ;;
     debug)
         apply_interactive
-        exec kubectl --context "$context" exec -it "$pod" -- \
+        exec kubectl --context "$(resolve_context)" exec -it "$pod" -- \
             env "BOUNDWRIGHT_AGENT=$BOUNDWRIGHT_AGENT" "FORGE_FLEET_PREAMBLE=$prepare_agent_env" bash -lc '
                 eval "$FORGE_FLEET_PREAMBLE"
                 echo "PI_CODING_AGENT_DIR=${PI_CODING_AGENT_DIR:-<unset>}"
@@ -421,7 +507,7 @@ case "$mode" in
         ensure_container_notes
         term="${TERM:-xterm-256color}"
         case "$term" in dumb) term=xterm-256color ;; esac
-        exec kubectl --context "$context" exec -it "$pod" -- \
+        exec kubectl --context "$(resolve_context)" exec -it "$pod" -- \
             env "TERM=$term" "BOUNDWRIGHT_AGENT=$BOUNDWRIGHT_AGENT" "FORGE_FLEET_PREAMBLE=$prepare_agent_env" bash -lc '
                 eval "$FORGE_FLEET_PREAMBLE"
                 cd /workspace
@@ -437,7 +523,7 @@ case "$mode" in
             exit 2
         fi
         apply_interactive
-        exec kubectl --context "$context" exec -i "$pod" -- \
+        exec kubectl --context "$(resolve_context)" exec -i "$pod" -- \
             env "FORGE_FLEET_PREAMBLE=$prepare_agent_env" bash -lc '
                 eval "$FORGE_FLEET_PREAMBLE"
                 exec pi --no-approve --mode rpc --no-session
@@ -461,7 +547,7 @@ case "$mode" in
         # until something deletes it. Remove it once the logs are read, unless KEEP=1 asks to
         # inspect the filesystem afterwards.
         if [[ "${KEEP:-}" == "1" ]]; then
-            echo "keeping pod/$pod (KEEP=1): kubectl --context $context exec -it $pod -- bash"
+            echo "keeping pod/$pod (KEEP=1): kubectl --context $(resolve_context) exec -it $pod -- bash"
         else
             kube delete pod "$pod" --ignore-not-found >/dev/null
         fi
@@ -646,7 +732,7 @@ case "$mode" in
         for extra in ${forwarded[@]+"${forwarded[@]}"}; do
             extra_args+="$extra"$'\n'
         done
-        exec kubectl --context "$context" exec -it "$pod" -- \
+        exec kubectl --context "$(resolve_context)" exec -it "$pod" -- \
             env "TERM=$term" "FORGE_FLEET_PREAMBLE=$prepare_agent_env" \
                 "TASK_ROLE=$role" "TASK_INTENT=$intent" "TASK_NUMBER=$number" \
                 "BOUNDWRIGHT_AGENT=$BOUNDWRIGHT_AGENT" "BOUNDWRIGHT_STACK=$BOUNDWRIGHT_STACK" \
