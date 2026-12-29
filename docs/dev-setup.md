@@ -756,11 +756,14 @@ For a local run, put the following in the ignored
 }
 ```
 
-`BotId` is the numeric id returned by BotFather (and is not secret). The Control Plane token is
-minted for the adapter identity and capability, then redirected into its own `0600` file; run this
-from the Control Plane's normal Development configuration:
+`BotId` is the numeric id returned by the `getMe` query (and is not secret). The Control Plane token is minted for the
+adapter identity and capability, then redirected into its own `0600` file. Create that file with its final mode before
+running the command so a failed command cannot leave a newly-created bearer token world-readable; run this from the
+Control Plane's normal Development configuration:
 
 ```bash
+umask 077
+install -m 600 /dev/null ~/.config/boundwright/telegram/control-plane-token
 cd src/Boundwright.ControlPlane
 dotnet run -- token \
   --actor-id telegram-bot --capability telegram \
@@ -778,6 +781,36 @@ make telegram
 
 `make telegram` runs the host from its project directory, loads the ignored local configuration, and keeps both
 credentials in their private files. It does not print either token.
+
+### Acquire the bot and Telegram ids
+
+Create the bot with [@BotFather](https://t.me/BotFather): send `/newbot`, choose its display name, and choose a
+username ending in `bot`. Store the token using the private-file procedure above. Retrieve the numeric Bot API id
+without putting the token in command arguments or terminal output:
+
+```bash
+token=$(<~/.config/boundwright/telegram/bot-token)
+printf 'url = "https://api.telegram.org/bot%s/getMe"\n' "$token" \
+  | curl --fail-with-body --silent --show-error --config - \
+  | jq '.result | {id, username}'
+unset token
+```
+
+Create the private group, add the bot and the human operator, and send a fresh message such as `/start`. Stop
+`make telegram` first so it does not consume the update while you identify the ids. Then query the pending update
+through the same private token file:
+
+```bash
+token=$(<~/.config/boundwright/telegram/bot-token)
+printf 'url = "https://api.telegram.org/bot%s/getUpdates?limit=100&allowed_updates=message"\n' "$token" \
+  | curl --fail-with-body --silent --show-error --config - \
+  | jq '.result[] | .message | {senderId: .from.id, chatId: .chat.id, chatTitle: .chat.title, text}'
+unset token
+```
+
+Use the human `senderId` in `Senders` and the group `chatId` in `Bindings`. The Bot API id from `getMe` is the
+`BotId` in both the Telegram host settings and the Control Plane attribution settings. Do not paste the JSON output
+or either token into a commit, issue, pull request, or shared session.
 
 Add the human operator's Telegram account to the private group as well as the bot; a group containing
 only the bot has no allowlisted sender to attribute. Record the human's numeric sender id in the
