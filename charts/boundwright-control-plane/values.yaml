@@ -15,10 +15,9 @@ namespace: boundwright
 environment: Development
 
 image:
-  repository: ghcr.io/boundwright/boundwright-control-plane
-  # A digest is the reproducible pin (SEC-08). Leave tag empty when digest is set.
+  repository: ghcr.io/boundwright/boundwright/control-plane
+  # Set the exact multi-arch manifest digest published from this repository. A mutable tag is not accepted.
   digest: ""
-  tag: "0.1.0"
   pullPolicy: IfNotPresent
 
 replicaCount: 1

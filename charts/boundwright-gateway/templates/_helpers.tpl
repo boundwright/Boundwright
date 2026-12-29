@@ -6,6 +6,16 @@ a future Deployment can use them without carrying a chart version.
 {{- .Chart.Name | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
+{{- define "boundwright-gateway.image" -}}
+{{- if not .Values.image.repository -}}
+{{- fail "image.repository is required" -}}
+{{- end -}}
+{{- if not (regexMatch `^sha256:[a-f0-9]{64}$` (toString .Values.image.digest)) -}}
+{{- fail "image.digest must be a sha256 digest; a tag-only Gateway image is not reproducible (SEC-08)" -}}
+{{- end -}}
+{{ .Values.image.repository }}@{{ .Values.image.digest }}
+{{- end -}}
+
 {{- define "boundwright-gateway.fullname" -}}
 {{- if contains .Chart.Name .Release.Name -}}
 {{- .Release.Name | trunc 63 | trimSuffix "-" -}}

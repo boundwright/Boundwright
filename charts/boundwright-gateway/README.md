@@ -14,13 +14,12 @@ installed Gateway pod has no DNS and no route to its provider, so "the Gateway i
 Gateway can answer" would be two different facts owned by no chart
 (docs/architecture/infrastructure-management.md §9.1).
 
-This chart does not deploy the Gateway image. The install issue owns the Deployment, Service, and
-credentials; when it lands, its objects can join this chart or a sibling release. Until then this
-chart is how the policy is tested independently of the image.
+This chart deploys the Gateway image, Service, and NetworkPolicies together. The image must be a
+published multi-architecture digest from this repository; credentials remain in `existingSecret`.
 
 ## What it renders
 
-One `NetworkPolicy` per policy half — `…-ingress` and `…-egress-dns` — plus a single
+One Deployment, one ClusterIP Service, one `NetworkPolicy` per policy half — `…-ingress` and `…-egress-dns` — plus a single
 `…-egress-provider` policy when at least one provider destination is configured. All of them live in
 `namespace`:
 
@@ -64,6 +63,9 @@ IP-address parser to run the containment test.
 | Value | Default | Meaning |
 | --- | --- | --- |
 | `namespace` | `platform` | Namespace the Gateway runs in. Required; must be a DNS-1123 label (and a string, not a number). |
+| `image.repository` | `ghcr.io/boundwright/boundwright/gateway` | Published Gateway image repository. |
+| `image.digest` | empty | Required immutable multi-arch manifest digest. |
+| `existingSecret` | `boundwright-gateway` | Secret containing `ConnectionStrings__LlmGateway`, `LlmGateway__OperatorToken`, and provider settings. |
 | `gateway.podLabels` | `app.kubernetes.io/name: boundwright-gateway` | Labels selecting the Gateway pods. Every value must be a string. |
 | `gateway.port` | `8080` | Integer port the Gateway exposes to attempts. |
 | `attemptNamespaces.matchLabels` | workspace name + managed-by labels | Labels every attempt namespace carries. Every value must be a string. |
@@ -97,10 +99,5 @@ cluster.
 
 - Worker workspace policy. The Worker names this namespace and port in its own allow policy.
 - Budget enforcement, model policy, and the provider credential. Those are the Gateway's own checks.
-- Where the Gateway process runs. The reference deployment in SPEC §6.1/§6.3 places it on the cloud
-  host, where no `NetworkPolicy` applies and this chart is not installed; the Worker's peer
-  configuration (`Worker:Workspace:Gateway`) and this chart assume an in-cluster install in
-  `platform`. That placement is an open decision
-  ([ADR-0040](../../docs/adr/0040-the-llm-gateway-is-a-direct-attempt-peer.md),
-  docs/architecture/infrastructure-management.md §15), and the egress rules are what an in-cluster
-  install needs so that a default-deny namespace does not leave the Gateway mute.
+- The provider endpoint and credential. They remain operator configuration in `existingSecret`, and
+  the NetworkPolicy still requires explicit provider CIDRs.

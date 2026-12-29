@@ -15,7 +15,7 @@ K := limactl shell $(VM_NAME) sudo k3s kubectl
 .PHONY: crds vm-create vm-start vm-stop vm-status vm-shell vm-delete \
         k8s-status k8s-pods k8s-events k8s-ready doctor \
         tunnel kubeconfig context kubectl egress egress-check lima-egress-check \
-        egress-chart-check gateway-chart-check crds catalog-check crd-schema crd-schema-check \
+        egress-chart-check gateway-chart-check control-plane-chart-check deployment-image-check crds catalog-check crd-schema crd-schema-check \
         frontmatter-check agent-image-check supervisor-image-check pod-loopback-check \
         worker-image-check worker-rbac-check telegram-image-check telegram-chart-check install install-status uninstall \
         dev-stack dev-stack-down dev-stack-restart dev-stack-status dev-stack-reset telegram \
@@ -66,6 +66,14 @@ egress-chart-check:
 # The same command the gateway-chart workflow runs.
 gateway-chart-check:
 	./scripts/gateway/verify-gateway-chart.sh
+
+# Render the Control Plane chart with a test digest, then require missing and tag-only digests to fail.
+control-plane-chart-check:
+	./scripts/control-plane/verify-control-plane-chart.sh
+
+# Release gate: every shipped deployment chart must name an immutable image digest.
+deployment-image-check:
+	./scripts/m0/check-base-images.sh --strict
 
 # Validate the egress profile catalogue against its CRD schema, server-side. The
 # CRD must be installed first: catalog-check installs it, then dry-runs every

@@ -4,7 +4,7 @@ The Control Plane API and the console SPA it serves: **one image, one origin**.
 
 |            |                                                                                                                                            |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Status** | Chart — renders; not deployed to a cluster yet                                                                                             |
+| **Status** | Chart — digest-pinned in-cluster Deployment                                                                                                  |
 | **Spec**   | [§12.3](../../SPEC.md#123-control-plane-api--agent-runs) · [§16.10](../../SPEC.md#1610-telegram-and-ui) · [ADR-0003](../../docs/adr/0003-development-jwt-authentication.md) |
 | **Code**   | [Control Plane](../../src/Boundwright.ControlPlane) · [console](../../src/Boundwright.Console) · [image](../../images/control-plane/Dockerfile) |
 

@@ -93,10 +93,11 @@ echo
 echo "Boundwright images referenced by the install charts:"
 
 # chart|values path to the image repository|values path to the digest
-# The Control Plane and Gateway charts exist but the local install keeps those processes on the host (`make dev-stack`),
-# and there is no chart at all for PostgreSQL. The Telegram chart is included because it is a shipped deployment package,
-# even though the local install does not install it yet.
+# The Control Plane and Gateway charts own the in-cluster Deployments. PostgreSQL remains an external dependency for this
+# chart-level check. The Telegram chart is included because it is a shipped deployment package.
 charts=(
+  "charts/boundwright-control-plane|image"
+  "charts/boundwright-gateway|image"
   "charts/boundwright-worker|image"
   "charts/boundwright-telegram|image"
 )

@@ -22,6 +22,7 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 chart="$repo_root/charts/boundwright-gateway"
 release="gateway-check"
+test_digest="sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 workdir="$(mktemp -d)"
 trap 'rm -rf "$workdir"' EXIT
 
@@ -37,7 +38,7 @@ render() {
   local dir="$1"
   shift
   mkdir -p "$dir"
-  helm template "$release" "$chart" "$@" > "$dir/manifest.yaml"
+  helm template "$release" "$chart" --set "image.digest=$test_digest" --set existingSecret=gateway-check-secret "$@" > "$dir/manifest.yaml"
   yaml_to_json < "$dir/manifest.yaml" > "$dir/manifest.json"
 }
 
@@ -73,7 +74,7 @@ fi
 gateway_policy_check=$(cat <<'INNER'
 import json, sys
 docs = [d for d in json.load(open(sys.argv[1])) if d]
-assert {d["kind"] for d in docs} == {"NetworkPolicy"}, sorted({d["kind"] for d in docs})
+docs = [d for d in docs if d["kind"] == "NetworkPolicy"]
 
 # The exact set, not just the policy we selected. A check that found the ingress document and
 # stopped would pass a second, permissive policy rendered beside it.
@@ -129,7 +130,7 @@ INNER
 gateway_egress_check=$(cat <<'INNER'
 import json, sys
 docs = [d for d in json.load(open(sys.argv[1])) if d]
-assert {d["kind"] for d in docs} == {"NetworkPolicy"}, sorted({d["kind"] for d in docs})
+docs = [d for d in docs if d["kind"] == "NetworkPolicy"]
 policies = docs
 
 # The default render is exactly the ingress and DNS policies. An extra policy — a future
@@ -173,6 +174,7 @@ INNER
 gateway_provider_check=$(cat <<'INNER'
 import json, sys
 docs = [d for d in json.load(open(sys.argv[1])) if d]
+docs = [d for d in docs if d["kind"] == "NetworkPolicy"]
 names = {d["metadata"]["name"] for d in docs}
 assert names == {
     "gateway-check-boundwright-gateway-ingress",
@@ -219,6 +221,7 @@ INNER
 gateway_ipv6_embedded_check=$(cat <<'INNER'
 import json, sys
 docs = [d for d in json.load(open(sys.argv[1])) if d]
+docs = [d for d in docs if d["kind"] == "NetworkPolicy"]
 names = {d["metadata"]["name"] for d in docs}
 assert names == {
     "gateway-check-boundwright-gateway-ingress",
@@ -255,10 +258,16 @@ INNER
 echo "== 2. the Gateway admits attempt namespaces and nothing else"
 assert "one Ingress policy in platform, selecting the Gateway pod, with exactly one attempt-namespace source and one TCP port" "$gateway_policy_check"
 
-assert "the chart creates no Namespace, Deployment, or Service (the install owns those)" '
+assert "the chart deploys a non-root Gateway with no ServiceAccount token and the pinned image" '
 import json, sys
 docs = [d for d in json.load(open(sys.argv[1])) if d]
-assert {d["kind"] for d in docs} == {"NetworkPolicy"}, sorted({d["kind"] for d in docs})
+deployment = next(d for d in docs if d["kind"] == "Deployment")
+assert deployment["spec"]["template"]["spec"]["automountServiceAccountToken"] is False
+container = deployment["spec"]["template"]["spec"]["containers"][0]
+assert container["image"] == "ghcr.io/boundwright/boundwright/gateway@" + "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+assert deployment["spec"]["template"]["spec"]["securityContext"]["runAsUser"] == 10001
+service = next(d for d in docs if d["kind"] == "Service")
+assert service["spec"]["type"] == "ClusterIP"
 '
 
 echo "== 3. the Gateway's own egress is DNS plus the provider the operator names"
@@ -298,6 +307,7 @@ fi
 assert "a moved Gateway changes the rendered namespace, port, and attempt selector together" '
 import json, sys
 docs = [d for d in json.load(open(sys.argv[1])) if d]
+docs = [d for d in docs if d["kind"] == "NetworkPolicy"]
 names = {d["metadata"]["name"] for d in docs}
 assert names == {
     "gateway-check-boundwright-gateway-ingress",
@@ -319,12 +329,15 @@ echo "== 5. the chart refuses an unsafe render"
 refuse_render() {
   local description="$1"
   shift
-  if helm template "$release" "$chart" "$@" >/dev/null 2>&1; then
+  if helm template "$release" "$chart" --set "image.digest=$test_digest" --set existingSecret=gateway-check-secret "$@" >/dev/null 2>&1; then
     fail "render succeeded when it should be refused: $description"
   else
     pass "render refused: $description"
   fi
 }
+
+refuse_render "a missing Gateway image digest" --set image.digest=
+refuse_render "a tag-only Gateway image" --set image.digest=latest
 
 refuse_render "a missing attempt selector (would admit every namespace)" --set-json 'attemptNamespaces=null'
 refuse_render "a missing Gateway pod selector (would target every pod in the namespace)" --set-json 'gateway=null'

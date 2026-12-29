@@ -12,6 +12,14 @@
 # not `--set`, which would render a YAML integer.
 namespace: platform
 
+image:
+  repository: ghcr.io/boundwright/boundwright/gateway
+  digest: ""
+  pullPolicy: IfNotPresent
+
+existingSecret: boundwright-gateway
+replicaCount: 1
+
 gateway:
   # Labels that select the Gateway pod(s), not every pod in the namespace. A broad podSelector such as
   # {} would admit attempt traffic to unrelated workloads that share the namespace. Every value must be
@@ -55,3 +63,11 @@ egress:
 
 # Labels merged into every object this chart creates. Every value must be a string.
 commonLabels: {}
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: "1"
+    memory: 1Gi
