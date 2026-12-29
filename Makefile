@@ -18,7 +18,7 @@ K := limactl shell $(VM_NAME) sudo k3s kubectl
         egress-chart-check gateway-chart-check crds catalog-check crd-schema crd-schema-check \
         frontmatter-check agent-image-check supervisor-image-check pod-loopback-check \
         worker-image-check worker-rbac-check install install-status uninstall \
-        dev-stack dev-stack-down dev-stack-restart dev-stack-status dev-stack-reset \
+        dev-stack dev-stack-down dev-stack-restart dev-stack-status dev-stack-reset telegram \
         users-list users-create users-provision users-delete
 
 vm-create:
@@ -148,6 +148,11 @@ dev-stack-status:
 dev-stack-reset:
 	@test "$(CONFIRM)" = "yes" || (echo 'Destructive: use make dev-stack-reset CONFIRM=yes'; exit 1)
 	$(ROOT)/scripts/dev/stack.sh reset
+
+# Start the Telegram transport host from its project directory so the ignored appsettings.local.json is loaded.
+# The BotFather and Control Plane credentials remain mounted/private files referenced by that configuration.
+telegram:
+	$(ROOT)/scripts/dev/telegram.sh
 
 # Console users, which are rows in the same PostgreSQL database the Control Plane reads at login, created and deleted
 # through the Control Plane's own `users` verb over the same connection string the host reads. ADR-0047.

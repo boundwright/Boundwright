@@ -39,6 +39,25 @@ without credentials. That means:
 The last column of the table says which of those was run on this machine. Nothing in this document
 claims a real-provider integration where only a double was used.
 
+## Telegram real-upstream smoke
+
+On 2026-12-29, the local long-poll adapter was run with a real BotFather bot and a private group binding. The
+operator sent:
+
+```text
+/implement boundwright test Telegram intake
+```
+
+The Control Plane created Task 1 in `Proposed`, and the bot replied with the task confirmation. The BotFather token
+was held in a private `0600` file; the sender and chat ids were held only in ignored local configuration. This is
+manual upstream evidence, not an automated test and not a deployment verification.
+
+To reproduce it, follow [the Telegram setup](dev-setup.md#telegram-attribution), query the Bot API ids before
+starting the poller as described there, configure the local Control Plane attribution block, and run the documented
+long-poll host. Send the command above from the allowlisted human account in the bound private group, then verify the
+reply and the new `Proposed` task in the Control Plane. The transport remains a `PoC` until its image and deployment
+path are packaged and verified.
+
 ## Gate 1 — Copilot BYOK through the Gateway
 
 **Requirement.** Route a model request through the Gateway with an opaque, attempt-scoped token;

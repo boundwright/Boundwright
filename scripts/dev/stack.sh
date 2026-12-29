@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Development-only local stack: PostgreSQL, the Control Plane, the LLM Gateway, and the Console.
+# Development-only local stack: PostgreSQL, the Control Plane, the LLM Gateway, the Console, and optionally Telegram.
 #
 # PROVIDER_BASE_URL points the Gateway at a different OpenAI-compatible upstream for this run (for example a local
 # Ollama at http://127.0.0.1:11434/v1), and .dev/provider-key supplies its key. Neither is required; with no key the
@@ -43,6 +43,19 @@ POSTGRES_PORT="${POSTGRES_PORT:-54318}"
 OPERATOR_USERNAME="${OPERATOR_USERNAME:-local-operator}"
 OPERATOR_ACTOR_ID="${OPERATOR_ACTOR_ID:-local-operator}"
 POSTGRES_PASSWORD_FILE="$DEV_DIR/postgres-password"
+
+# Optional Telegram attribution for the local stack. The bot credential never enters this script: the Telegram host
+# reads its BotTokenFile separately. These values are operator configuration, disabled unless explicitly enabled, and
+# are passed to the Control Plane as environment settings because the stack deliberately ignores appsettings.local.json.
+TELEGRAM_ENABLED="${TELEGRAM_ENABLED:-0}"
+TELEGRAM_BOT_ID="${TELEGRAM_BOT_ID:-}"
+TELEGRAM_SENDER_ID="${TELEGRAM_SENDER_ID:-}"
+TELEGRAM_SENDER_ACTOR_ID="${TELEGRAM_SENDER_ACTOR_ID:-local-operator}"
+TELEGRAM_PROJECT_ALIAS="${TELEGRAM_PROJECT_ALIAS:-}"
+TELEGRAM_PROJECT_ID="${TELEGRAM_PROJECT_ID:-}"
+TELEGRAM_CHAT_ID="${TELEGRAM_CHAT_ID:-}"
+TELEGRAM_REPOSITORY_URL="${TELEGRAM_REPOSITORY_URL:-}"
+TELEGRAM_BRANCH="${TELEGRAM_BRANCH:-main}"
 
 # The marker the shared settings loader reads: inside the stack the process environment is the only configuration
 # source, so a stale appsettings.local.json cannot override what `up` set. ADR-0046.
@@ -264,20 +277,45 @@ start_gateway() {
 }
 
 start_control_plane() {
+  local args=(
+    "$STACK_MARKER"
+    "DOTNET_WATCH_SUPPRESS_EMOJIS=1"
+    "ASPNETCORE_ENVIRONMENT=Development"
+    "ASPNETCORE_URLS=http://$BIND:$CONTROL_PLANE_PORT"
+    "ConnectionStrings__ControlPlane=$(postgres_connection)"
+    "Authentication__Schemes__Bearer__ValidIssuer=dotnet-user-jwts"
+    "Authentication__Schemes__Bearer__ValidAudiences__0=boundwright-control-plane"
+    "Authentication__Schemes__Bearer__SigningKeys__0__Issuer=dotnet-user-jwts"
+    "Authentication__Schemes__Bearer__SigningKeys__0__Value=$(cat "$SIGNING_KEY_FILE")"
+    "ControlPlane__Auth__Enabled=true"
+    "LlmGateway__Enabled=true"
+    "LlmGateway__BaseUrl=http://127.0.0.1:$GATEWAY_PORT"
+    "LlmGateway__OperatorToken=$(cat "$GATEWAY_TOKEN_FILE")"
+  )
+
+  if [ "$TELEGRAM_ENABLED" = "1" ]; then
+    [ -n "$TELEGRAM_BOT_ID" ] || fail "TELEGRAM_BOT_ID is required when TELEGRAM_ENABLED=1."
+    [ -n "$TELEGRAM_SENDER_ID" ] || fail "TELEGRAM_SENDER_ID is required when TELEGRAM_ENABLED=1."
+    [ -n "$TELEGRAM_PROJECT_ALIAS" ] || fail "TELEGRAM_PROJECT_ALIAS is required when TELEGRAM_ENABLED=1."
+    [ -n "$TELEGRAM_PROJECT_ID" ] || fail "TELEGRAM_PROJECT_ID is required when TELEGRAM_ENABLED=1."
+    [ -n "$TELEGRAM_CHAT_ID" ] || fail "TELEGRAM_CHAT_ID is required when TELEGRAM_ENABLED=1."
+    [ -n "$TELEGRAM_REPOSITORY_URL" ] || fail "TELEGRAM_REPOSITORY_URL is required when TELEGRAM_ENABLED=1."
+    args+=(
+      "ControlPlane__Telegram__Enabled=true"
+      "ControlPlane__Telegram__BotId=$TELEGRAM_BOT_ID"
+      "ControlPlane__Telegram__Senders__0__NumericId=$TELEGRAM_SENDER_ID"
+      "ControlPlane__Telegram__Senders__0__ActorId=$TELEGRAM_SENDER_ACTOR_ID"
+      "ControlPlane__Telegram__Projects__0__Alias=$TELEGRAM_PROJECT_ALIAS"
+      "ControlPlane__Telegram__Projects__0__ProjectId=$TELEGRAM_PROJECT_ID"
+      "ControlPlane__Telegram__Bindings__0__ChatId=$TELEGRAM_CHAT_ID"
+      "ControlPlane__Telegram__Bindings__0__ProjectId=$TELEGRAM_PROJECT_ID"
+      "ControlPlane__Telegram__Bindings__0__RepositoryUrl=$TELEGRAM_REPOSITORY_URL"
+      "ControlPlane__Telegram__Bindings__0__Branch=$TELEGRAM_BRANCH"
+    )
+  fi
+
   start_process control-plane \
-    env "$STACK_MARKER" \
-    "DOTNET_WATCH_SUPPRESS_EMOJIS=1" \
-    "ASPNETCORE_ENVIRONMENT=Development" \
-    "ASPNETCORE_URLS=http://$BIND:$CONTROL_PLANE_PORT" \
-    "ConnectionStrings__ControlPlane=$(postgres_connection)" \
-    "Authentication__Schemes__Bearer__ValidIssuer=dotnet-user-jwts" \
-    "Authentication__Schemes__Bearer__ValidAudiences__0=boundwright-control-plane" \
-    "Authentication__Schemes__Bearer__SigningKeys__0__Issuer=dotnet-user-jwts" \
-    "Authentication__Schemes__Bearer__SigningKeys__0__Value=$(cat "$SIGNING_KEY_FILE")" \
-    "ControlPlane__Auth__Enabled=true" \
-    "LlmGateway__Enabled=true" \
-    "LlmGateway__BaseUrl=http://127.0.0.1:$GATEWAY_PORT" \
-    "LlmGateway__OperatorToken=$(cat "$GATEWAY_TOKEN_FILE")" \
+    env "${args[@]}" \
     dotnet watch --project "$REPO_ROOT/src/Boundwright.ControlPlane" --non-interactive --no-launch-profile run
   wait_for_http control-plane "http://127.0.0.1:$CONTROL_PLANE_PORT/healthz"
 }
@@ -291,6 +329,16 @@ start_console() {
     env "VITE_CONTROL_PLANE_URL=http://127.0.0.1:$CONTROL_PLANE_PORT" \
     npm --prefix "$REPO_ROOT/src/Boundwright.Console" run dev
   wait_for_http console "http://127.0.0.1:$CONSOLE_PORT/"
+}
+
+start_telegram() {
+  if [ "$TELEGRAM_ENABLED" != "1" ]; then
+    log "Telegram not started: set TELEGRAM_ENABLED=1 and provide the documented local Telegram settings."
+    return 0
+  fi
+  [ -f "$REPO_ROOT/src/Boundwright.Telegram/appsettings.local.json" ] || \
+    fail "TELEGRAM_ENABLED=1 requires src/Boundwright.Telegram/appsettings.local.json; create it from docs/dev-setup.md."
+  start_process telegram "$REPO_ROOT/scripts/dev/telegram.sh"
 }
 
 up() {
@@ -326,6 +374,7 @@ up() {
 
   start_gateway
   start_control_plane
+  start_telegram
   start_console
 
   printf '\n'
@@ -334,6 +383,7 @@ up() {
   log "  Control Plane http://127.0.0.1:$CONTROL_PLANE_PORT"
   log "  LLM Gateway   http://127.0.0.1:$GATEWAY_PORT"
   log "  PostgreSQL    127.0.0.1:$POSTGRES_PORT"
+  [ "$TELEGRAM_ENABLED" = "1" ] && log "  Telegram      long-poll host enabled"
   log ""
   log "Sign in at the console as ${OPERATOR_USERNAME} with password: ${OPERATOR_PASSWORD}"
   log ""
@@ -342,6 +392,7 @@ up() {
 }
 
 down() {
+  stop_process telegram
   stop_process console
   stop_process control-plane
   stop_process gateway
@@ -373,6 +424,7 @@ status() {
   status_one gateway "LLM Gateway http://127.0.0.1:$GATEWAY_PORT"
   status_one control-plane "Control Plane http://127.0.0.1:$CONTROL_PLANE_PORT"
   status_one console "Console     http://127.0.0.1:$CONSOLE_PORT"
+  status_one telegram "Telegram    long-poll host"
 
   printf '\n'
   if postgres_ready; then log "postgres        healthy"; else log "postgres        not reachable"; fi

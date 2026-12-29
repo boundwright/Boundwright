@@ -16,7 +16,7 @@ partial class ControlPlaneDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228100930_TelegramIntake";
+    public override string LastMigrationId => "20261229113738_Initial";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -745,10 +745,10 @@ partial class ControlPlaneDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("BotId")
                     .HasColumnType("bigint");
 
-                b.Property<long>("NextUpdateId")
+                b.Property<long?>("HighestObservedUpdateId")
                     .HasColumnType("bigint");
 
-                b.Property<long?>("HighestObservedUpdateId")
+                b.Property<long>("NextUpdateId")
                     .HasColumnType("bigint");
 
                 b.HasKey("BotId");
