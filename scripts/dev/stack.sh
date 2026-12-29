@@ -44,6 +44,19 @@ OPERATOR_USERNAME="${OPERATOR_USERNAME:-local-operator}"
 OPERATOR_ACTOR_ID="${OPERATOR_ACTOR_ID:-local-operator}"
 POSTGRES_PASSWORD_FILE="$DEV_DIR/postgres-password"
 
+# Optional Telegram attribution for the local stack. The bot credential never enters this script: the Telegram host
+# reads its BotTokenFile separately. These values are operator configuration, disabled unless explicitly enabled, and
+# are passed to the Control Plane as environment settings because the stack deliberately ignores appsettings.local.json.
+TELEGRAM_ENABLED="${TELEGRAM_ENABLED:-0}"
+TELEGRAM_BOT_ID="${TELEGRAM_BOT_ID:-}"
+TELEGRAM_SENDER_ID="${TELEGRAM_SENDER_ID:-}"
+TELEGRAM_SENDER_ACTOR_ID="${TELEGRAM_SENDER_ACTOR_ID:-local-operator}"
+TELEGRAM_PROJECT_ALIAS="${TELEGRAM_PROJECT_ALIAS:-}"
+TELEGRAM_PROJECT_ID="${TELEGRAM_PROJECT_ID:-}"
+TELEGRAM_CHAT_ID="${TELEGRAM_CHAT_ID:-}"
+TELEGRAM_REPOSITORY_URL="${TELEGRAM_REPOSITORY_URL:-}"
+TELEGRAM_BRANCH="${TELEGRAM_BRANCH:-main}"
+
 # The marker the shared settings loader reads: inside the stack the process environment is the only configuration
 # source, so a stale appsettings.local.json cannot override what `up` set. ADR-0046.
 STACK_MARKER="boundwright_DEV_STACK=1"
@@ -264,20 +277,45 @@ start_gateway() {
 }
 
 start_control_plane() {
+  local args=(
+    "$STACK_MARKER"
+    "DOTNET_WATCH_SUPPRESS_EMOJIS=1"
+    "ASPNETCORE_ENVIRONMENT=Development"
+    "ASPNETCORE_URLS=http://$BIND:$CONTROL_PLANE_PORT"
+    "ConnectionStrings__ControlPlane=$(postgres_connection)"
+    "Authentication__Schemes__Bearer__ValidIssuer=dotnet-user-jwts"
+    "Authentication__Schemes__Bearer__ValidAudiences__0=boundwright-control-plane"
+    "Authentication__Schemes__Bearer__SigningKeys__0__Issuer=dotnet-user-jwts"
+    "Authentication__Schemes__Bearer__SigningKeys__0__Value=$(cat "$SIGNING_KEY_FILE")"
+    "ControlPlane__Auth__Enabled=true"
+    "LlmGateway__Enabled=true"
+    "LlmGateway__BaseUrl=http://127.0.0.1:$GATEWAY_PORT"
+    "LlmGateway__OperatorToken=$(cat "$GATEWAY_TOKEN_FILE")"
+  )
+
+  if [ "$TELEGRAM_ENABLED" = "1" ]; then
+    [ -n "$TELEGRAM_BOT_ID" ] || fail "TELEGRAM_BOT_ID is required when TELEGRAM_ENABLED=1."
+    [ -n "$TELEGRAM_SENDER_ID" ] || fail "TELEGRAM_SENDER_ID is required when TELEGRAM_ENABLED=1."
+    [ -n "$TELEGRAM_PROJECT_ALIAS" ] || fail "TELEGRAM_PROJECT_ALIAS is required when TELEGRAM_ENABLED=1."
+    [ -n "$TELEGRAM_PROJECT_ID" ] || fail "TELEGRAM_PROJECT_ID is required when TELEGRAM_ENABLED=1."
+    [ -n "$TELEGRAM_CHAT_ID" ] || fail "TELEGRAM_CHAT_ID is required when TELEGRAM_ENABLED=1."
+    [ -n "$TELEGRAM_REPOSITORY_URL" ] || fail "TELEGRAM_REPOSITORY_URL is required when TELEGRAM_ENABLED=1."
+    args+=(
+      "ControlPlane__Telegram__Enabled=true"
+      "ControlPlane__Telegram__BotId=$TELEGRAM_BOT_ID"
+      "ControlPlane__Telegram__Senders__0__NumericId=$TELEGRAM_SENDER_ID"
+      "ControlPlane__Telegram__Senders__0__ActorId=$TELEGRAM_SENDER_ACTOR_ID"
+      "ControlPlane__Telegram__Projects__0__Alias=$TELEGRAM_PROJECT_ALIAS"
+      "ControlPlane__Telegram__Projects__0__ProjectId=$TELEGRAM_PROJECT_ID"
+      "ControlPlane__Telegram__Bindings__0__ChatId=$TELEGRAM_CHAT_ID"
+      "ControlPlane__Telegram__Bindings__0__ProjectId=$TELEGRAM_PROJECT_ID"
+      "ControlPlane__Telegram__Bindings__0__RepositoryUrl=$TELEGRAM_REPOSITORY_URL"
+      "ControlPlane__Telegram__Bindings__0__Branch=$TELEGRAM_BRANCH"
+    )
+  fi
+
   start_process control-plane \
-    env "$STACK_MARKER" \
-    "DOTNET_WATCH_SUPPRESS_EMOJIS=1" \
-    "ASPNETCORE_ENVIRONMENT=Development" \
-    "ASPNETCORE_URLS=http://$BIND:$CONTROL_PLANE_PORT" \
-    "ConnectionStrings__ControlPlane=$(postgres_connection)" \
-    "Authentication__Schemes__Bearer__ValidIssuer=dotnet-user-jwts" \
-    "Authentication__Schemes__Bearer__ValidAudiences__0=boundwright-control-plane" \
-    "Authentication__Schemes__Bearer__SigningKeys__0__Issuer=dotnet-user-jwts" \
-    "Authentication__Schemes__Bearer__SigningKeys__0__Value=$(cat "$SIGNING_KEY_FILE")" \
-    "ControlPlane__Auth__Enabled=true" \
-    "LlmGateway__Enabled=true" \
-    "LlmGateway__BaseUrl=http://127.0.0.1:$GATEWAY_PORT" \
-    "LlmGateway__OperatorToken=$(cat "$GATEWAY_TOKEN_FILE")" \
+    env "${args[@]}" \
     dotnet watch --project "$REPO_ROOT/src/Boundwright.ControlPlane" --non-interactive --no-launch-profile run
   wait_for_http control-plane "http://127.0.0.1:$CONTROL_PLANE_PORT/healthz"
 }

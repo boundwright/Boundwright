@@ -772,9 +772,11 @@ Plane and Telegram host from their project directories, because `appsettings.loc
 relative to the current directory:
 
 ```bash
-cd src/Boundwright.Telegram
-dotnet run
+make telegram
 ```
+
+`make telegram` runs the host from its project directory, loads the ignored local configuration, and keeps both
+credentials in their private files. It does not print either token.
 
 Add the human operator's Telegram account to the private group as well as the bot; a group containing
 only the bot has no allowlisted sender to attribute. Record the human's numeric sender id in the
@@ -822,6 +824,25 @@ from the binding; no message supplies either.
 
 `Enabled: false` is the default and ignores the whole block, including invalid leftovers, so a
 deployment that turns Telegram off does not read or validate any of these values.
+
+The local stack deliberately ignores `appsettings.local.json` and uses environment variables as its one source of
+truth. To exercise the real Telegram adapter through `make dev-stack`, pass these non-secret attribution values when
+starting or restarting the stack:
+
+```bash
+TELEGRAM_ENABLED=1 \
+TELEGRAM_BOT_ID=<bot-id> \
+TELEGRAM_SENDER_ID=<sender-id> \
+TELEGRAM_SENDER_ACTOR_ID=local-operator \
+TELEGRAM_PROJECT_ALIAS=boundwright \
+TELEGRAM_PROJECT_ID=1 \
+TELEGRAM_CHAT_ID=<group-chat-id> \
+TELEGRAM_REPOSITORY_URL=https://github.com/boundwright/Boundwright.git \
+TELEGRAM_BRANCH=main \
+make dev-stack-restart
+```
+
+The BotFather token is not one of these variables; the Telegram host reads it through `Telegram:BotTokenFile`.
 
 ### Deployment secret
 

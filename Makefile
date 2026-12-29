@@ -149,6 +149,11 @@ dev-stack-reset:
 	@test "$(CONFIRM)" = "yes" || (echo 'Destructive: use make dev-stack-reset CONFIRM=yes'; exit 1)
 	$(ROOT)/scripts/dev/stack.sh reset
 
+# Start the Telegram transport host from its project directory so the ignored appsettings.local.json is loaded.
+# The BotFather and Control Plane credentials remain mounted/private files referenced by that configuration.
+telegram:
+	$(ROOT)/scripts/dev/telegram.sh
+
 # Console users, which are rows in the same PostgreSQL database the Control Plane reads at login, created and deleted
 # through the Control Plane's own `users` verb over the same connection string the host reads. ADR-0047.
 #
