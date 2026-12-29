@@ -27,6 +27,30 @@
 #   PI_EXTRA_ARGS  additional arguments for pi/codex, one per argument (set by the caller)
 set -euo pipefail
 
+# `kubectl exec` starts a fresh process, so restore the generated Pi config directory that the image
+# entrypoint exported only for its own process.
+agent_dir="$(ls -d /tmp/boundwright-pi-* 2>/dev/null | head -1 || true)"
+if [[ -n "$agent_dir" ]]; then
+    export PI_CODING_AGENT_DIR="$agent_dir"
+fi
+
+# The image scrubs GITHUB_TOKEN before its long-lived command starts. Interactive task sessions mount the
+# optional Secret as a file, so restore it only for this short-lived task process. This keeps preparation and
+# later git/gh operations authenticated without relying on the entrypoint's discarded environment.
+# Prefer the mounted file over envFrom. A Secret created with `--from-file` can contain the
+# producer's trailing newline; command substitution removes it before gh sees the token.
+if [[ -r /run/secrets/boundwright/GITHUB_TOKEN ]]; then
+    GITHUB_TOKEN="$(cat /run/secrets/boundwright/GITHUB_TOKEN)"
+    export GITHUB_TOKEN
+fi
+if [[ -n "${GITHUB_TOKEN:-}" ]]; then
+    export GH_TOKEN="$GITHUB_TOKEN"
+    export GIT_CONFIG_COUNT=1
+    export GIT_CONFIG_KEY_0="credential.https://github.com.helper"
+    export GIT_CONFIG_VALUE_0='!f() { echo "username=x-access-token"; echo "password=${GITHUB_TOKEN}"; }; f'
+    export GIT_TERMINAL_PROMPT=0 GH_PROMPT_DISABLED=1
+fi
+
 agent="${BOUNDWRIGHT_AGENT:-pi}"
 case "$agent" in pi|codex) ;; *) echo "unsupported agent runtime: $agent" >&2; exit 2 ;; esac
 if [[ "$agent" == codex && "${TASK_RESUME:-0}" == 1 ]]; then
@@ -323,8 +347,9 @@ else
         echo "               Start the session again once the push has settled." >&2
         exit 4
     fi
-    echo "task preparation failed; starting with the role instructions only" >&2
-    prepared=""
+    echo "task preparation failed; refusing to start Pi without task context." >&2
+    echo "               Fix GitHub authentication or the preparation error, then retry." >&2
+    exit "$status"
 fi
 task_file=""
 if [[ -n "$prepared" ]]; then

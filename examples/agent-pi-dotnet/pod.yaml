@@ -125,6 +125,14 @@ spec:
         limits: { cpu: "4", memory: 6Gi, ephemeral-storage: 10Gi }
       volumeMounts:
         - { name: workspace, mountPath: /workspace }
+        # The entrypoint scrubs GITHUB_TOKEN from its long-lived process environment. Interactive task
+        # preparation reads this optional Secret file in the short-lived kubectl exec shell instead.
+        - { name: agent-github, mountPath: /run/secrets/boundwright, readOnly: true }
   volumes:
     - name: workspace
       emptyDir: {}
+    - name: agent-github
+      secret:
+        secretName: agent-github
+        optional: true
+        defaultMode: 0440
