@@ -23,7 +23,9 @@ replicaCount: 1
 gateway:
   # Labels that select the Gateway pod(s), not every pod in the namespace. A broad podSelector such as
   # {} would admit attempt traffic to unrelated workloads that share the namespace. Every value must be
-  # a string; quote a numeric-looking value in `--set-json`, or use `--set-string`.
+  # a string; `app.kubernetes.io/name` is required and non-empty. Chart-owned selector keys and keys
+  # also present in commonLabels are reserved; quote numeric-looking values in `--set-json`, or use
+  # `--set-string`.
   podLabels:
     app.kubernetes.io/name: boundwright-gateway
   # The port the Gateway's Service exposes to attempt namespaces. The image listens on 8080. It must

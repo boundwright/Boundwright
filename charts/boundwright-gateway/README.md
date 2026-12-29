@@ -66,7 +66,7 @@ IP-address parser to run the containment test.
 | `image.repository` | `ghcr.io/boundwright/boundwright/gateway` | Published Gateway image repository. |
 | `image.digest` | empty | Required immutable multi-arch manifest digest. |
 | `existingSecret` | `boundwright-gateway` | Secret containing `ConnectionStrings__LlmGateway`, `LlmGateway__OperatorToken`, and provider settings. |
-| `gateway.podLabels` | `app.kubernetes.io/name: boundwright-gateway` | Labels selecting the Gateway pods. Every value must be a string. |
+| `gateway.podLabels` | `app.kubernetes.io/name: boundwright-gateway` | Labels selecting the Gateway pods. It must include a non-empty `app.kubernetes.io/name`; values must be strings; chart-owned selector keys (`app.kubernetes.io/instance`, `app.kubernetes.io/component`, `app.kubernetes.io/managed-by`, `helm.sh/chart`) and keys also present in `commonLabels` are reserved. |
 | `gateway.port` | `8080` | Integer port the Gateway exposes to attempts. |
 | `attemptNamespaces.matchLabels` | workspace name + managed-by labels | Labels every attempt namespace carries. Every value must be a string. |
 | `egress.dns.namespace` | `kube-system` | Namespace holding the cluster resolver. Must be a DNS-1123 label (and a string, not a number). |
