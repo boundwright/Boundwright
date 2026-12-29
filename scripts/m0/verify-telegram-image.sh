@@ -11,7 +11,8 @@ version="$(docker image inspect "$image" --format '{{index .Config.Labels "org.o
 user="$(docker image inspect "$image" --format '{{.Config.User}}')"
 [ "$user" = '10001:10001' ] || { echo "telegram image user is '$user', expected 10001:10001" >&2; exit 1; }
 
-grep -Eq '^ARG DOTNET_(SDK|RUNTIME)_IMAGE=.*@sha256:[0-9a-f]{64}$' "$repo_root/images/telegram/Dockerfile"
+grep -Eq '^ARG DOTNET_SDK_IMAGE=.*@sha256:[0-9a-f]{64}$' "$repo_root/images/telegram/Dockerfile"
+grep -Eq '^ARG DOTNET_RUNTIME_IMAGE=.*@sha256:[0-9a-f]{64}$' "$repo_root/images/telegram/Dockerfile"
 
 set +e
 docker run --rm "$image" >"${TMPDIR:-/tmp}/boundwright-telegram-image.out" 2>&1

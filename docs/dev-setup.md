@@ -902,6 +902,12 @@ kubectl -n platform create secret generic boundwright-telegram-credentials \
 The pod should set only non-secret configuration and mount the Secret group-readable by its non-root uid:
 
 ```yaml
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  fsGroupChangePolicy: OnRootMismatch
 env:
   - name: Telegram__BotId
     value: "123456789"
