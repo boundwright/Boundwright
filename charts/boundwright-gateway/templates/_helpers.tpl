@@ -6,6 +6,16 @@ a future Deployment can use them without carrying a chart version.
 {{- .Chart.Name | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
+{{- define "boundwright-gateway.image" -}}
+{{- if not .Values.image.repository -}}
+{{- fail "image.repository is required" -}}
+{{- end -}}
+{{- if not (regexMatch `^sha256:[a-f0-9]{64}$` (toString .Values.image.digest)) -}}
+{{- fail "image.digest must be a sha256 digest; a tag-only Gateway image is not reproducible (SEC-08)" -}}
+{{- end -}}
+{{ .Values.image.repository }}@{{ .Values.image.digest }}
+{{- end -}}
+
 {{- define "boundwright-gateway.fullname" -}}
 {{- if contains .Chart.Name .Release.Name -}}
 {{- .Release.Name | trunc 63 | trimSuffix "-" -}}
@@ -15,18 +25,53 @@ a future Deployment can use them without carrying a chart version.
 {{- end -}}
 
 {{- define "boundwright-gateway.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "boundwright-gateway.name" . }}
+{{- include "boundwright-gateway.validatePodLabels" . -}}
+{{- $podLabels := .Values.gateway.podLabels | default dict -}}
+app.kubernetes.io/name: {{ get $podLabels "app.kubernetes.io/name" | default (include "boundwright-gateway.name" .) }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/component: llm-gateway
+{{- end -}}
+
+{{- define "boundwright-gateway.validatePodLabels" -}}
+{{- $labels := .Values.gateway.podLabels | default dict -}}
+{{- if not (kindIs "map" $labels) -}}
+{{- fail "gateway.podLabels must be a map of string values" -}}
+{{- end -}}
+{{- include "boundwright-gateway.validateLabels" $labels -}}
+{{- if not (hasKey $labels "app.kubernetes.io/name") -}}
+{{- fail "gateway.podLabels must include a non-empty app.kubernetes.io/name" -}}
+{{- end -}}
+{{- if eq (toString (get $labels "app.kubernetes.io/name")) "" -}}
+{{- fail "gateway.podLabels.app.kubernetes.io/name must not be empty" -}}
+{{- end -}}
+{{- $reserved := list "app.kubernetes.io/instance" "app.kubernetes.io/component" "app.kubernetes.io/managed-by" "helm.sh/chart" -}}
+{{- $common := .Values.commonLabels | default dict -}}
+{{- range $key, $_ := $labels -}}
+{{- if has $key $reserved -}}
+{{- fail (printf "gateway.podLabels.%s is owned by the chart and cannot be overridden" $key) -}}
+{{- end -}}
+{{- if hasKey $common $key -}}
+{{- fail (printf "gateway.podLabels.%s conflicts with commonLabels.%s" $key $key) -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 
 {{- define "boundwright-gateway.labels" -}}
 {{ include "boundwright-gateway.selectorLabels" . }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }}
-{{- with .Values.commonLabels }}
-{{- include "boundwright-gateway.validateLabels" . -}}
+{{ with .Values.commonLabels }}
+{{ include "boundwright-gateway.validateLabels" . }}
 {{ toYaml . }}
+{{- end }}
+{{- end -}}
+
+{{- define "boundwright-gateway.podLabels" -}}
+{{ include "boundwright-gateway.labels" . }}
+{{- range $key, $value := .Values.gateway.podLabels }}
+{{- if ne $key "app.kubernetes.io/name" }}
+{{ $key }}: {{ $value | quote }}
+{{- end }}
 {{- end }}
 {{- end -}}
 

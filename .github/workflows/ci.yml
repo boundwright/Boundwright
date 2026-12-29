@@ -151,6 +151,10 @@ jobs:
       - name: Verify the Worker RBAC
         run: ./scripts/worker/verify-worker-rbac.sh
 
+      # Deployment charts must render their security boundary and refuse a missing or tag-only image digest.
+      - name: Verify the Control Plane and Gateway charts
+        run: make control-plane-chart-check gateway-chart-check
+
       - name: Check agent and skill frontmatter
         run: ruby scripts/ci/check-frontmatter.rb
 
@@ -197,7 +201,7 @@ jobs:
             echo "| .NET build, tests, format, analyzers | ${{ steps.changes.outputs.dotnet == 'true' && 'yes' || 'skipped (no .NET inputs changed)' }} |"
             echo "| console type-check, tests, build | ${{ steps.changes.outputs.console == 'true' && 'yes' || 'skipped (console unchanged)' }} |"
             echo "| agent-side Node tests | ${{ steps.changes.outputs.agentapp == 'true' && 'yes' || 'skipped (agent app unchanged)' }} |"
-            echo "| Worker RBAC, frontmatter | always |"
+            echo "| Worker RBAC, Control Plane/Gateway charts, frontmatter | always |"
             echo ""
             echo "A skipped group has nothing to prove for this change; it is not a weaker result."
           } >> "$GITHUB_STEP_SUMMARY"

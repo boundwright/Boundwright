@@ -1810,6 +1810,68 @@ exit 0
     assert.doesNotMatch(argv, /^label$/m);
 });
 
+// A kubectl whose `config current-context` answers a name the test chose, and which records every
+// other call, so the context the launch actually used is visible.
+const currentContextKubectl = `
+# Called without a context prefix, so match on the words rather than a fixed position.
+case "$*" in *"config current-context"*) echo "kind-boundwright"; exit 0 ;; esac
+printf '%s\\n' "$@" >> "@ARGV@"
+cat >/dev/null 2>&1 || true
+exit 0
+`;
+
+test('the launch targets the kubeconfig\'s current context, and CONTEXT still overrides it', (t) => {
+    // A hard-coded default silently aimed every command at `docker-desktop`: on a machine whose
+    // current context is another cluster, the Pod was created somewhere the operator was not looking.
+    const box = sandbox(t, { kubectl: currentContextKubectl });
+    const result = run(box, script('start.sh'), ['chat'], { TERM: 'xterm' });
+    assert.equal(result.status, 0, result.stderr);
+
+    const argv = fs.readFileSync(box.recorder, 'utf8').split('\n');
+    const contexts = argv.filter((_, i) => argv[i - 1] === '--context');
+    assert.ok(contexts.length > 0, 'no call carried a context');
+    assert.deepEqual([...new Set(contexts)], ['kind-boundwright']);
+
+    // The override stays available for a one-off launch against another cluster.
+    const override = run(box, script('start.sh'), ['chat'], { TERM: 'xterm', CONTEXT: 'other-cluster' });
+    assert.equal(override.status, 0, override.stderr);
+    const overridden = fs.readFileSync(box.recorder, 'utf8').split('\n').slice(argv.length);
+    const chosen = overridden.filter((_, i) => overridden[i - 1] === '--context');
+    assert.deepEqual([...new Set(chosen)], ['other-cluster']);
+});
+
+test('a task mode waits for the entrypoint to finish starting before it execs in', (t) => {
+    // `Ready` is true when the container starts, before the entrypoint has cloned the repository. A
+    // reviewer exec'd in during that window cannot fetch `pull/<n>/head` and refuses, which looks like a
+    // GitHub failure rather than a race. The launch waits for the entrypoint's own `starting:` line.
+    const counter = path.join(os.tmpdir(), `bw-logcount-${process.pid}-${Date.now()}`);
+    const box = sandbox(t, {
+        kubectl: `
+printf '%s\\n' "$@" >> "@ARGV@"
+cat >/dev/null 2>&1 || true
+case "$*" in
+  *" logs "*)
+    n=0
+    [ -f "${counter}" ] && n="$(cat "${counter}")"
+    n=$(( n + 1 ))
+    printf '%s' "$n" > "${counter}"
+    if (( n >= 3 )); then echo "[entrypoint] starting: sleep infinity"; fi
+    ;;
+esac
+exit 0
+`,
+    });
+    const result = run(box, script('start.sh'), ['chat'], { TERM: 'xterm' });
+    fs.rmSync(counter, { force: true });
+    assert.equal(result.status, 0, result.stderr);
+
+    const calls = fs.readFileSync(box.recorder, 'utf8').split('\n');
+    const firstExec = calls.indexOf('exec');
+    assert.ok(firstExec > 0, 'no exec happened');
+    const logsBefore = calls.slice(0, firstExec).filter((_, i, all) => all[i - 1] === 'logs').length;
+    assert.ok(logsBefore >= 3, `exec happened after ${logsBefore} log reads; the entrypoint marker was not awaited`);
+});
+
 test('Codex task state is isolated by task and never resumes the most recent unrelated session', (t) => {
     const box = sandbox(t, { codex: 'printf "%s\\n" "$@" >> "@ARGV@"' });
     const sessionRoot = path.join(box.root, 'sessions');

@@ -17,7 +17,6 @@ maintainers:
   - name: Boundwright
 annotations:
   # P1 of docs/architecture/infrastructure-management.md §14. This chart owns both halves of the
-  # Gateway's policy: attempt namespaces in, and cluster DNS plus the operator-stated provider out.
-  # It does not deploy the Gateway itself; the deployment belongs to the install issue (#76), which
-  # adds its own objects to this chart or its sibling.
+  # Gateway's policy and digest-pinned Deployment: attempt namespaces in, and cluster DNS plus the
+  # operator-stated provider out.
   boundwright.io/phase: P1

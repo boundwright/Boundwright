@@ -11,16 +11,13 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }}
 {{- end }}
 {{- end -}}
 
-{{/*
-The image reference. A digest wins because it is immutable; a tag alone is a deliberate
-non-reproducible choice and is visible as such here rather than hidden in a template.
-*/}}
+{{/* The deployment must name immutable content. */}}
 {{- define "boundwright-control-plane.image" -}}
-{{- if .Values.image.digest -}}
-{{ .Values.image.repository }}@{{ .Values.image.digest }}
-{{- else if .Values.image.tag -}}
-{{ .Values.image.repository }}:{{ .Values.image.tag }}
-{{- else -}}
-{{ fail "image.digest or image.tag is required" }}
+{{- if not .Values.image.repository -}}
+{{- fail "image.repository is required" -}}
 {{- end -}}
+{{- if not (regexMatch `^sha256:[a-f0-9]{64}$` (toString .Values.image.digest)) -}}
+{{- fail "image.digest must be a sha256 digest; a tag-only Control Plane image is not reproducible (SEC-08)" -}}
+{{- end -}}
+{{ .Values.image.repository }}@{{ .Values.image.digest }}
 {{- end -}}

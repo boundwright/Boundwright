@@ -7,6 +7,7 @@
 #   ./scripts/m0/verify-multiarch.sh --agent          build images/agent-pi (the base) for both
 #   ./scripts/m0/verify-multiarch.sh --codex          build images/agent-codex (the base) for both
 #   ./scripts/m0/verify-multiarch.sh --supervisor     build images/supervisor for both
+#   ./scripts/m0/verify-multiarch.sh --control-plane  build images/control-plane for both
 #   ./scripts/m0/verify-multiarch.sh --flavour java   build images/agent-pi-java for both
 #   ./scripts/m0/verify-multiarch.sh --codex-flavour java
 #                                                     build images/agent-codex-java for both
@@ -17,7 +18,7 @@
 # Every mode refuses to pass unless the produced index really contains one image manifest per
 # architecture; the extra entries buildx adds are attestation manifests and are not counted.
 #
-# --push applies to the gateway only. The agent and Supervisor images are pushed by
+# --push applies to the gateway and Control Plane images. The agent and Supervisor images are pushed by
 # .github/workflows/agent-images.yml, which builds whichever image changed for both architectures.
 
 set -euo pipefail
@@ -40,6 +41,9 @@ elif [[ "${1:-}" == "--codex" ]]; then
 elif [[ "${1:-}" == "--supervisor" ]]; then
   target="supervisor"
   image="boundwright/${target}:$(date -u +%Y%m%d)-m0"
+elif [[ "${1:-}" == "--control-plane" ]]; then
+  target="control-plane"
+  image="boundwright/${target}:$(date -u +%Y%m%d)-m0"
 elif [[ "${1:-}" == "--flavour" && -n "${2:-}" ]]; then
   target="agent-pi-$2"
   image="boundwright/${target}:$(date -u +%Y%m%d)-m0"
@@ -55,6 +59,11 @@ if [[ "${target:-}" == "supervisor" ]]; then
   context="$repo_root/images/supervisor"
   image_args=()
   build_context=(--build-context "repo=$repo_root")
+elif [[ "${target:-}" == "control-plane" ]]; then
+  dockerfile="$repo_root/images/control-plane/Dockerfile"
+  context="$repo_root"
+  build_context=()
+  image_args=()
 elif [[ "$target" == "agent-pi" || "$target" == "agent-codex" ]]; then
   dockerfile="$repo_root/images/${target}/Dockerfile"
   context="$repo_root/images/${target}"
