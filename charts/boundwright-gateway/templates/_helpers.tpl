@@ -60,8 +60,8 @@ app.kubernetes.io/component: llm-gateway
 {{ include "boundwright-gateway.selectorLabels" . }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }}
-{{- with .Values.commonLabels }}
-{{- include "boundwright-gateway.validateLabels" . -}}
+{{ with .Values.commonLabels }}
+{{ include "boundwright-gateway.validateLabels" . }}
 {{ toYaml . }}
 {{- end }}
 {{- end -}}

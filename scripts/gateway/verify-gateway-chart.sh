@@ -304,6 +304,7 @@ if render "$workdir/configured" \
   --set namespace=gateway-b \
   --set gateway.port=9090 \
   --set-json 'gateway.podLabels={"app.kubernetes.io/name":"gateway-custom","boundwright.io/role":"llm"}' \
+  --set-json 'commonLabels={"boundwright.io/managed":"platform"}' \
   --set-json 'attemptNamespaces.matchLabels={"app.kubernetes.io/name":"boundwright-workspace","boundwright.io/scope":"attempt"}'; then
   pass "helm template renders a moved Gateway"
 else
@@ -336,6 +337,9 @@ assert pod_labels["boundwright.io/role"] == "llm", pod_labels
 for policy in (d for d in json.load(open(sys.argv[1])) if d and d["kind"] == "NetworkPolicy"):
     for key, value in policy["spec"]["podSelector"].get("matchLabels", {}).items():
         assert pod_labels.get(key) == value, (policy["metadata"]["name"], key, pod_labels)
+for kind in ("Deployment", "Service"):
+    document = next(d for d in json.load(open(sys.argv[1])) if d and d["kind"] == kind)
+    assert document["metadata"]["labels"]["boundwright.io/managed"] == "platform", document
 ' "$workdir/configured/manifest.json"
 
 echo "== 5. the chart refuses an unsafe render"
