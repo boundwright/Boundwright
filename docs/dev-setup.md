@@ -719,9 +719,67 @@ It prints the token's expiry and permissions, never the token.
 The Control Plane's Telegram configuration resolves numeric sender ids to platform actors, names
 projects by server-configured aliases, and supplies the repository URL and branch for each
 `(chat, project)` pair ([ADR-0051](adr/0051-telegram-adapter.md)). It is disabled by default, so a
-deployment that does not use Telegram starts with none of these keys. The adapter itself, including
-the bot token and polling, is [#80](https://github.com/boundwright/Boundwright/issues/80) and is not
-part of this slice.
+deployment that does not use Telegram starts with none of these keys. The separate
+`Boundwright.Telegram` host long-polls Telegram and calls the Control Plane; it needs the BotFather
+token and a separate Development bearer token, but it does not read the allowlist or bindings.
+
+Never paste either token into a chat, issue, pull request, source file, or command shown in a shared
+session. The BotFather token is the bot's complete authority. Keep it in a private file owned by the
+operator for a local run:
+
+```bash
+umask 077
+mkdir -p ~/.config/boundwright/telegram
+printf 'BotFather token: '
+read -r -s token
+printf '\n'
+printf '%s\n' "$token" > ~/.config/boundwright/telegram/bot-token
+unset token
+chmod 600 ~/.config/boundwright/telegram/bot-token
+```
+
+The Telegram host reads the file once at startup through `Telegram:BotTokenFile`; the token is not
+passed as a process argument or environment variable. The file path is configuration, not a secret.
+For a local run, put the following in the ignored
+`src/Boundwright.Telegram/appsettings.local.json`, replacing the placeholder paths and ids:
+
+```json
+{
+  "Telegram": {
+    "BotId": 123456789,
+    "BotTokenFile": "/absolute/path/to/.config/boundwright/telegram/bot-token",
+    "ControlPlaneBaseUrl": "http://127.0.0.1:5031",
+    "ControlPlaneTokenFile": "/absolute/path/to/.config/boundwright/telegram/control-plane-token",
+    "PollerOwnerId": "telegram-local"
+  }
+}
+```
+
+`BotId` is the numeric id returned by BotFather (and is not secret). The Control Plane token is
+minted for the adapter identity and capability, then redirected into its own `0600` file; run this
+from the Control Plane's normal Development configuration:
+
+```bash
+cd src/Boundwright.ControlPlane
+dotnet run -- token \
+  --actor-id telegram-bot --capability telegram \
+  > ~/.config/boundwright/telegram/control-plane-token
+chmod 600 ~/.config/boundwright/telegram/control-plane-token
+```
+
+The command prints the token to stdout and only expiry information to stderr. Start the Control
+Plane and Telegram host from their project directories, because `appsettings.local.json` is resolved
+relative to the current directory:
+
+```bash
+cd src/Boundwright.Telegram
+dotnet run
+```
+
+Add the human operator's Telegram account to the private group as well as the bot; a group containing
+only the bot has no allowlisted sender to attribute. Record the human's numeric sender id in the
+Control Plane `Senders` list and use the group's numeric chat id in `Bindings`. For the local stack,
+the first project is normally owned by `local-operator`, so the complete Control Plane block is:
 
 Put the block in `src/Boundwright.ControlPlane/appsettings.local.json`:
 
@@ -764,6 +822,46 @@ from the binding; no message supplies either.
 
 `Enabled: false` is the default and ignores the whole block, including invalid leftovers, so a
 deployment that turns Telegram off does not read or validate any of these values.
+
+### Deployment secret
+
+For a deployment, do not put the BotFather token in a Deployment manifest, Helm values file, Git
+repository, or environment variable. Create a Secret from the private token files in the target
+namespace and mount it read-only into the Telegram host:
+
+```bash
+kubectl -n platform create secret generic boundwright-telegram-credentials \
+  --from-file=bot-token=/private/path/bot-token \
+  --from-file=control-plane-token=/private/path/control-plane-token
+```
+
+The pod should set only non-secret configuration and mount the Secret with mode `0600`:
+
+```yaml
+env:
+  - name: Telegram__BotId
+    value: "123456789"
+  - name: Telegram__ControlPlaneBaseUrl
+    value: "http://boundwright-control-plane.platform.svc.cluster.local"
+  - name: Telegram__BotTokenFile
+    value: /var/run/secrets/boundwright/bot-token
+  - name: Telegram__ControlPlaneTokenFile
+    value: /var/run/secrets/boundwright/control-plane-token
+volumeMounts:
+  - name: telegram-credentials
+    mountPath: /var/run/secrets/boundwright
+    readOnly: true
+volumes:
+  - name: telegram-credentials
+    secret:
+      secretName: boundwright-telegram-credentials
+      defaultMode: 0600
+```
+
+The Secret object itself must be provisioned by the deployment secret manager or an operator-side
+command; its manifest must not be committed. Long-polling needs no public URL, certificate, or
+ingress. The Bot API token goes only to `api.telegram.org`; the Control Plane token goes only to the
+Control Plane.
 
 ## M0 PoC checks
 
