@@ -293,12 +293,15 @@ public sealed class WorkerLoop(
             return TerminalJobDecision.KeepHolding;
         }
 
-        logger.LogInformation(
-            "Agent Job for run {RunId} reached {State}; reporting {Outcome}. {Detail}",
-            held.RunId,
-            status.State,
-            outcome,
-            status.Detail ?? string.Empty);
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            logger.LogInformation(
+                "Agent Job for run {RunId} reached {State}; reporting {Outcome}. {Detail}",
+                held.RunId,
+                status.State,
+                outcome,
+                status.Detail ?? string.Empty);
+        }
 
         var report = await finishes.ReportFinishedAsync(held, outcome.Value, stoppingToken);
         if (report is RunFinishOutcome.Unavailable)
