@@ -14,7 +14,7 @@ namespace: platform
 
 image:
   repository: ghcr.io/boundwright/boundwright/gateway
-  digest: ""
+  digest: sha256:49974bedf04778c4e845fcec7a7c2b9ca6f37887845c5eed3f657b4c505bc880
   pullPolicy: IfNotPresent
 
 existingSecret: boundwright-gateway

@@ -123,6 +123,18 @@ public sealed class WorkspaceReconciler(
     }
 
     /// <summary>
+    /// Reads the agent Job for a held epoch so the Worker can turn a Kubernetes terminal state into the fenced run
+    /// finish report. The cluster seam owns the Kubernetes interpretation; this class only scopes it to the held attempt.
+    /// </summary>
+    public Task<WorkspaceAgentJobStatus> ObserveAgentJobAsync(
+        WorkerLease held,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(held);
+        return cluster.ObserveAgentJobAsync(held.AttemptId, held.LeaseEpoch, cancellationToken);
+    }
+
+    /// <summary>
     /// Deletes and awaits this epoch's Job and its Secret. The loop calls this before it releases a lease, before it
     /// forgets a fenced lease, and on shutdown, so a new holder cannot find the old Pod alive. A failed or denied stop is
     /// recorded for a later retry and is never reported as success: the caller must not release a lease on that answer

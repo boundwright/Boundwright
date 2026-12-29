@@ -1,5 +1,8 @@
+using Boundwright.ControlPlaneClients;
+using Boundwright.Contracts.Lifecycle;
 using Boundwright.Worker.ControlSurface;
 using Boundwright.Worker.Workspace;
+using Boundwright.Worker.Workspace.Cluster;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Boundwright.Worker.Tests;
@@ -57,7 +60,8 @@ public sealed class WorkerLoopWorkspaceTests
         WorkspaceReconciler workspaces,
         out AutoAdvancingTimeProvider clock,
         ICommandClient? commands = null,
-        IAssignedRunLease? assignedRun = null)
+        IAssignedRunLease? assignedRun = null,
+        IRunFinishClient? finishes = null)
     {
         clock = new AutoAdvancingTimeProvider(Now);
         var options = new WorkerControlPlaneOptions
@@ -77,7 +81,8 @@ public sealed class WorkerLoopWorkspaceTests
             clock,
             NullLogger<WorkerLoop>.Instance,
             workspaces,
-            assignedRun: assignedRun);
+            assignedRun: assignedRun,
+            finishes: finishes);
     }
 
     private static WorkerLease Lease(long epoch = 1) =>
@@ -123,6 +128,38 @@ public sealed class WorkerLoopWorkspaceTests
         Assert.Equal(AttemptWorkspaceNames.Namespace("attempt-1"), cluster.Applied[0].Namespace);
         Assert.Single(controlPlane.Recorded);
         Assert.Equal((1L, AttemptWorkspaceNames.Namespace("attempt-1")), (controlPlane.Recorded[0].LeaseEpoch, controlPlane.Recorded[0].WorkspaceId));
+    }
+
+    [Fact]
+    public async Task AFailedAgentJob_IsReportedAsAFailedRun_AndStoppedBeforeTheLeaseIsReleased()
+    {
+        var leases = new FakeLeaseClient();
+        var lease = Lease() with { Deadline = DateTimeOffset.UtcNow.AddMinutes(90) };
+        leases.Enqueue(new LeaseAcquisition.Acquired(lease));
+        var cluster = new FakeWorkspaceCluster
+        {
+            AgentJobStatus = WorkspaceAgentJobStatus.Failed("provider returned 401"),
+        };
+        var controlPlane = new FakeWorkspaceControlPlaneClient();
+        var finishes = new FakeRunFinishClient();
+        var agent = new WorkspaceAgentOptions
+        {
+            Enabled = true,
+            Image = "ghcr.io/boundwright/boundwright/agent-pi-dotnet@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            Model = "deepseek-v4.1-flash:cloud",
+        };
+        var loop = CreateLoop(
+            leases,
+            CreateReconciler(cluster, controlPlane, agent),
+            out _,
+            finishes: finishes);
+
+        await RunUntilAsync(loop, () => finishes.Reports.Count > 0);
+
+        var report = Assert.Single(finishes.Reports);
+        Assert.Equal(AgentRunOutcome.Failed, report.Outcome);
+        Assert.Equal(("attempt-1", 1L), Assert.Single(cluster.Stopped));
+        Assert.Single(leases.Released);
     }
 
     [Fact]

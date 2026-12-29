@@ -17,6 +17,10 @@ image:
   tag: ""
   pullPolicy: IfNotPresent
 
+# Optional pull Secret for a private registry image. The local install passes WORKER_IMAGE_PULL_SECRET when the published
+# GHCR package is private; the Secret must already exist in `namespace`.
+imagePullSecret: ""
+
 # The Worker is a singleton: its held lease and control surface are process-local, so a Service must not route a
 # Supervisor to another replica. The deployment refuses any value other than 1 (ADR-0045).
 replicaCount: 1

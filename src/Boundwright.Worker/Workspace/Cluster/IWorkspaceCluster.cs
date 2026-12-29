@@ -48,6 +48,15 @@ public interface IWorkspaceCluster
     Task StopAsync(string attemptId, long leaseEpoch, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Reads the fixed agent Job for the held attempt. A terminal Job is an observation to report to the Control Plane;
+    /// it is not recreated by reconciliation, because restarting it would hide the original failure.
+    /// </summary>
+    Task<WorkspaceAgentJobStatus> ObserveAgentJobAsync(
+        string attemptId,
+        long leaseEpoch,
+        CancellationToken cancellationToken);
+
+    /// <summary>
     /// Proves up front that this Worker holds every verb the apply, the stop, and the delete need — `get`, `create`,
     /// `update`, and `delete` on namespaces, and the verbs the namespaced objects including Jobs and Secrets need. A
     /// Worker that cannot is unready before it claims anything, rather than discovering it after it holds a run

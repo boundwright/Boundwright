@@ -16,6 +16,8 @@ public sealed class FakeWorkspaceCluster : IWorkspaceCluster
 
     public List<(string AttemptId, long LeaseEpoch)> Stopped { get; } = [];
 
+    public WorkspaceAgentJobStatus AgentJobStatus { get; set; } = WorkspaceAgentJobStatus.Running();
+
     /// <summary>The authority refusal a startup probe reports, or null when every permission is present.</summary>
     public string? AuthorityRefusal { get; set; }
 
@@ -101,4 +103,10 @@ public sealed class FakeWorkspaceCluster : IWorkspaceCluster
         Deleted.Add(workspaceId);
         return Task.CompletedTask;
     }
+
+    public Task<WorkspaceAgentJobStatus> ObserveAgentJobAsync(
+        string attemptId,
+        long leaseEpoch,
+        CancellationToken cancellationToken)
+        => Task.FromResult(AgentJobStatus);
 }

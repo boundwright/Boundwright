@@ -45,6 +45,7 @@ builder.Services.AddHttpClient<IWorkerClient, ControlPlaneWorkerClient>();
 builder.Services.AddHttpClient<ILeaseClient, ControlPlaneLeaseClient>();
 builder.Services.AddHttpClient<ICommandClient, ControlPlaneCommandClient>();
 builder.Services.AddHttpClient<IWorkspaceControlPlaneClient, ControlPlaneWorkspaceClient>();
+builder.Services.AddHttpClient<IRunFinishClient, ControlPlaneRunFinishClient>();
 
 // The control surface an assigned Supervisor calls. Its forwarder is deliberately a single client with the Worker's
 // own credential: the Supervisor holds a tuple, never a token, and the Worker never trusts one it presents. SPEC §6.2,
@@ -100,7 +101,8 @@ builder.Services.AddHostedService(static sp =>
         sp.GetRequiredService<TimeProvider>(),
         sp.GetRequiredService<ILogger<WorkerLoop>>(),
         reconciler,
-        assignedRun: sp.GetRequiredService<IAssignedRunLease>());
+        assignedRun: sp.GetRequiredService<IAssignedRunLease>(),
+        finishes: sp.GetRequiredService<IRunFinishClient>());
 });
 
 var app = builder.Build();

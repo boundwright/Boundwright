@@ -22,17 +22,15 @@ dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=runtime.sh
 source "$dir/runtime.sh"
 
-# The context is whatever the operator is already pointed at, so this script never acts on a cluster
-# they did not choose. `docker-desktop` is the fallback for a kubeconfig with no current context set;
-# CONTEXT still overrides for a one-off launch against another cluster.
+# The Lima K3s context is the default for this example and the platform E2E flow. CONTEXT still
+# overrides it for a one-off launch against another cluster.
 #
 # Resolved on first use rather than here: some modes refuse before doing anything (an unsupported
 # `once` runtime), and those must not run a single kubectl command.
 resolved_context=""
 resolve_context() {
     if [[ -z "$resolved_context" ]]; then
-        resolved_context="${CONTEXT:-$(kubectl config current-context 2>/dev/null || true)}"
-        resolved_context="${resolved_context:-docker-desktop}"
+        resolved_context="${CONTEXT:-boundwright}"
     fi
     printf '%s\n' "$resolved_context"
 }
@@ -265,7 +263,7 @@ Environment:
   INSTANCE=<id>     reuse a named Pod instead of allocating one
   RESUMED=1         resume this task's previous Pi session; Codex refuses task resumption safely
   KEEP=1            with `once`, keep the Pod so the filesystem can be inspected
-  CONTEXT=<name>    kubectl context (default: the current context of your kubeconfig)
+  CONTEXT=<name>    kubectl context (default: boundwright)
 
 Examples:
   ./start.sh chat --model boundwright/deepseek-v4.1-flash:cloud

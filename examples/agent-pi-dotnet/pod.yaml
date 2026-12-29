@@ -46,14 +46,14 @@ spec:
       # A digest you have not pulled yet is fetched regardless of the policy. Do not switch to
       # `:latest`, which can be re-pointed: kubelet would keep the stale local copy under
       # `IfNotPresent`, and the example would stop matching the file it is described by.
-      # Index digest of the latest successful `main` build at eccbd18b (Agent images run 52580408258). It carries
+      # Index digest of the latest successful `main` build at 9e7e9031 (Agent images run 52597304266). It carries
       # PI_CONTEXT_WINDOW/PI_MAX_OUTPUT_TOKENS below; an older digest accepts neither and would
       # fall back to Pi's 128000/16384 defaults while the env lines looked like they applied.
       #
       # Verified in this digest before pinning, not inferred from the tag moving: `pi --version` is
       # 1.12.0, /opt/boundwright/container-notes.md is present, and the library carries the
       # `safe.directory` call the entrypoint makes for a volume-owned checkout.
-      image: ghcr.io/boundwright/boundwright/agent-pi-dotnet@sha256:7afe93ea89f1934b855b6636c08a0a9fdc9e40c05c91f100024216d80dd7c73f
+      image: ghcr.io/boundwright/boundwright/agent-pi-dotnet@sha256:db1cababcfac443cf3f84ca956d8c3b8bd1bbfac5404cc294a4d73b6e37eed8c
       imagePullPolicy: IfNotPresent
       # Through the entrypoint, so what is exercised is the image's own start-time contract:
       # config resolution, key scrubbing, git identity, and --no-approve.

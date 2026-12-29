@@ -4,6 +4,7 @@ using Boundwright.ControlPlaneClients;
 using Boundwright.Worker.ControlPlane;
 using Boundwright.Worker.ControlSurface;
 using Boundwright.Worker.Workspace;
+using Boundwright.Worker.Workspace.Cluster;
 
 namespace Boundwright.Worker;
 
@@ -41,7 +42,8 @@ public sealed class WorkerLoop(
     ILogger<WorkerLoop> logger,
     WorkspaceReconciler? workspaces = null,
     IAgentCommandDispatcher? dispatcher = null,
-    IAssignedRunLease? assignedRun = null) : BackgroundService
+    IAssignedRunLease? assignedRun = null,
+    IRunFinishClient? finishes = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -208,6 +210,28 @@ public sealed class WorkerLoop(
                     }
                 }
 
+                if (workspaces is not null && finishes is not null)
+                {
+                    var terminal = await ObserveTerminalJobAsync(held, workspaces, finishes, stoppingToken);
+                    if (terminal is TerminalJobDecision.KeepHolding)
+                    {
+                        // The Job is still running, or the finish report could not be confirmed. Continue with the
+                        // normal command/heartbeat path; the next pass observes it again.
+                    }
+                    else if (terminal is TerminalJobDecision.DropLease)
+                    {
+                        assignedRun?.Clear(held);
+                        held = null;
+                        cursor = 0;
+                        continue;
+                    }
+                    else if (terminal is TerminalJobDecision.AuthorityDenied)
+                    {
+                        authorityDenied = true;
+                        break;
+                    }
+                }
+
                 var currentHold = held;
                 var (nextHeld, nextCursor) = await PollCommandsAsync(held, cursor, stoppingToken);
                 if (nextHeld is null
@@ -235,6 +259,74 @@ public sealed class WorkerLoop(
                 assignedRun?.Clear(held);
             }
         }
+    }
+
+    private async Task<TerminalJobDecision> ObserveTerminalJobAsync(
+        WorkerLease held,
+        WorkspaceReconciler workspace,
+        IRunFinishClient finishes,
+        CancellationToken stoppingToken)
+    {
+        WorkspaceAgentJobStatus status;
+        try
+        {
+            status = await workspace.ObserveAgentJobAsync(held, stoppingToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
+        {
+            logger.LogWarning(
+                ex,
+                "Could not observe the agent Job for run {RunId}; leaving the lease held and retrying. SPEC §19 LC-09.",
+                held.RunId);
+            return TerminalJobDecision.KeepHolding;
+        }
+
+        var outcome = status.State switch
+        {
+            WorkspaceAgentJobState.Succeeded => AgentRunOutcome.Completed,
+            WorkspaceAgentJobState.Failed => AgentRunOutcome.Failed,
+            _ => (AgentRunOutcome?)null,
+        };
+
+        if (outcome is null)
+        {
+            return TerminalJobDecision.KeepHolding;
+        }
+
+        logger.LogInformation(
+            "Agent Job for run {RunId} reached {State}; reporting {Outcome}. {Detail}",
+            held.RunId,
+            status.State,
+            outcome,
+            status.Detail ?? string.Empty);
+
+        var report = await finishes.ReportFinishedAsync(held, outcome.Value, stoppingToken);
+        if (report is RunFinishOutcome.Unavailable)
+        {
+            return TerminalJobDecision.KeepHolding;
+        }
+
+        var stopped = await StopWorkspaceAsync(held, stoppingToken);
+        if (stopped is WorkspaceStopResult.AuthorityDenied)
+        {
+            return TerminalJobDecision.AuthorityDenied;
+        }
+
+        if (stopped is WorkspaceStopResult.Failed)
+        {
+            // Do not release a lease while the old Job may still be alive. Shutdown/cleanup will retry the stop.
+            return TerminalJobDecision.KeepHolding;
+        }
+
+        await ReleaseAsync(held);
+        return TerminalJobDecision.DropLease;
+    }
+
+    private enum TerminalJobDecision
+    {
+        KeepHolding,
+        DropLease,
+        AuthorityDenied,
     }
 
     /// <summary>

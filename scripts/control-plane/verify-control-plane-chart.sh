@@ -33,7 +33,7 @@ service = next(doc for doc in docs if doc["kind"] == "Service")
 assert service["spec"]["type"] == "ClusterIP"
 PY
 
-if helm template "$release" "$chart" --set existingSecret=control-plane-check-secret >/dev/null 2>&1; then
+if helm template "$release" "$chart" --set-string image.digest= --set existingSecret=control-plane-check-secret >/dev/null 2>&1; then
   echo "tag-only or missing Control Plane image digest was accepted" >&2
   exit 1
 fi

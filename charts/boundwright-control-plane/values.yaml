@@ -17,7 +17,7 @@ environment: Development
 image:
   repository: ghcr.io/boundwright/boundwright/control-plane
   # Set the exact multi-arch manifest digest published from this repository. A mutable tag is not accepted.
-  digest: ""
+  digest: sha256:78a64d3e36617ac4d574dc9c9641a4f97bbce627ee8079ab44fd9d9d6b19c8b0
   pullPolicy: IfNotPresent
 
 replicaCount: 1
