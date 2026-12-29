@@ -57,6 +57,7 @@ public static class TelegramHostRegistration
         builder.Services.AddHttpClient<ITelegramControlPlaneClient, TelegramControlPlaneClient>();
 
         builder.Services.AddSingleton<TelegramIntakeProcessor>();
+        builder.Services.AddSingleton<TelegramNotificationProcessor>();
         builder.Services.AddSingleton<TelegramPoller>();
         builder.Services.AddHostedService<TelegramPollingService>();
 

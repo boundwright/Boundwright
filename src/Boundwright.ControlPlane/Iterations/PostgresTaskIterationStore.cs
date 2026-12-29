@@ -3,6 +3,7 @@ using Boundwright.Contracts.Events;
 using Boundwright.Contracts.GitHub;
 using Boundwright.Contracts.Lifecycle;
 using Boundwright.Contracts.Tasks;
+using Boundwright.Contracts.Telegram;
 using Boundwright.ControlPlane.Persistence;
 using Boundwright.ControlPlane.RunObservations;
 using Boundwright.Integrations;
@@ -496,7 +497,7 @@ public sealed class PostgresTaskIterationStore(
         return decision switch
         {
             ReviewConsensusDecision.Approved =>
-                await ApproveAsync(key, projectId, headSha, now, cancellationToken),
+                await ApproveAsync(key, projectId, pullRequestNumber, headSha, now, cancellationToken),
             ReviewConsensusDecision.ChangesRequested =>
                 await ReworkAsync(key, projectId, pullRequestNumber, headSha, reviewed.Context, now, cancellationToken),
             // The reviewer finished, then the head moved. The old verdict is not evidence about the new head, and
@@ -511,6 +512,7 @@ public sealed class PostgresTaskIterationStore(
     private async Task<bool> ApproveAsync(
         IterationKey key,
         long projectId,
+        int pullRequestNumber,
         string headSha,
         DateTimeOffset now,
         CancellationToken cancellationToken)
@@ -578,9 +580,67 @@ public sealed class PostgresTaskIterationStore(
         iteration.Verdict = ReviewVerdict.Approved;
         iteration.UpdatedAt = now;
 
+        await AppendConsensusNotificationAsync(
+            key,
+            revision,
+            pullRequestNumber,
+            headSha,
+            now,
+            cancellationToken);
+
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return true;
+    }
+
+    /// <summary>
+    /// Writes the one outbound notification consensus produces, in the same transaction as the
+    /// <c>Review → Done</c> move: a restart between the transition and the send finds it pending rather
+    /// than losing it, and the unique index on <c>(TaskId, RequirementsRevision)</c> stops a second pass
+    /// from writing another. A task that did not originate in Telegram has no chat to tell, so it writes
+    /// nothing. SPEC §16.10, ADR-0055.
+    /// </summary>
+    private async System.Threading.Tasks.Task AppendConsensusNotificationAsync(
+        IterationKey key,
+        TaskRevision revision,
+        int pullRequestNumber,
+        string headSha,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        // The owning chat is the one that submitted the task's most recent requirements, so a chat that
+        // revised the task hears the outcome and a chat only mentioned in history does not.
+        var origin = await db.TelegramUpdates
+            .AsNoTracking()
+            .Where(u => u.TaskId == key.TaskId)
+            .OrderByDescending(u => u.OccurredAt)
+            .ThenByDescending(u => u.UpdateId)
+            .Select(u => new { u.BotId, u.ChatId })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (origin is null)
+        {
+            return;
+        }
+
+        db.TelegramNotifications.Add(new TelegramNotificationRecord
+        {
+            BotId = origin.BotId,
+            ChatId = origin.ChatId,
+            TaskId = key.TaskId,
+            RequirementsRevision = key.RequirementsRevision,
+            Round = key.Round,
+            PullRequestNumber = pullRequestNumber,
+            HeadSha = headSha,
+            Message = TelegramConsensusMessage.Compose(
+                key.TaskId,
+                revision.RepositoryUrl,
+                pullRequestNumber,
+                headSha),
+            State = nameof(TelegramNotificationState.Pending),
+            Attempts = 0,
+            CreatedAt = now,
+        });
     }
 
     private async Task<bool> ReworkAsync(

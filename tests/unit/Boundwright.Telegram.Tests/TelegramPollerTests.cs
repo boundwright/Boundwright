@@ -32,6 +32,11 @@ public sealed class TelegramPollerTests
                 bot,
                 Options(backoff),
                 NullLogger<TelegramIntakeProcessor>.Instance),
+            new TelegramNotificationProcessor(
+                controlPlane,
+                bot,
+                Options(backoff),
+                NullLogger<TelegramNotificationProcessor>.Instance),
             Options(backoff),
             timeProvider,
             NullLogger<TelegramPoller>.Instance);
@@ -158,6 +163,30 @@ public sealed class TelegramPollerTests
         Assert.Equal(2, controlPlane.OffsetReads);
         Assert.Contains(TimeSpan.FromMilliseconds(250), clock.Delays);
         Assert.Equal(new long?[] { 10 }, bot.Offsets);
+    }
+
+    [Fact]
+    public async Task A_pending_consensus_notification_is_delivered_during_a_poll_cycle()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var controlPlane = new FakeTelegramControlPlaneClient();
+        controlPlane.NotificationAnswers.Enqueue(
+            new TelegramNotificationOutcome.Read(
+            [
+                new TelegramPendingNotification(11, -100, "Task 42 reached consensus."),
+            ]));
+        var bot = new FakeTelegramBotClient
+        {
+            StopAfterPolls = 2,
+            Cancellation = cancellation,
+        };
+
+        await Create(controlPlane, bot, TimeProvider.System)
+            .RunAsync(cancellation.Token);
+
+        Assert.Equal([(-100L, "Task 42 reached consensus.")], bot.Replies);
+        Assert.Single(controlPlane.NotificationReports);
+        Assert.True(controlPlane.NotificationReports[0].Delivery.Sent);
     }
 
     [Fact]

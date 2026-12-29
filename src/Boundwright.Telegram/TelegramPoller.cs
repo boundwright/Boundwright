@@ -18,6 +18,7 @@ public sealed class TelegramPoller(
     ITelegramBotClient bot,
     ITelegramControlPlaneClient controlPlane,
     TelegramIntakeProcessor processor,
+    TelegramNotificationProcessor notifications,
     TelegramAdapterOptions options,
     TimeProvider timeProvider,
     ILogger<TelegramPoller> logger)
@@ -70,6 +71,11 @@ public sealed class TelegramPoller(
 
                 var cycle = await PollOnceAsync(lease.Generation, offset, cancellationToken);
                 offset = cycle.Offset;
+
+                // Consensus notifications are independent of the update stream: draining one claimed batch per
+                // cycle delivers them while the loop waits for the next update, and a send that fails is
+                // recorded against its durable row rather than ending the cycle. ADR-0055.
+                await notifications.DeliverAsync(cancellationToken);
 
                 if (cycle.Fatal)
                 {

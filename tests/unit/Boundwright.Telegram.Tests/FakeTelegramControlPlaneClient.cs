@@ -27,6 +27,13 @@ public sealed class FakeTelegramControlPlaneClient : ITelegramControlPlaneClient
 
     public Queue<TelegramIntakeOutcome> Outcomes { get; } = new();
 
+    public Queue<TelegramNotificationOutcome> NotificationAnswers { get; } = new();
+
+    public List<(long NotificationId, TelegramNotificationDelivery Delivery)> NotificationReports { get; } = [];
+
+    public TelegramNotificationReportOutcome ReportOutcome { get; set; } =
+        TelegramNotificationReportOutcome.Accepted;
+
     public Task<TelegramLeaseOutcome> AcquireLeaseAsync(CancellationToken cancellationToken)
     {
         AcquireCalls++;
@@ -49,6 +56,25 @@ public sealed class FakeTelegramControlPlaneClient : ITelegramControlPlaneClient
             OffsetAnswers.Count > 0
                 ? OffsetAnswers.Dequeue()
                 : new TelegramOffsetOutcome.Read(Offset));
+    }
+
+    public Task<TelegramNotificationOutcome> ReadNotificationsAsync(
+        long botId,
+        string ownerId,
+        int max,
+        CancellationToken cancellationToken) =>
+        Task.FromResult(
+            NotificationAnswers.Count > 0
+                ? NotificationAnswers.Dequeue()
+                : new TelegramNotificationOutcome.Read([]));
+
+    public Task<TelegramNotificationReportOutcome> ReportNotificationAsync(
+        long notificationId,
+        TelegramNotificationDelivery delivery,
+        CancellationToken cancellationToken)
+    {
+        NotificationReports.Add((notificationId, delivery));
+        return Task.FromResult(ReportOutcome);
     }
 
     public Task<TelegramIntakeOutcome> SubmitAsync(
