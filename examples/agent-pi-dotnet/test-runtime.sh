@@ -14,7 +14,7 @@ assert_eq() {
 
 BOUNDWRIGHT_AGENT=pi BOUNDWRIGHT_STACK=dotnet
 bw_runtime_validate
-assert_eq "ghcr.io/boundwright/boundwright/agent-pi-dotnet@sha256:47cf89de96b65666c8b2be89f7342acadbf5f088abcd5d58e4ebfcb6ae736904" \
+assert_eq "ghcr.io/boundwright/boundwright/agent-pi-dotnet@sha256:7afe93ea89f1934b855b6636c08a0a9fdc9e40c05c91f100024216d80dd7c73f" \
     "$(bw_runtime_image)" "default Pi .NET image remains pinned"
 
 BOUNDWRIGHT_AGENT=codex BOUNDWRIGHT_STACK=java
