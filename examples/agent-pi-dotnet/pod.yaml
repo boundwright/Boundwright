@@ -16,6 +16,11 @@ metadata:
     app.kubernetes.io/name: agent-pi-dotnet-example
 spec:
   restartPolicy: Never
+  # The Lima VM can reach host.lima.internal, but its CNI pod network cannot route to that host-only
+  # address. Use the VM network namespace for this local example so the provider endpoint remains
+  # reachable without exposing Ollama on a broader host interface.
+  hostNetwork: true
+  dnsPolicy: ClusterFirstWithHostNet
   # The agent needs no API access. Mounting a token it cannot use widens the blast radius of a
   # command the model runs, for nothing. SPEC §17 minimum security from day one.
   automountServiceAccountToken: false
