@@ -115,7 +115,8 @@ public sealed class PostgresRunFinishStore(
         var run = record.ToDomain();
         if (!run.TryComplete(outcome, now))
         {
-            // Pending/Starting have not begun work; Terminating/Checkpointing are already the platform's decision,
+            // Pending and ordinary Starting reports have not begun work; a failed Starting report is the explicit
+            // startup-failure path. Terminating/Checkpointing are already the platform's decision,
             // and a Finalizing run can carry an operator's Cancelled outcome that this report must not rewrite. An
             // early or late report changes nothing. SPEC §9.1, §11.2, §11.4, §16.5.
             await transaction.CommitAsync(cancellationToken);

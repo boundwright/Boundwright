@@ -33,6 +33,9 @@ public sealed class FakeWorkspaceCluster : IWorkspaceCluster
     /// <summary>Thrown by the next <see cref="StopAsync"/>.</summary>
     public Exception? StopThrows { get; set; }
 
+    /// <summary>Thrown by every stop, so a test can inspect the held lease before shutdown cleanup retries.</summary>
+    public Exception? StopAlwaysThrows { get; set; }
+
     /// <summary>One failure per queued stop, so a test can model several timed-out retries.</summary>
     public Queue<Exception> StopFailures { get; } = new();
 
@@ -75,6 +78,11 @@ public sealed class FakeWorkspaceCluster : IWorkspaceCluster
 
     public async Task StopAsync(string attemptId, long leaseEpoch, CancellationToken cancellationToken)
     {
+        if (StopAlwaysThrows is { } persistent)
+        {
+            throw persistent;
+        }
+
         if (StopFailures.TryDequeue(out var queued))
         {
             throw queued;

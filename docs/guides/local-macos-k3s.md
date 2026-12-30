@@ -465,10 +465,14 @@ make dev-stack                 # the host half: database, Control Plane, Gateway
 # a Worker in a pod reaches the host through the gateway, so the stack must listen beyond loopback:
 make dev-stack-down && STACK_BIND=0.0.0.0 make dev-stack
 
-make install                   # the cluster half
+CONTEXT=boundwright make install # the Lima/K3s cluster half
 make install-status
 make uninstall                 # keeps the database and .dev/k8s
 ```
+
+The installer pins both `kubectl` and Helm to `CONTEXT`. For Docker Desktop, use
+`CONTEXT=docker-desktop make install` (and the same prefix for `make install-status` and
+`make uninstall`); leaving `CONTEXT` unset targets the Lima/K3s context named `boundwright`.
 
 A fresh Worker token is minted into `.dev/k8s/worker-token` by the Control Plane's own `token` verb, and the Worker
 reads it from a projected Secret file — never an environment variable (SPEC §17 SEC-06). The install resolves two

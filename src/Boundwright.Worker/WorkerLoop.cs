@@ -176,7 +176,10 @@ public sealed class WorkerLoop(
         WorkerLoopState state,
         CancellationToken stoppingToken)
     {
-        var previousHold = state.Held!;
+        if (state.Held is not { } previousHold)
+        {
+            return LoopDecision.Continue;
+        }
         var renewed = await RenewOrLoseAsync(previousHold, stoppingToken);
         if (renewed is null)
         {
@@ -251,7 +254,10 @@ public sealed class WorkerLoop(
         WorkerLoopState state,
         CancellationToken stoppingToken)
     {
-        var held = state.Held!;
+        if (state.Held is not { } held)
+        {
+            return LoopDecision.Continue;
+        }
         var provision = await ProvisionWorkspaceAsync(held, stoppingToken);
         if (provision is ProvisionDecision.Keep)
         {

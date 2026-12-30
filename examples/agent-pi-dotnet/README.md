@@ -45,10 +45,12 @@ For a Lima/K3s cluster, point the interactive launcher at Lima's host gateway in
 Desktop's hostname:
 
 ```bash
-PI_BASE_URL=http://host.lima.internal:11434/v1 ./start.sh chat
+ALLOW_HOST_NETWORK=1 PI_BASE_URL=http://host.lima.internal:11434/v1 ./start.sh chat
 ```
 
-The same override applies to task modes such as `reviewer`.
+The same override applies to task modes such as `reviewer`. `ALLOW_HOST_NETWORK=1` is a local Lima-only
+exception: it lets this interactive example reach Ollama when the Lima CNI cannot route to the host-only
+address. Keep it unset for normal cluster use; the tracked Pod manifest has `hostNetwork` disabled.
 
 A missing secret is not fatal at admission — the Pod starts only if the node already holds the
 image — so the symptom is a Pod stuck in `ImagePullBackOff` with `401 Unauthorized` in

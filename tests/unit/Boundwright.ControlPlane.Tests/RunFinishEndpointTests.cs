@@ -182,6 +182,20 @@ public sealed class RunFinishEndpointTests(PostgresFixture fixture)
     }
 
     [Fact]
+    public async Task AFailedReportForAStartingRun_MovesItToFinishedFailed()
+    {
+        var (runId, leaseId, epoch) = await ClaimRunAsync();
+
+        var response = await ReportFinishedAsync(runId, leaseId, epoch, AgentRunOutcome.Failed);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var run = await RunAsync(runId);
+        Assert.Equal("Finished", run["state"]!.GetValue<string>());
+        Assert.Equal("Failed", run["outcome"]!.GetValue<string>());
+        Assert.Contains(await EventsAsync(runId), e => e!["type"]!.GetValue<string>() == AgentEventNames.RunFinished);
+    }
+
+    [Fact]
     public async Task AReportForARunThePlatformAlreadyFinished_Is409_AndKeepsThePlatformsOutcome()
     {
         var (runId, leaseId, epoch) = await ClaimRunAsync();

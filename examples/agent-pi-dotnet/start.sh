@@ -337,6 +337,12 @@ render_pod() {
             { print }
         ' "$out" >"$out.tmp" && mv "$out.tmp" "$out"
     fi
+    # Lima's pod network cannot route to the host-only Ollama endpoint. Host networking is an explicit,
+    # local-development exception; it is never enabled by pod.yaml's secure default.
+    if [[ "${ALLOW_HOST_NETWORK:-0}" == 1 ]]; then
+        awk '/^  restartPolicy:/ { print; print "  hostNetwork: true"; print "  dnsPolicy: ClusterFirstWithHostNet"; next } { print }' \
+            "$out" >"$out.tmp" && mv "$out.tmp" "$out"
+    fi
     # A reference that named a repository overrides whatever pod.yaml holds. Three values, because the clone,
     # `gh`, and `git push` each resolve the repository independently.
     if [[ -n "${TASK_REPO:-}" ]]; then

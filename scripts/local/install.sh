@@ -57,6 +57,7 @@ worker_token_file="$dev_dir/worker-token"
 # Keep the platform install on the same Lima K3s cluster as the agent example by default. Docker Desktop remains an
 # explicit option (`CONTEXT=docker-desktop make install`) rather than an accidental target selected by a stale kubeconfig.
 kube() { command kubectl --context "$kube_context" "$@"; }
+helm_context_args=(--kube-context "$kube_context")
 
 release_foundation="$prefix"
 release_worker="$prefix-worker"
@@ -132,6 +133,7 @@ install_foundation() {
   # The foundation chart owns the platform namespaces and their Pod Security labels, so it goes first. Its release lives
   # in `default` because a release cannot be stored in a namespace the same chart creates: Helm refuses to adopt it.
   helm upgrade --install "$release_foundation" "$repo_root/charts/boundwright" \
+    "${helm_context_args[@]}" \
     --namespace default --wait --timeout "${timeout_seconds}s" >/dev/null
   log "platform foundation ready"
 }
@@ -238,6 +240,7 @@ install_worker() {
   fi
 
   helm upgrade --install "$release_worker" "$repo_root/charts/boundwright-worker" \
+    "${helm_context_args[@]}" \
     --namespace "$platform_namespace" \
     --atomic \
     --set "namespace=$platform_namespace" \
@@ -314,6 +317,7 @@ install_egress() {
   # in `failed` blocks the next `helm upgrade` with "another operation is in progress". This happened twice on the local
   # install while the rendered ACL was being got right.
   helm upgrade --install "$release_egress" "$repo_root/charts/boundwright-egress" \
+    "${helm_context_args[@]}" \
     "${helm_args[@]}" \
     --atomic --wait --timeout "${timeout_seconds}s" >/dev/null
   log "egress proxy ready"
@@ -450,13 +454,13 @@ install() {
 
 status() {
   kube --namespace "$platform_namespace" get pods
-  helm list --all-namespaces 2>/dev/null || true
+  helm list "${helm_context_args[@]}" --all-namespaces 2>/dev/null || true
 }
 
 uninstall() {
-  helm --namespace "$platform_namespace" uninstall "$release_egress" --ignore-not-found || true
-  helm --namespace "$platform_namespace" uninstall "$release_worker" --ignore-not-found || true
-  helm --namespace default uninstall "$release_foundation" --ignore-not-found || true
+  helm "${helm_context_args[@]}" --namespace "$platform_namespace" uninstall "$release_egress" --ignore-not-found || true
+  helm "${helm_context_args[@]}" --namespace "$platform_namespace" uninstall "$release_worker" --ignore-not-found || true
+  helm "${helm_context_args[@]}" --namespace default uninstall "$release_foundation" --ignore-not-found || true
   log "releases uninstalled; the Worker token and the platform namespaces are kept"
 }
 

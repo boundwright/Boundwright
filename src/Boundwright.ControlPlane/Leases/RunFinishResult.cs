@@ -27,8 +27,8 @@ public abstract record RunFinishResult
     public sealed record CredentialOperationFailed(string Detail) : RunFinishResult;
 
     /// <summary>
-    /// The run is in a state from which a finish report may not apply — the platform already decided it, or it
-    /// has not begun work. The state is returned so the caller can tell an early report from a late one.
+    /// The run is in a state from which this finish report may not apply — the platform already decided it, or an
+    /// ordinary report arrived before work began. A failed startup report is accepted from Starting.
     /// SPEC §11.2, §11.4.
     /// </summary>
     public sealed record NotFinishable(AgentRunState State) : RunFinishResult;
