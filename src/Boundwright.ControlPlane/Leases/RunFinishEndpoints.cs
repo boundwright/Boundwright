@@ -4,9 +4,10 @@ using Boundwright.Contracts.Lifecycle;
 namespace Boundwright.ControlPlane.Leases;
 
 /// <summary>
-/// The Supervisor's finish report: "the adapter's session for this leased run has ended, with this outcome". It is
-/// the only caller of <c>Running → Finalizing → Finished</c>, so a completed run does not wait for its deadline to
-/// be ended by the reconciler. The outcome is the Supervisor's claim; the state change is the platform's, which is
+/// The leaseholder's finish report: "the attempt for this leased run has ended, with this outcome". It is the caller
+/// of <c>Running → Finalizing → Finished</c>, and of the <c>Starting → Terminating → Finished</c> startup-failure edge
+/// when the attempt ended before any runtime reported it started, so a completed run does not wait for its deadline to
+/// be ended by the reconciler. The outcome is the leaseholder's claim; the state change is the platform's, which is
 /// why a run in a state the platform already decided refuses the report rather than adopting it. SPEC §11.2,
 /// §11.3, §11.4.
 /// </summary>

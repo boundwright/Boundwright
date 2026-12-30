@@ -202,9 +202,12 @@ not discovered during an incident.
   the set must be a compile error, a consumer must be able to switch on the wire value, and §27 must be
   verifiable from the tree; a table would trade all three for a join on every read. A lookup table is
   worth revisiting only if a measured cross-run query needs it, and that is a SPEC §10 change first.
-  Only the transitions that exist emit. `BudgetWarning`, `CheckpointSaved`, and `AgentTerminated` are
-  named but nothing produces them, so nothing emits them — emitting an event nothing observed would
-  be the "claim a capability works" failure [AGENTS.md](../../AGENTS.md) forbids.
+  Only the transitions that exist emit. `BudgetWarning`, `BudgetFinalizationStarted`,
+  `BudgetHardLimitReached`, and `CheckpointSaved` are named but nothing produces them, so nothing
+  emits them — emitting an event nothing observed would be the "claim a capability works" failure
+  [AGENTS.md](../../AGENTS.md) forbids. `AgentTerminated` has two producers: the deadline reconciler
+  ([ADR-0027](0027-run-deadline-reconciler.md)) and a finish report that takes the `Starting`
+  startup-failure edge, which appends it ahead of `RunFinished` with reason `ExitedBeforeStart`.
 - A collision on the per-run sequence is retried once at the store. The retry is bounded so a genuine
   concurrency defect surfaces instead of looping.
 - No OpenTelemetry, Prometheus, or metrics exporter is added. This is the durable history those would

@@ -86,11 +86,12 @@ public sealed class AgentRun
     public DateTimeOffset? FinishedAt { get; private set; }
 
     /// <summary>
-    /// Why the platform ordered termination, or <see langword="null"/> when it is ending for another
-    /// reason (an operator's <c>Kill</c> or <c>Cancel</c>, or a startup failure, each of which already
-    /// stamped its own outcome). The reconciler needs it on the row so a later pass — possibly in
-    /// another instance — knows which outcome to give the run when it reaches <c>Finished</c>.
-    /// SPEC §11.2, §16.5.
+    /// Why the run entered <c>Terminating</c>, or <see langword="null"/> when it is ending for another reason:
+    /// an operator's <c>Kill</c> or <c>Cancel</c>, which already stamped its own outcome, or a finish report
+    /// after <c>Running</c>, which took the ordinary <c>Finalizing</c> path. The reconciler needs it on the row so
+    /// a later pass — possibly in another instance — knows which outcome to give the run when it reaches
+    /// <c>Finished</c>; <see cref="RunTerminationReason.ExitedBeforeStart"/> is also what makes a repeated startup
+    /// failure report match instead of being refused. SPEC §11.2, §16.5.
     /// </summary>
     public RunTerminationReason? TerminationReason { get; private set; }
 
@@ -369,10 +370,11 @@ public sealed class AgentRun
     }
 
     /// <summary>
-    /// Completes a run whose adapter reported its result: <c>Running → Finalizing → Finished</c>, or
-    /// <c>Finalizing → Finished</c> when a <c>Finalize</c> command already began the graceful path. A failed Job may
-    /// also report a startup failure as <c>Starting → Terminating → Finished</c>; an ordinary completed report from
-    /// <c>Starting</c> is still refused because the runtime never proved that it began. The reported outcome is
+    /// Completes a run whose leaseholder reported its result: <c>Running → Finalizing → Finished</c>, or
+    /// <c>Finalizing → Finished</c> when a <c>Finalize</c> command already began the graceful path. A terminal attempt
+    /// may also report while the run is still <c>Starting</c> — no runtime ever reported it started, but the attempt
+    /// demonstrably ended — which takes the table's startup-failure edge <c>Starting → Terminating → Finished</c> with
+    /// <see cref="RunTerminationReason.ExitedBeforeStart"/> recorded, for either outcome. The reported outcome is
     /// recorded, and <see cref="FinishedAt"/> is stamped by the terminal transition. Any other state, or a run whose
     /// outcome an operator already decided (<c>Killed</c>/<c>Cancelled</c>), is refused. SPEC §9.1, §11.2, §11.4, §16.5.
     /// </summary>
@@ -385,12 +387,17 @@ public sealed class AgentRun
             return false;
         }
 
-        if (State is AgentRunState.Starting && outcome is AgentRunOutcome.Failed)
+        if (State is AgentRunState.Starting)
         {
             if (!TryTransition(AgentRunState.Terminating, now))
             {
                 return false;
             }
+
+            // The table has no Starting → Finished edge, so the report passes through Terminating. Recording the
+            // reason states what actually ended the run — the attempt exited before any runtime reported it started —
+            // rather than leaving a termination the durable history cannot explain (SPEC §11.2, ADR-0023).
+            TerminationReason = RunTerminationReason.ExitedBeforeStart;
         }
         else if (State is AgentRunState.Running)
         {

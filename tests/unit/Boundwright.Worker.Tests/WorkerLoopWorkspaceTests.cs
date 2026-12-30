@@ -159,6 +159,8 @@ public sealed class WorkerLoopWorkspaceTests
             out _,
             finishes: finishes);
 
+        // FakeRunFinishClient answers Accepted, which is what the Control Plane really answers for a terminal Job on a
+        // run still in Starting: the report takes the startup-failure edge instead of being refused (SPEC §11.2).
         await RunUntilAsync(loop, () => finishes.Reports.Count > 0);
 
         var report = Assert.Single(finishes.Reports);
@@ -169,6 +171,30 @@ public sealed class WorkerLoopWorkspaceTests
         var release = order.IndexOf("release");
         Assert.True(stop >= 0, "the Job was never stopped");
         Assert.True(release > stop, $"release happened at {release}, stop at {stop}: {string.Join(", ", order)}");
+    }
+
+    [Fact]
+    public async Task ACompletedAgentJob_IsReportedAsACompletedRun()
+    {
+        // The success half of the same path: a Job that completes before any start report is a completed attempt, not
+        // an error. It must reach the Control Plane as Completed rather than be discarded by a 409 and a deadline (SPEC §11.2).
+        var leases = new FakeLeaseClient();
+        leases.Enqueue(new LeaseAcquisition.Acquired(Lease() with { Deadline = DateTimeOffset.UtcNow.AddMinutes(90) }));
+        var cluster = new FakeWorkspaceCluster
+        {
+            AgentJobStatus = WorkspaceAgentJobStatus.Succeeded("Job completed."),
+        };
+        var finishes = new FakeRunFinishClient();
+        var loop = CreateLoop(
+            leases,
+            CreateReconciler(cluster, new FakeWorkspaceControlPlaneClient()),
+            out _,
+            finishes: finishes);
+
+        await RunUntilAsync(loop, () => finishes.Reports.Count > 0);
+
+        Assert.Equal(AgentRunOutcome.Completed, Assert.Single(finishes.Reports).Outcome);
+        Assert.Single(leases.Released);
     }
 
     [Fact]
@@ -221,9 +247,9 @@ public sealed class WorkerLoopWorkspaceTests
     [Fact]
     public async Task AFencedFinishReport_StopsTheJobButDoesNotReleaseALeaseItNoLongerHolds()
     {
-        // The Control Plane answers a finish report with 409 for a run in a state this report cannot move (a Starting run
-        // with no Supervisor yet, or one the platform already ended). Fenced means this Worker no longer holds the run, so
-        // it must stop the epoch's Job but must not release a lease it does not own (SPEC §11.3, §16.8).
+        // The Control Plane answers a finish report with 409 when the run is one this report cannot move: a run the
+        // platform already ended, or a lease epoch this Worker no longer holds. Fenced means the Worker no longer holds
+        // the run, so it must stop the epoch's Job but must not release a lease it does not own (SPEC §11.3, §16.8).
         var leases = new FakeLeaseClient();
         leases.Enqueue(new LeaseAcquisition.Acquired(Lease() with { Deadline = DateTimeOffset.UtcNow.AddMinutes(90) }));
         var cluster = new FakeWorkspaceCluster

@@ -105,8 +105,9 @@ builder.Services.AddScoped<ILeaseStore>(sp => new PostgresLeaseStore(
 // event: the per-run vocabulary has no name for "the runtime started" (ADR-0029). SPEC §11.2, §11.3.
 builder.Services.AddScoped<IRunStartStore, PostgresRunStartStore>();
 
-// The Supervisor reports the adapter's terminal result, which is the only caller of Running -> Finalizing ->
-// Finished with an outcome. The transition and its RunFinished event commit together. SPEC §11.2, §11.4, ADR-0023.
+// The leaseholder reports the attempt's terminal result: the caller of Running -> Finalizing -> Finished with an
+// outcome, and of Starting -> Terminating -> Finished when the attempt ended before any runtime reported it started.
+// The transitions and their RunFinished events commit together. SPEC §11.2, §11.4, ADR-0023.
 builder.Services.AddScoped<IRunFinishStore, PostgresRunFinishStore>();
 
 // A worker is a row, not just a token subject: it registers, heartbeats, and can be refused work.
