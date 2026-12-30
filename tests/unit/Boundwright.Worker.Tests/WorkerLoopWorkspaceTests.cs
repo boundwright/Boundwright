@@ -1,5 +1,7 @@
+using Boundwright.Contracts.Lifecycle;
 using Boundwright.Worker.ControlSurface;
 using Boundwright.Worker.Workspace;
+using Boundwright.Worker.Workspace.Cluster;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Boundwright.Worker.Tests;
@@ -57,7 +59,8 @@ public sealed class WorkerLoopWorkspaceTests
         WorkspaceReconciler workspaces,
         out AutoAdvancingTimeProvider clock,
         ICommandClient? commands = null,
-        IAssignedRunLease? assignedRun = null)
+        IAssignedRunLease? assignedRun = null,
+        IRunFinishClient? finishes = null)
     {
         clock = new AutoAdvancingTimeProvider(Now);
         var options = new WorkerControlPlaneOptions
@@ -77,7 +80,8 @@ public sealed class WorkerLoopWorkspaceTests
             clock,
             NullLogger<WorkerLoop>.Instance,
             workspaces,
-            assignedRun: assignedRun);
+            assignedRun: assignedRun,
+            finishes: finishes);
     }
 
     private static WorkerLease Lease(long epoch = 1) =>
@@ -85,7 +89,7 @@ public sealed class WorkerLoopWorkspaceTests
             RepositoryUrl: "https://github.com/boundwright/boundwright.git", Branch: "main",
             Instruction: "do the work", Deadline: Now.AddMinutes(90));
 
-    private static async Task RunUntilAsync(WorkerLoop loop, Func<bool> until)
+    private static async Task RunUntilAsync(WorkerLoop loop, Func<bool> until, bool stop = true)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 
@@ -104,7 +108,10 @@ public sealed class WorkerLoopWorkspaceTests
         }
         finally
         {
-            await loop.StopAsync(CancellationToken.None);
+            if (stop)
+            {
+                await loop.StopAsync(CancellationToken.None);
+            }
         }
     }
 
@@ -123,6 +130,215 @@ public sealed class WorkerLoopWorkspaceTests
         Assert.Equal(AttemptWorkspaceNames.Namespace("attempt-1"), cluster.Applied[0].Namespace);
         Assert.Single(controlPlane.Recorded);
         Assert.Equal((1L, AttemptWorkspaceNames.Namespace("attempt-1")), (controlPlane.Recorded[0].LeaseEpoch, controlPlane.Recorded[0].WorkspaceId));
+    }
+
+    [Fact]
+    public async Task AFailedAgentJob_IsReportedAsAFailedRun_AndStoppedBeforeTheLeaseIsReleased()
+    {
+        var leases = new FakeLeaseClient();
+        var lease = Lease() with { Deadline = DateTimeOffset.UtcNow.AddMinutes(90) };
+        leases.Enqueue(new LeaseAcquisition.Acquired(lease));
+        var cluster = new FakeWorkspaceCluster
+        {
+            AgentJobStatus = WorkspaceAgentJobStatus.Failed("provider returned 401"),
+        };
+        var order = new List<string>();
+        cluster.AfterStop = () => order.Add("stop");
+        leases.OnCall = call => order.Add(call);
+        var controlPlane = new FakeWorkspaceControlPlaneClient();
+        var finishes = new FakeRunFinishClient();
+        var agent = new WorkspaceAgentOptions
+        {
+            Enabled = true,
+            Image = "ghcr.io/boundwright/boundwright/agent-pi-dotnet@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            Model = "deepseek-v4.1-flash:cloud",
+        };
+        var loop = CreateLoop(
+            leases,
+            CreateReconciler(cluster, controlPlane, agent),
+            out _,
+            finishes: finishes);
+
+        // FakeRunFinishClient answers Accepted, which is what the Control Plane really answers for a terminal Job on a
+        // run still in Starting: the report takes the startup-failure edge instead of being refused (SPEC §11.2).
+        await RunUntilAsync(loop, () => finishes.Reports.Count > 0);
+
+        var report = Assert.Single(finishes.Reports);
+        Assert.Equal(AgentRunOutcome.Failed, report.Outcome);
+        Assert.Equal(("attempt-1", 1L), Assert.Single(cluster.Stopped));
+        Assert.Single(leases.Released);
+        var stop = order.IndexOf("stop");
+        var release = order.IndexOf("release");
+        Assert.True(stop >= 0, "the Job was never stopped");
+        Assert.True(release > stop, $"release happened at {release}, stop at {stop}: {string.Join(", ", order)}");
+    }
+
+    [Fact]
+    public async Task ACompletedAgentJob_IsReportedAsACompletedRun()
+    {
+        // The success half of the same path: a Job that completes before any start report is a completed attempt, not
+        // an error. It must reach the Control Plane as Completed rather than be discarded by a 409 and a deadline (SPEC §11.2).
+        var leases = new FakeLeaseClient();
+        leases.Enqueue(new LeaseAcquisition.Acquired(Lease() with { Deadline = DateTimeOffset.UtcNow.AddMinutes(90) }));
+        var cluster = new FakeWorkspaceCluster
+        {
+            AgentJobStatus = WorkspaceAgentJobStatus.Succeeded("Job completed."),
+        };
+        var finishes = new FakeRunFinishClient();
+        var loop = CreateLoop(
+            leases,
+            CreateReconciler(cluster, new FakeWorkspaceControlPlaneClient()),
+            out _,
+            finishes: finishes);
+
+        await RunUntilAsync(loop, () => finishes.Reports.Count > 0);
+
+        Assert.Equal(AgentRunOutcome.Completed, Assert.Single(finishes.Reports).Outcome);
+        Assert.Single(leases.Released);
+    }
+
+    [Fact]
+    public async Task AFailedAgentJob_ThatCannotBeStopped_KeepsHoldingTheLease()
+    {
+        var leases = new FakeLeaseClient();
+        leases.Enqueue(new LeaseAcquisition.Acquired(Lease()));
+        var cluster = new FakeWorkspaceCluster
+        {
+            AgentJobStatus = WorkspaceAgentJobStatus.Failed("provider returned 401"),
+        };
+        cluster.StopAlwaysThrows = new InvalidOperationException("temporary delete failure");
+        var finishes = new FakeRunFinishClient();
+        var loop = CreateLoop(leases, CreateReconciler(cluster, new FakeWorkspaceControlPlaneClient()), out _, finishes: finishes);
+
+        await RunUntilAsync(loop, () => finishes.Reports.Count > 0, stop: false);
+        try
+        {
+            Assert.Empty(leases.Released);
+        }
+        finally
+        {
+            await loop.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    public async Task AFailedAgentJob_WithUnavailableFinishReport_KeepsHoldingTheLease()
+    {
+        var leases = new FakeLeaseClient();
+        leases.Enqueue(new LeaseAcquisition.Acquired(Lease()));
+        var cluster = new FakeWorkspaceCluster
+        {
+            AgentJobStatus = WorkspaceAgentJobStatus.Failed("provider returned 401"),
+        };
+        var finishes = new FakeRunFinishClient { Result = RunFinishOutcome.Unavailable };
+        var loop = CreateLoop(leases, CreateReconciler(cluster, new FakeWorkspaceControlPlaneClient()), out _, finishes: finishes);
+
+        await RunUntilAsync(loop, () => finishes.Reports.Count > 0, stop: false);
+        try
+        {
+            Assert.Empty(leases.Released);
+        }
+        finally
+        {
+            await loop.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    public async Task AFencedFinishReport_StopsTheJobButDoesNotReleaseALeaseItNoLongerHolds()
+    {
+        // The Control Plane answers a finish report with 409 when the run is one this report cannot move: a run the
+        // platform already ended, or a lease epoch this Worker no longer holds. Fenced means the Worker no longer holds
+        // the run, so it must stop the epoch's Job but must not release a lease it does not own (SPEC §11.3, §16.8).
+        var leases = new FakeLeaseClient();
+        leases.Enqueue(new LeaseAcquisition.Acquired(Lease() with { Deadline = DateTimeOffset.UtcNow.AddMinutes(90) }));
+        var cluster = new FakeWorkspaceCluster
+        {
+            AgentJobStatus = WorkspaceAgentJobStatus.Failed("provider returned 401"),
+        };
+        var controlPlane = new FakeWorkspaceControlPlaneClient();
+        var finishes = new FakeRunFinishClient { Result = RunFinishOutcome.Fenced };
+        var agent = new WorkspaceAgentOptions
+        {
+            Enabled = true,
+            Image = "ghcr.io/boundwright/boundwright/agent-pi-dotnet@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            Model = "deepseek-v4.1-flash:cloud",
+        };
+        var loop = CreateLoop(
+            leases,
+            CreateReconciler(cluster, controlPlane, agent),
+            out _,
+            finishes: finishes);
+
+        await RunUntilAsync(loop, () => cluster.Stopped.Count > 0);
+
+        Assert.Single(finishes.Reports);
+        Assert.Equal(("attempt-1", 1L), Assert.Single(cluster.Stopped));
+        // The fenced path drops the hold without a release: a lease this Worker cannot prove it holds is left to expire.
+        Assert.Empty(leases.Released);
+    }
+
+    [Fact]
+    public async Task AFencedFinishReport_RetriesATransientStopFailureBeforeDroppingTheLease()
+    {
+        var leases = new FakeLeaseClient();
+        leases.Enqueue(new LeaseAcquisition.Acquired(Lease() with { Deadline = DateTimeOffset.UtcNow.AddMinutes(90) }));
+        var cluster = new FakeWorkspaceCluster
+        {
+            AgentJobStatus = WorkspaceAgentJobStatus.Failed("provider returned 401"),
+        };
+        cluster.StopFailures.Enqueue(new InvalidOperationException("temporary delete failure"));
+        var controlPlane = new FakeWorkspaceControlPlaneClient();
+        var finishes = new FakeRunFinishClient { Result = RunFinishOutcome.Fenced };
+        var agent = new WorkspaceAgentOptions
+        {
+            Enabled = true,
+            Image = "ghcr.io/boundwright/boundwright/agent-pi-dotnet@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            Model = "deepseek-v4.1-flash:cloud",
+        };
+        var loop = CreateLoop(
+            leases,
+            CreateReconciler(cluster, controlPlane, agent),
+            out _,
+            finishes: finishes);
+
+        await RunUntilAsync(loop, () => finishes.Reports.Count > 1);
+
+        Assert.Equal(2, finishes.Reports.Count);
+        Assert.Equal(("attempt-1", 1L), Assert.Single(cluster.Stopped));
+        Assert.Empty(leases.Released);
+    }
+
+    [Fact]
+    public async Task AnAuthorityDeniedJobRead_StopsTheWorkerInsteadOfRetrying()
+    {
+        // Losing `get jobs` is a refusal of this Worker's authority, not a flaky API server. It must fail closed like every
+        // other cluster mutation, not hold a lease it can no longer manage. SPEC §19, ADR-0028.
+        var leases = new FakeLeaseClient();
+        leases.Enqueue(new LeaseAcquisition.Acquired(Lease() with { Deadline = DateTimeOffset.UtcNow.AddMinutes(90) }));
+        var cluster = new FakeWorkspaceCluster
+        {
+            ObserveThrows = new WorkspaceAuthorityDeniedException("forbidden: cannot get jobs"),
+        };
+        var controlPlane = new FakeWorkspaceControlPlaneClient();
+        var finishes = new FakeRunFinishClient();
+        var agent = new WorkspaceAgentOptions
+        {
+            Enabled = true,
+            Image = "ghcr.io/boundwright/boundwright/agent-pi-dotnet@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            Model = "deepseek-v4.1-flash:cloud",
+        };
+        var loop = CreateLoop(
+            leases,
+            CreateReconciler(cluster, controlPlane, agent),
+            out _,
+            finishes: finishes);
+
+        // The loop stops and shuts down, stopping the Job and releasing the lease it still holds on the way out.
+        await RunUntilAsync(loop, () => leases.Released.Count > 0);
+
+        Assert.Empty(finishes.Reports);
+        Assert.Equal(("attempt-1", 1L), Assert.Single(cluster.Stopped));
     }
 
     [Fact]

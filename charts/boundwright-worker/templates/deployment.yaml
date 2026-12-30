@@ -34,6 +34,10 @@ spec:
         {{- include "boundwright-worker.labels" . | nindent 8 }}
     spec:
       serviceAccountName: {{ include "boundwright-worker.fullname" . }}
+      {{- if .Values.imagePullSecret }}
+      imagePullSecrets:
+        - name: {{ .Values.imagePullSecret }}
+      {{- end }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001

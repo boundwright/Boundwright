@@ -115,9 +115,10 @@ public sealed class PostgresRunFinishStore(
         var run = record.ToDomain();
         if (!run.TryComplete(outcome, now))
         {
-            // Pending/Starting have not begun work; Terminating/Checkpointing are already the platform's decision,
-            // and a Finalizing run can carry an operator's Cancelled outcome that this report must not rewrite. An
-            // early or late report changes nothing. SPEC §9.1, §11.2, §11.4, §16.5.
+            // Pending has no attempt to end; a terminal report from Starting is the explicit startup-failure path
+            // above. Terminating/Checkpointing are already the platform's decision, and a Finalizing run can carry an
+            // operator's Cancelled outcome that this report must not rewrite. An early or late report changes nothing.
+            // SPEC §9.1, §11.2, §11.4, §16.5.
             await transaction.CommitAsync(cancellationToken);
             return new RunFinishResult.NotFinishable(record.State);
         }
@@ -135,10 +136,34 @@ public sealed class PostgresRunFinishStore(
         }
 
         var sequence = await AgentEventLog.NextSequenceAsync(db, runId, cancellationToken);
+
+        if (run.TerminationReason is { } reason)
+        {
+            // A startup-failure report passes through Terminating, and every other writer that enters that state appends
+            // AgentTerminated in the same transaction (ADR-0023). The vocabulary has a name for it, and the report is the
+            // platform's own record of what ended the run, so its source is Observed. The payload keeps the reconciler's
+            // shape, with the state this event describes — the run is Finished by the time it commits.
+            AgentEventLog.Append(
+                db,
+                runId,
+                sequence++,
+                AgentEventNames.AgentTerminated,
+                AgentEventSource.Observed,
+                now,
+                new
+                {
+                    runId = run.RunId,
+                    attemptId = run.AttemptId,
+                    reason = reason.ToString(),
+                    state = AgentRunState.Terminating.ToString(),
+                    deadline = run.Deadline,
+                });
+        }
+
         AgentEventLog.Append(
             db,
             runId,
-            sequence,
+            sequence++,
             AgentEventNames.RunFinished,
             AgentEventSource.Observed,
             now,
@@ -157,7 +182,7 @@ public sealed class PostgresRunFinishStore(
             AgentEventLog.Append(
                 db,
                 runId,
-                sequence + 1,
+                sequence,
                 AgentEventNames.CredentialRevoked,
                 AgentEventSource.Observed,
                 now,
@@ -224,12 +249,15 @@ public sealed class PostgresRunFinishStore(
     }
 
     /// <summary>
-    /// Whether a finished row is the result of this exact report. A report-finished run has no platform termination
-    /// reason and carries the reported outcome. A deadline or grace termination records a reason and a different
-    /// outcome; an operator's Kill/Cancel records its own outcome. Neither is a repeat. SPEC §11.2, §11.4.
+    /// Whether a finished row is the result of this exact report. A report that finished a <c>Running</c> run has no
+    /// termination reason; a startup-failure report carries
+    /// <see cref="RunTerminationReason.ExitedBeforeStart"/> and is still this report's. Either way the recorded
+    /// outcome must match. A deadline or grace termination records its own reason and a different outcome; an
+    /// operator's Kill/Cancel records its own outcome. Neither is a repeat. SPEC §11.2, §11.4.
     /// </summary>
     private static bool IsRepeat(AgentRunRecord record, AgentRunOutcome outcome) =>
-        record.TerminationReason is null && record.Outcome == outcome;
+        record.TerminationReason is null or RunTerminationReason.ExitedBeforeStart
+        && record.Outcome == outcome;
 
     private static void Save(AgentRunRecord record, AgentRun run)
     {

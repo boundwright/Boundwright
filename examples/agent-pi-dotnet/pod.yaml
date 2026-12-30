@@ -68,8 +68,8 @@ spec:
         # wrong for a session whose point is to drive the login flow yourself. Remove this line to
         # see the fail-closed behaviour.
         - { name: AGENT_ALLOW_INTERACTIVE_AUTH, value: "1" }
-        # Docker Desktop only. On Lima/K3s this is the VM's host gateway instead; see the README.
-        - { name: PI_BASE_URL, value: "http://host.docker.internal:11434/v1" }
+        # Lima/K3s uses host.lima.internal. Docker Desktop users can override this with PI_BASE_URL when launching.
+        - { name: PI_BASE_URL, value: "http://host.lima.internal:11434/v1" }
         - { name: PI_MODEL,    value: "deepseek-v4.1-flash:cloud" }
         # The task modes (`./start.sh developer|reviewer|fix|re-review`) need a checkout: the workspace
         # is an emptyDir, so without a repository `gh` cannot resolve one and the session opens with role
@@ -125,6 +125,14 @@ spec:
         limits: { cpu: "4", memory: 6Gi, ephemeral-storage: 10Gi }
       volumeMounts:
         - { name: workspace, mountPath: /workspace }
+        # The entrypoint scrubs GITHUB_TOKEN from its long-lived process environment. Interactive task
+        # preparation reads this optional Secret file in the short-lived kubectl exec shell instead.
+        - { name: agent-github, mountPath: /run/secrets/boundwright, readOnly: true }
   volumes:
     - name: workspace
       emptyDir: {}
+    - name: agent-github
+      secret:
+        secretName: agent-github
+        optional: true
+        defaultMode: 0440

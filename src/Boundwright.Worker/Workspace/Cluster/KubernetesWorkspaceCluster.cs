@@ -254,9 +254,9 @@ public sealed class KubernetesWorkspaceCluster : IWorkspaceCluster
     /// <summary>
     /// Ensure this epoch's Job exists. The name carries the lease epoch, so a requeued run at a higher epoch addresses a
     /// different Job and starts a fresh attempt, while a pass within the same epoch reads the Job it created and creates
-    /// nothing. A <c>Failed</c> Job at the current epoch is left alone: its attempt is over and the Control Plane decides
-    /// what the run does next. Recreating it here restarted a failing agent on every reconcile pass (SPEC §16.7, §11.3,
-    /// ADR-0028).
+    /// nothing. A <c>Failed</c> Job at the current epoch is left alone: its attempt is over and the Worker reports that
+    /// terminal observation to the Control Plane. Recreating it here restarted a failing agent on every reconcile pass
+    /// (SPEC §16.7, §11.3, ADR-0028).
     /// </summary>
     private async Task EnsureAgentJobAsync(
         WorkspaceDesiredState desired,
@@ -359,6 +359,36 @@ public sealed class KubernetesWorkspaceCluster : IWorkspaceCluster
             throw new TimeoutException(
                 $"The attempt Job '{jobName}' in namespace '{ns}' was not gone within {stopTimeout}. A new holder must not find the old Pod alive (SPEC §16.8, §19).");
         }
+    }
+
+    public async Task<WorkspaceAgentJobStatus> ObserveAgentJobAsync(
+        string attemptId,
+        long leaseEpoch,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(attemptId);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(leaseEpoch);
+
+        var ns = AttemptWorkspaceNames.Namespace(attemptId);
+        var jobName = AttemptWorkspaceNames.AgentJob(attemptId, leaseEpoch);
+
+        V1Job job;
+        try
+        {
+            job = await client.BatchV1.ReadNamespacedJobAsync(jobName, ns, pretty: null, cancellationToken);
+        }
+        catch (HttpOperationException ex) when (ex.Response?.StatusCode is HttpStatusCode.NotFound)
+        {
+            // Provisioning and Job creation are separate API operations. Not found is therefore still a startup state,
+            // not a failed run.
+            return WorkspaceAgentJobStatus.Pending();
+        }
+        catch (HttpOperationException ex) when (IsDenied(ex))
+        {
+            throw Denied($"read the attempt Job '{jobName}'", ex);
+        }
+
+        return WorkspaceAgentJobStatusReader.Read(job.Status);
     }
 
     private async Task DeleteJobAsync(string jobName, string ns, CancellationToken cancellationToken)

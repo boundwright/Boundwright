@@ -248,14 +248,13 @@ public sealed class WorkspaceReconcilerTests
     [Fact]
     public async Task RetryingStops_StopsAtThePassTimeBudget()
     {
-        // Two queued stops each need 400 ms against a 500 ms pass budget: the first completes, the second is
+        // Two queued stops each need 300 ms against a 600 ms pass budget: the first completes, the second is
         // cancelled at the boundary and stays queued, so the pass cannot overshoot by a whole StopTimeout. The count
         // bound must be above one, otherwise it alone ends the pass and the budget is never reached.
         //
-        // 400 of 500 left only 100 ms of slack, which a shared CI runner spent on its own scheduling: the first stop
-        // overran the budget and nothing completed, so the test failed on CI while passing in a loop locally. 300 of
-        // 600 leaves the same margin over one stop's delay with 200 ms of headroom, and one stop still fits while two
-        // cannot — the property the test is about, not the runner's speed.
+        // 400 of 600 left only 200 ms of slack, which a shared CI runner spent on its own scheduling: the second stop
+        // overran the budget and the pass completed one instead of two. 300 of 600 leaves 300 ms of headroom — one
+        // stop still fits and two cannot, which is the property the test is about, not the runner's speed.
         var cluster = new FakeWorkspaceCluster { StopDelay = TimeSpan.FromMilliseconds(300) };
         cluster.StopFailures.Enqueue(new TimeoutException("first"));
         cluster.StopFailures.Enqueue(new TimeoutException("second"));

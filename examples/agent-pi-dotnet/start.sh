@@ -282,14 +282,19 @@ USAGE
 # so none of that is inherited: `pi` reports no models, `gh auth status` says not logged in, and a
 # push fails with "could not read Username" even though the entrypoint printed
 # "gh authenticated from GITHUB_TOKEN". Put the same environment back before the shell runs.
-# The credential helper reads $GITHUB_TOKEN at call time, so only the variables are restored —
-# the secret itself is already in the container environment from the Secret.
+# Task sessions restore GITHUB_TOKEN from the optional Secret volume themselves. This preamble also
+# restores it for chat/debug/rpc, using command substitution so a file-created Secret's trailing newline
+# does not become part of the token.
 prepare_agent_env='
     agent_dir="$(ls -d /tmp/boundwright-pi-* 2>/dev/null | head -1)"
     if [ -n "$agent_dir" ]; then
         export PI_CODING_AGENT_DIR="$agent_dir"
     else
         echo "warning: no generated config directory found; pi will report no models" >&2
+    fi
+    if [ -r /run/secrets/boundwright/GITHUB_TOKEN ]; then
+        GITHUB_TOKEN="$(cat /run/secrets/boundwright/GITHUB_TOKEN)"
+        export GITHUB_TOKEN
     fi
     if [ -n "${GITHUB_TOKEN:-}" ]; then
         export GH_TOKEN="$GITHUB_TOKEN"
@@ -321,6 +326,23 @@ render_pod() {
         }
         { print }
     ' "$out" >"$out.tmp" && mv "$out.tmp" "$out"
+    # Docker Desktop provides host.docker.internal; Lima/K3s provides host.lima.internal. Keep the
+    # manifest's Docker Desktop default for backwards compatibility, but let the operator select the
+    # provider endpoint for the cluster being used without editing a tracked file.
+    if [[ -n "${PI_BASE_URL:-}" ]]; then
+        awk -v base_url="$PI_BASE_URL" '
+            /name: PI_BASE_URL/ {
+                sub(/value: "[^"]*"/, "value: \"" base_url "\"")
+            }
+            { print }
+        ' "$out" >"$out.tmp" && mv "$out.tmp" "$out"
+    fi
+    # Lima's pod network cannot route to the host-only Ollama endpoint. Host networking is an explicit,
+    # local-development exception; it is never enabled by pod.yaml's secure default.
+    if [[ "${ALLOW_HOST_NETWORK:-0}" == 1 ]]; then
+        awk '/^  restartPolicy:/ { print; print "  hostNetwork: true"; print "  dnsPolicy: ClusterFirstWithHostNet"; next } { print }' \
+            "$out" >"$out.tmp" && mv "$out.tmp" "$out"
+    fi
     # A reference that named a repository overrides whatever pod.yaml holds. Three values, because the clone,
     # `gh`, and `git push` each resolve the repository independently.
     if [[ -n "${TASK_REPO:-}" ]]; then
@@ -486,8 +508,8 @@ case "$mode" in
     debug)
         apply_interactive
         exec kubectl --context "$(resolve_context)" exec -it "$pod" -- \
-            env "BOUNDWRIGHT_AGENT=$BOUNDWRIGHT_AGENT" "FORGE_FLEET_PREAMBLE=$prepare_agent_env" bash -lc '
-                eval "$FORGE_FLEET_PREAMBLE"
+            env "BOUNDWRIGHT_AGENT=$BOUNDWRIGHT_AGENT" "BOUNDWRIGHT_PREAMBLE=$prepare_agent_env" bash -lc '
+                eval "$BOUNDWRIGHT_PREAMBLE"
                 echo "PI_CODING_AGENT_DIR=${PI_CODING_AGENT_DIR:-<unset>}"
                 echo "gh: $(gh auth status 2>&1 | grep -m1 -i "logged in" || echo "not logged in")"
                 if [[ "${BOUNDWRIGHT_AGENT:-pi}" == codex ]]; then
@@ -508,8 +530,8 @@ case "$mode" in
         term="${TERM:-xterm-256color}"
         case "$term" in dumb) term=xterm-256color ;; esac
         exec kubectl --context "$(resolve_context)" exec -it "$pod" -- \
-            env "TERM=$term" "BOUNDWRIGHT_AGENT=$BOUNDWRIGHT_AGENT" "FORGE_FLEET_PREAMBLE=$prepare_agent_env" bash -lc '
-                eval "$FORGE_FLEET_PREAMBLE"
+            env "TERM=$term" "BOUNDWRIGHT_AGENT=$BOUNDWRIGHT_AGENT" "BOUNDWRIGHT_PREAMBLE=$prepare_agent_env" bash -lc '
+                eval "$BOUNDWRIGHT_PREAMBLE"
                 cd /workspace
                 if [[ "${BOUNDWRIGHT_AGENT:-pi}" == codex ]]; then
                     exec codex --sandbox workspace-write --ask-for-approval on-request "$@"
@@ -524,8 +546,8 @@ case "$mode" in
         fi
         apply_interactive
         exec kubectl --context "$(resolve_context)" exec -i "$pod" -- \
-            env "FORGE_FLEET_PREAMBLE=$prepare_agent_env" bash -lc '
-                eval "$FORGE_FLEET_PREAMBLE"
+            env "BOUNDWRIGHT_PREAMBLE=$prepare_agent_env" bash -lc '
+                eval "$BOUNDWRIGHT_PREAMBLE"
                 exec pi --no-approve --mode rpc --no-session
             '
         ;;
@@ -733,16 +755,13 @@ case "$mode" in
             extra_args+="$extra"$'\n'
         done
         exec kubectl --context "$(resolve_context)" exec -it "$pod" -- \
-            env "TERM=$term" "FORGE_FLEET_PREAMBLE=$prepare_agent_env" \
+            env "TERM=$term" \
                 "TASK_ROLE=$role" "TASK_INTENT=$intent" "TASK_NUMBER=$number" \
                 "BOUNDWRIGHT_AGENT=$BOUNDWRIGHT_AGENT" "BOUNDWRIGHT_STACK=$BOUNDWRIGHT_STACK" \
                 "GH_REPO=$task_repo" "TASK_REPO=$task_repo" \
                 "TASK_FULL=$full" "TASK_RESUME=${RESUMED:-0}" "PI_EXTRA_ARGS=$extra_args" \
                 "BOUNDWRIGHT_REPLACE_CHECKOUT=$replace_checkout" \
-            bash -lc '
-                eval "$FORGE_FLEET_PREAMBLE"
-                exec /tmp/task-session.sh
-            '
+            /tmp/task-session.sh
         ;;
     *)
         echo "unknown mode: $mode" >&2

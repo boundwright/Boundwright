@@ -167,18 +167,49 @@ public sealed class RunFinishEndpointTests(PostgresFixture fixture)
         Assert.DoesNotContain(await EventsAsync(runId), e => e!["type"]!.GetValue<string>() == AgentEventNames.RunFinished);
     }
 
+    [Theory]
+    [InlineData(AgentRunOutcome.Completed)]
+    [InlineData(AgentRunOutcome.Failed)]
+    public async Task ATerminalReportForAStartingRun_FinishesTheRun_WithATerminationThenFinishEvent(
+        AgentRunOutcome outcome)
+    {
+        // The attempt Job went terminal before any runtime reported the run started — the shipped single-container shape,
+        // where no Supervisor makes the start report (#87). The report is the leaseholder's evidence the attempt ended, so
+        // it takes the table's startup-failure edge rather than waiting for the lease and deadline (SPEC §11.2).
+        var (runId, leaseId, epoch) = await ClaimRunAsync();
+
+        var response = await ReportFinishedAsync(runId, leaseId, epoch, outcome);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var run = await RunAsync(runId);
+        Assert.Equal("Finished", run["state"]!.GetValue<string>());
+        Assert.Equal(outcome.ToString(), run["outcome"]!.GetValue<string>());
+
+        // The history names what ended the run before it is finished: a Terminating state with no AgentTerminated would
+        // be a transition the durable log cannot explain (ADR-0023).
+        var events = await EventsAsync(runId);
+        var types = events.Select(e => e!["type"]!.GetValue<string>()).ToList();
+        var terminatedAt = types.IndexOf(AgentEventNames.AgentTerminated);
+        Assert.True(terminatedAt >= 0, $"AgentTerminated was not emitted: {string.Join(", ", types)}");
+        Assert.Contains("\"reason\":\"ExitedBeforeStart\"", events[terminatedAt]!["payload"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.True(types.IndexOf(AgentEventNames.RunFinished) > terminatedAt, "RunFinished must follow AgentTerminated in the run's stream.");
+    }
+
     [Fact]
-    public async Task AReportForARunThatHasNotStarted_Is409_AndChangesNothing()
+    public async Task ARepeatedTerminalReportForAStartingRun_IsIdempotent_AndAppendsNoSecondPairOfEvents()
     {
         var (runId, leaseId, epoch) = await ClaimRunAsync();
 
-        // The claim moved the run to Starting, but no start report has arrived. A finish claim for work that never
-        // began is not this report's to make. SPEC §11.2.
-        var response = await ReportFinishedAsync(runId, leaseId, epoch, AgentRunOutcome.Completed);
+        Assert.Equal(HttpStatusCode.OK, (await ReportFinishedAsync(runId, leaseId, epoch, AgentRunOutcome.Failed)).StatusCode);
+        var version = (await RunAsync(runId))["version"]!.GetValue<long>();
 
-        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-        Assert.Equal("Starting", (await RunAsync(runId))["state"]!.GetValue<string>());
-        Assert.DoesNotContain(await EventsAsync(runId), e => e!["type"]!.GetValue<string>() == AgentEventNames.RunFinished);
+        var repeat = await ReportFinishedAsync(runId, leaseId, epoch, AgentRunOutcome.Failed);
+
+        Assert.Equal(HttpStatusCode.OK, repeat.StatusCode);
+        Assert.Equal(version, (await RunAsync(runId))["version"]!.GetValue<long>());
+        var types = (await EventsAsync(runId)).Select(e => e!["type"]!.GetValue<string>()).ToList();
+        Assert.Single(types, t => t == AgentEventNames.AgentTerminated);
+        Assert.Single(types, t => t == AgentEventNames.RunFinished);
     }
 
     [Fact]

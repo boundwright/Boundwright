@@ -1214,7 +1214,7 @@ test('the image note is used when present and the fallback is added only when ab
 
 test('an argument containing a space survives the hop into the pod as one argument', (t) => {
     const box = sandbox(t, { pi: 'printf "<%s>\\n" "$@" > "@ARGV@"' });
-    const dir = fixture({ 'pr.json': pullFixture(box), 'pr-files.json': files });
+    const dir = fixture({ 'pr.json': pullFixture(box), 'pr-files.json': files, 'issue.json': issue, 'issue-comments.json': { comments: [] } });
     installGh(box, dir);
 
     const result = run(box, script('task-session.sh'), [], {
@@ -1232,10 +1232,10 @@ test('an argument containing a space survives the hop into the pod as one argume
     assert.match(argv, /<some model\/id>/, 'the value was split on its space');
 });
 
-test('the pod layout starts a session with no repository: helpers in /tmp, empty workspace', (t) => {
+test('the pod layout refuses a task session with no repository or GitHub authentication', (t) => {
     // The real pod shape, which the earlier test missed by using the checkout's own copy: the helpers are
-    // copied outside any repository, and the workspace is an emptyDir. The banner must not abort there,
-    // because a role-only session is what the README documents.
+    // copied outside any repository, and the workspace is an emptyDir. A task session must not start with
+    // only role instructions when deterministic preparation failed.
     const box = sandbox(t, { gh: 'exit 1', pi: 'printf "%s\\n" "$@" > "@ARGV@"' });
     const helpers = path.join(box.root, 'helpers');
     fs.mkdirSync(helpers);
@@ -1258,13 +1258,10 @@ test('the pod layout starts a session with no repository: helpers in /tmp, empty
         TASK_INTENT: 'review',
         TASK_NUMBER: '81',
     });
-    assert.equal(result.status, 0, result.stderr);
-    // With no repository and no task, the session still starts: preparation is reported as failed and the
-    // role prompt is what Pi receives.
+    assert.equal(result.status, 3, result.stderr);
     assert.match(result.stderr, /task preparation failed/);
-    assert.match(fs.readFileSync(box.recorder, 'utf8'), /--append-system-prompt/);
-    // And the banner did its job rather than dying: the steps were listed. `check.sh list` refusing here
-    // made the session exit 2 before the prompt, which is the regression this test is named for.
+    assert.equal(fs.existsSync(box.recorder), false);
+    // The banner still runs before preparation and remains useful for diagnosing the environment.
     assert.match(result.stdout, /runs here:/);
     assert.match(result.stderr, /no git checkout found/);
     assert.doesNotMatch(result.stderr, /validation banner failed/);
@@ -1272,7 +1269,7 @@ test('the pod layout starts a session with no repository: helpers in /tmp, empty
 
 test('a checkout that is not a repository warns and still starts the session', (t) => {
     const box = sandbox(t, { pi: 'printf "%s\\n" "$@" > "@ARGV@"' });
-    const dir = fixture({ 'pr.json': pullFixture(box), 'pr-files.json': files });
+    const dir = fixture({ 'pr.json': pullFixture(box), 'pr-files.json': files, 'issue.json': issue, 'issue-comments.json': { comments: [] } });
     installGh(box, dir);
     fs.rmSync(path.join(box.workspace, '.git'), { recursive: true, force: true });
     fs.writeFileSync(path.join(box.workspace, 'marker'), '');
@@ -1289,7 +1286,7 @@ test('a checkout that is not a repository warns and still starts the session', (
     assert.equal(fs.readFileSync(box.recorder, 'utf8').includes('--append-system-prompt'), true);
 });
 
-test('task preparation failing leaves the role prompt in place and still starts', (t) => {
+test('task preparation failure refuses to start Pi', (t) => {
     const box = sandbox(t, { gh: 'exit 1', pi: 'printf "%s\\n" "$@" > "@ARGV@"' });
     const result = run(box, script('task-session.sh'), [], {
         WORKSPACE_DIR: box.workspace,
@@ -1298,13 +1295,9 @@ test('task preparation failing leaves the role prompt in place and still starts'
         TASK_INTENT: 'review',
         TASK_NUMBER: '136',
     });
-    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.status, 3, result.stderr);
     assert.match(result.stderr, /task preparation failed/);
-
-    const argv = fs.readFileSync(box.recorder, 'utf8');
-    assert.match(argv, /shared\.md/);
-    // No task file was prepared, so no dangling @reference is passed.
-    assert.equal(argv.includes('@'), false);
+    assert.equal(fs.existsSync(box.recorder), false);
 });
 
 test('two tasks never share a state directory', (t) => {
@@ -1874,6 +1867,7 @@ exit 0
 
 test('Codex task state is isolated by task and never resumes the most recent unrelated session', (t) => {
     const box = sandbox(t, { codex: 'printf "%s\\n" "$@" >> "@ARGV@"' });
+    installGh(box, fixture({ 'issue.json': issue, 'issue-comments.json': { comments: [] } }));
     const sessionRoot = path.join(box.root, 'sessions');
     const common = {
         WORKSPACE_DIR: box.workspace,
@@ -1895,6 +1889,7 @@ test('Codex task state is isolated by task and never resumes the most recent unr
 
 test('Codex task prompts do not duplicate notes already discovered from CODEX_HOME', (t) => {
     const box = sandbox(t, { codex: 'printf "%s\\n" "$@" > "@ARGV@"' });
+    installGh(box, fixture({ 'issue.json': issue, 'issue-comments.json': { comments: [] } }));
     const codexHome = path.join(box.root, 'codex-home');
     fs.mkdirSync(codexHome);
     fs.writeFileSync(path.join(codexHome, 'AGENTS.md'), '<!-- boundwright-container-notes -->\nNo Docker daemon.\n');
@@ -1930,6 +1925,7 @@ test('Codex RESUMED review is rejected after a push instead of resuming an unbou
 
 test('Pi TASK_RESUME still reaches Pi with its existing continue behavior', (t) => {
     const box = sandbox(t, { pi: 'printf "%s\\n" "$@" > "@ARGV@"' });
+    installGh(box, fixture({ 'issue.json': issue, 'issue-comments.json': { comments: [] } }));
     const result = run(box, script('task-session.sh'), [], {
         WORKSPACE_DIR: box.workspace,
         SESSION_ROOT: path.join(box.root, 'sessions'),

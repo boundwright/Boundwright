@@ -22,6 +22,7 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+kube_context="${CONTEXT:-boundwright}"
 prefix="${RELEASE_PREFIX:-boundwright}"
 core_namespace="${CORE_NAMESPACE:-boundwright}"
 platform_namespace="${PLATFORM_NAMESPACE:-platform}"
@@ -29,10 +30,11 @@ dev_dir="${boundwright_INSTALL_DIR:-$repo_root/.dev/k8s}"
 dev_stack_dir="${boundwright_DEV_STACK_DIR:-$repo_root/.dev}"
 worker_id="${WORKER_ID:-worker-local}"
 timeout_seconds="${TIMEOUT_SECONDS:-300}"
-# The Worker image. The default is a local build from this checkout, because a published tag does not exist until the
-# image workflow has run on `main` and a clone must work before that (P1 on #128). Set WORKER_IMAGE to a published
-# digest-pinned reference to skip the build.
-worker_image="${WORKER_IMAGE:-boundwright/worker:local}"
+# The Worker image. The default is the immutable image published from the current `main` line. Set WORKER_IMAGE to a
+# different digest-pinned reference for an explicit image override, or to `boundwright/worker:local` to build and import
+# the checkout into the target node.
+published_worker_image="ghcr.io/boundwright/boundwright/worker@sha256:2d981c02583f2e0a79f2ee2513d75e8bad9bbf76ccd49f2baaa148a6f67142de"
+worker_image="${WORKER_IMAGE:-$published_worker_image}"
 worker_image_built=0
 # The agent image the Worker starts per attempt. Empty keeps the namespace-only mode; a value must be digest-pinned, and
 # the chart refuses a tag-only one before the cluster sees it (SEC-08). With an image set, AGENT_MODEL is required: the
@@ -42,12 +44,20 @@ agent_image="${AGENT_IMAGE:-}"
 agent_model="${AGENT_MODEL:-}"
 agent_context_window="${AGENT_CONTEXT_WINDOW:-}"
 agent_max_output_tokens="${AGENT_MAX_OUTPUT_TOKENS:-}"
+# Pull Secret for the Worker image itself. The published GHCR package may be private, so the Secret must already exist
+# in the platform namespace; the Worker chart references it without copying credentials into the release values.
+worker_image_pull_secret="${WORKER_IMAGE_PULL_SECRET:-}"
 # The pull Secret the attempt Pod references. Empty means the node pulls the agent image anonymously, which only works for
 # a public image; a private registry (including a private GHCR package) needs one or every attempt Pod sits in
 # ImagePullBackOff. The Secret must exist in the attempt namespace, which the Worker creates after the claim, so this names
 # it rather than creating it there.
 agent_pull_secret="${AGENT_PULL_SECRET:-}"
 worker_token_file="$dev_dir/worker-token"
+
+# Keep the platform install on the same Lima K3s cluster as the agent example by default. Docker Desktop remains an
+# explicit option (`CONTEXT=docker-desktop make install`) rather than an accidental target selected by a stale kubeconfig.
+kube() { command kubectl --context "$kube_context" "$@"; }
+helm_context_args=(--kube-context "$kube_context")
 
 release_foundation="$prefix"
 release_worker="$prefix-worker"
@@ -115,7 +125,7 @@ ensure_worker_token() {
 }
 
 ensure_core_namespace() {
-  kubectl create namespace "$core_namespace" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  kube create namespace "$core_namespace" --dry-run=client -o yaml | kube apply -f - >/dev/null
   log "namespace $core_namespace ready"
 }
 
@@ -123,15 +133,16 @@ install_foundation() {
   # The foundation chart owns the platform namespaces and their Pod Security labels, so it goes first. Its release lives
   # in `default` because a release cannot be stored in a namespace the same chart creates: Helm refuses to adopt it.
   helm upgrade --install "$release_foundation" "$repo_root/charts/boundwright" \
+    "${helm_context_args[@]}" \
     --namespace default --wait --timeout "${timeout_seconds}s" >/dev/null
   log "platform foundation ready"
 }
 
 apply_worker_secret() {
-  kubectl create secret generic "$release_worker" \
+  kube create secret generic "$release_worker" \
     --namespace "$platform_namespace" \
     --from-file=token="$worker_token_file" \
-    --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+    --dry-run=client -o yaml | kube apply -f - >/dev/null
 }
 
 # The Lima instance whose K3s is the cluster this kubectl points at, discovered rather than configured. A Lima node is
@@ -141,7 +152,7 @@ lima_instance_for_node() {
   command -v limactl >/dev/null 2>&1 || return 0
 
   local node instance
-  node=$(kubectl get nodes -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
+  node=$(kube get nodes -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
   case "$node" in
     lima-*) instance="${node#lima-}" ;;
     *) return 0 ;;
@@ -179,7 +190,7 @@ build_worker_image() {
   # both Docker Desktop's Kubernetes and a Lima VM, and picking the container merely because it is there imported the image
   # into a cluster the install was not talking to.
   local node lima tarball=""
-  node="${KIND_NODE:-$(kubectl get nodes -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)}"
+  node="${KIND_NODE:-$(kube get nodes -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)}"
   lima="$(lima_instance_for_node)"
   if [ -n "$lima" ]; then
     # Lima/K3s: its node is a VM rather than a container, so the same save is piped over `limactl shell` into the node's
@@ -213,12 +224,27 @@ install_worker() {
   # --atomic so a failed install rolls back instead of leaving the release in `pending-upgrade`, which blocks every
   # later `helm upgrade` with "another operation is in progress" and makes a re-install of the same version fail even
   # though nothing is running (AC-1's idempotence is exactly a second install).
+  local image_args
+  if [[ "$worker_image" == *@sha256:* ]]; then
+    image_args=(
+      --set-string "image.repository=${worker_image%@*}"
+      --set-string "image.digest=${worker_image#*@}"
+      --set-string "image.tag="
+    )
+  else
+    image_args=(
+      --set-string "image.repository=${worker_image%:*}"
+      --set-string "image.digest="
+      --set-string "image.tag=${worker_image##*:}"
+    )
+  fi
+
   helm upgrade --install "$release_worker" "$repo_root/charts/boundwright-worker" \
+    "${helm_context_args[@]}" \
     --namespace "$platform_namespace" \
     --atomic \
     --set "namespace=$platform_namespace" \
-    --set-string "image.repository=${worker_image%:*}" \
-    --set-string "image.tag=${worker_image##*:}" \
+    "${image_args[@]}" \
     --set "image.pullPolicy=IfNotPresent" \
     --set "controlPlane.baseUrl=$control_plane_url_in_cluster" \
     --set "controlPlanePolicy.offCluster.hostGatewayCIDR=$host_gateway_cidr" \
@@ -229,6 +255,7 @@ install_worker() {
     --set-string "workspace.egressProxy.noProxy=localhost\\,127.0.0.1\\,$host_gateway_name" \
     --set "kubernetesApi.cidr=${api_endpoint%:*}/32" \
     --set "kubernetesApi.port=${api_endpoint##*:}" \
+    ${worker_image_pull_secret:+--set-string imagePullSecret=$worker_image_pull_secret} \
     ${agent_image:+--set-string workspace.agent.enabled=true --set-string workspace.agent.image=$agent_image --set-string workspace.agent.model=$agent_model} \
     ${agent_pull_secret:+--set-string workspace.agent.imagePullSecret=$agent_pull_secret} \
     ${agent_context_window:+--set workspace.agent.contextWindow=$agent_context_window} \
@@ -236,7 +263,7 @@ install_worker() {
     --set "controlPlane.workerId=$worker_id" \
     --set "controlPlane.existingSecret=$release_worker" \
     --wait --timeout "${timeout_seconds}s" >/dev/null
-  kubectl --namespace "$platform_namespace" rollout status "deployment/$release_worker" \
+  kube --namespace "$platform_namespace" rollout status "deployment/$release_worker" \
     --timeout="${timeout_seconds}s" >/dev/null
   log "worker ready (registered against $control_plane_url_in_cluster)"
 }
@@ -290,6 +317,7 @@ install_egress() {
   # in `failed` blocks the next `helm upgrade` with "another operation is in progress". This happened twice on the local
   # install while the rendered ACL was being got right.
   helm upgrade --install "$release_egress" "$repo_root/charts/boundwright-egress" \
+    "${helm_context_args[@]}" \
     "${helm_args[@]}" \
     --atomic --wait --timeout "${timeout_seconds}s" >/dev/null
   log "egress proxy ready"
@@ -313,19 +341,19 @@ resolve_host_gateway_name_and_ip() {
   local name pod phase output address attempt
   for name in ${HOST_GATEWAY_NAME:-host.docker.internal host.lima.internal}; do
     pod="host-probe-$RANDOM"
-    kubectl run "$pod" --restart=Never --image=postgres:18-alpine --command -- getent hosts "$name" >/dev/null 2>&1 || continue
+    kube run "$pod" --restart=Never --image=postgres:18-alpine --command -- getent hosts "$name" >/dev/null 2>&1 || continue
 
     phase=""
     for attempt in $(seq 1 30); do
-      phase=$(kubectl get pod "$pod" -o jsonpath='{.status.phase}' 2>/dev/null || true)
+      phase=$(kube get pod "$pod" -o jsonpath='{.status.phase}' 2>/dev/null || true)
       case "$phase" in
         Succeeded|Failed) break ;;
       esac
       sleep 1
     done
 
-    output=$(kubectl logs "$pod" 2>/dev/null || true)
-    kubectl delete pod "$pod" --ignore-not-found --wait=false >/dev/null 2>&1 || true
+    output=$(kube logs "$pod" 2>/dev/null || true)
+    kube delete pod "$pod" --ignore-not-found --wait=false >/dev/null 2>&1 || true
 
     # `getent hosts` answers `<address> <name> <aliases...>`; an NXDOMAIN prints nothing and the pod exits Failed.
     address=$(printf '%s\n' "$output" | awk '$1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ {print $1; exit}')
@@ -362,7 +390,7 @@ install() {
   # `hostpath`, K3s's is `local-path`, and neither is `standard`. The Worker refuses to start against a class that does not
   # exist (SPEC §16.8), so the install reads the cluster's own default rather than naming one. An operator override is
   # still honoured, and a cluster with no default class fails here with a message instead of a Worker that never claims.
-  storage_class="${STORAGE_CLASS:-$(kubectl get storageclass \
+  storage_class="${STORAGE_CLASS:-$(kube get storageclass \
     -o jsonpath='{range .items[?(@.metadata.annotations.storageclass\.kubernetes\.io/is-default-class=="true")]}{.metadata.name}{end}' \
     2>/dev/null)}"
   [ -n "$storage_class" ] || fail "the cluster has no default StorageClass and STORAGE_CLASS is unset; attempt PVCs need a class that exists (SPEC §16.8)"
@@ -396,10 +424,10 @@ install() {
   # The API server as the kubelet sees it, not as a pod addresses it: kube-proxy DNATs the Service IP to this address and
   # port before NetworkPolicy matches, so a rule on the ClusterIP would admit nothing and the Worker's first namespace
   # read would hang. Read from the API's own Endpoints rather than guessed (SPEC §17 SEC-03).
-  api_endpoint="${API_ENDPOINT:-$(kubectl -n default get endpoints kubernetes -o jsonpath='{.subsets[0].addresses[0].ip}:{.subsets[0].ports[0].port}' 2>/dev/null)}"
+  api_endpoint="${API_ENDPOINT:-$(kube -n default get endpoints kubernetes -o jsonpath='{.subsets[0].addresses[0].ip}:{.subsets[0].ports[0].port}' 2>/dev/null)}"
   [ -n "$api_endpoint" ] || fail "could not read the API server endpoint from the cluster"
 
-  kubectl version >/dev/null 2>&1 || fail "kubectl cannot reach a cluster; set the context first"
+  kube version >/dev/null 2>&1 || fail "kubectl cannot reach context '$kube_context'; set CONTEXT=<name> or start the Lima K3s context"
   check_host_half
 
   ensure_core_namespace
@@ -425,14 +453,14 @@ install() {
 }
 
 status() {
-  kubectl --namespace "$platform_namespace" get pods
-  helm list --all-namespaces 2>/dev/null || true
+  kube --namespace "$platform_namespace" get pods
+  helm list "${helm_context_args[@]}" --all-namespaces 2>/dev/null || true
 }
 
 uninstall() {
-  helm --namespace "$platform_namespace" uninstall "$release_egress" --ignore-not-found || true
-  helm --namespace "$platform_namespace" uninstall "$release_worker" --ignore-not-found || true
-  helm --namespace default uninstall "$release_foundation" --ignore-not-found || true
+  helm "${helm_context_args[@]}" --namespace "$platform_namespace" uninstall "$release_egress" --ignore-not-found || true
+  helm "${helm_context_args[@]}" --namespace "$platform_namespace" uninstall "$release_worker" --ignore-not-found || true
+  helm "${helm_context_args[@]}" --namespace default uninstall "$release_foundation" --ignore-not-found || true
   log "releases uninstalled; the Worker token and the platform namespaces are kept"
 }
 

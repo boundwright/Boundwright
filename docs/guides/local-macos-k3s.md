@@ -465,10 +465,14 @@ make dev-stack                 # the host half: database, Control Plane, Gateway
 # a Worker in a pod reaches the host through the gateway, so the stack must listen beyond loopback:
 make dev-stack-down && STACK_BIND=0.0.0.0 make dev-stack
 
-make install                   # the cluster half
+CONTEXT=boundwright make install # the Lima/K3s cluster half
 make install-status
 make uninstall                 # keeps the database and .dev/k8s
 ```
+
+The installer pins both `kubectl` and Helm to `CONTEXT`. For Docker Desktop, use
+`CONTEXT=docker-desktop make install` (and the same prefix for `make install-status` and
+`make uninstall`); leaving `CONTEXT` unset targets the Lima/K3s context named `boundwright`.
 
 A fresh Worker token is minted into `.dev/k8s/worker-token` by the Control Plane's own `token` verb, and the Worker
 reads it from a projected Secret file — never an environment variable (SPEC §17 SEC-06). The install resolves two
@@ -479,7 +483,16 @@ before NetworkPolicy matches, so a rule on the ClusterIP admits nothing.
 Starting an agent needs a digest-pinned image:
 
 ```bash
-AGENT_IMAGE=ghcr.io/boundwright/boundwright/agent-pi-dotnet@sha256:6a51b1… make install
+# The published Worker package is private in GHCR. Create this Secret once in the platform namespace:
+kubectl -n platform create secret docker-registry boundwright-registry \
+  --docker-server=ghcr.io \
+  --docker-username="$(gh api user --jq .login)" \
+  --docker-password="$(gh auth token)" \
+  --dry-run=client -o yaml | kubectl apply -f -
+
+AGENT_IMAGE=ghcr.io/boundwright/boundwright/agent-pi-dotnet@sha256:db1cababcfac443cf3f84ca956d8c3b8bd1bbfac5404cc294a4d73b6e37eed8c \
+AGENT_MODEL=deepseek-v4.1-flash:cloud \
+WORKER_IMAGE_PULL_SECRET=boundwright-registry make install
 ```
 
 The Worker creates a purpose-built Secret holding the lease's attempt token and GitHub installation token, and the Job

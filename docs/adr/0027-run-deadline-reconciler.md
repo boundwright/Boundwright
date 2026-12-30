@@ -64,7 +64,9 @@ reaches it, even if it interrupted a `Finalizing` run whose grace has time left;
 waits on the agent" failure [§9.1](../../SPEC.md#91-command-authorization-and-precedence) forbids. A run still `Pending` takes `Pending → Starting → Terminating`,
 the "startup failure" path the closed table in [§11.2](../../SPEC.md#112-agentrun) documents, because there is no
 direct `Pending → Terminating` edge; the start is bookkeeping inside the one call, no epoch advances, and no
-worker is involved. A **claim refuses a run past its deadline** — the check lives in the claim's SQL, in the
+worker is involved. The same edge has a second user: a leaseholder's finish report for a run still in `Starting`
+takes `Starting → Terminating → Finished` with `RunTerminationReason.ExitedBeforeStart`, which is how a terminal
+attempt Job ends a run in the single-container shape where no Supervisor ever reported the start ([§11.2](../../SPEC.md#112-agentrun)). A **claim refuses a run past its deadline** — the check lives in the claim's SQL, in the
 same statement that already excludes leased runs — so a worker is never handed a run the sweep is about to
 end.
 

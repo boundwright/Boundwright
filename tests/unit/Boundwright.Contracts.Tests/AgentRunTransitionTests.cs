@@ -121,9 +121,9 @@ public sealed class AgentRunTransitionTests
         Assert.Equal(version + 1, run.Version);
     }
 
+    // Starting is deliberately absent: a terminal report there is the startup-failure edge the theory below covers.
     [Theory]
     [InlineData(AgentRunState.Pending)]
-    [InlineData(AgentRunState.Starting)]
     [InlineData(AgentRunState.Terminating)]
     [InlineData(AgentRunState.Finished)]
     public void TryComplete_IsRefusedFromAStateThePlatformAlreadyDecided(AgentRunState state)
@@ -135,6 +135,27 @@ public sealed class AgentRunTransitionTests
         Assert.Equal(state, run.State);
         Assert.Equal(version, run.Version);
         Assert.Null(run.Outcome);
+    }
+
+    [Theory]
+    [InlineData(AgentRunOutcome.Completed)]
+    [InlineData(AgentRunOutcome.Failed)]
+    public void TryComplete_FromStarting_AcceptsATerminalReportAsTerminatingThenFinished(
+        AgentRunOutcome outcome)
+    {
+        // The shipped single-container shape has no Supervisor to report the run started, so a terminal Job is the only
+        // evidence the attempt ended. Refusing the report would discard it and leave the run to its deadline (#87).
+        var run = CreateRunIn(AgentRunState.Starting);
+        var version = run.Version;
+
+        Assert.True(run.TryComplete(outcome, Now.AddMinutes(5)));
+
+        Assert.Equal(AgentRunState.Finished, run.State);
+        Assert.Equal(outcome, run.Outcome);
+        Assert.Equal(RunTerminationReason.ExitedBeforeStart, run.TerminationReason);
+
+        // The table has no Starting → Finished edge, so two transitions happened: Terminating, then Finished.
+        Assert.Equal(version + 2, run.Version);
     }
 
     [Fact]
